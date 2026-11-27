@@ -47,7 +47,7 @@ enum MoneyInputParser {
             return MoneyInputParseResult(amount: nil, failure: .invalidFormat)
         }
 
-        guard hasOnlySupportedCharacters(trimmed) else {
+        guard hasOnlySupportedCharacters(trimmed, locale: locale) else {
             return MoneyInputParseResult(amount: nil, failure: .unsupportedCharacters)
         }
 
@@ -85,10 +85,11 @@ enum MoneyInputParser {
         return MoneyInputParseResult(amount: canonical, failure: nil)
     }
 
-    private static func hasOnlySupportedCharacters(_ input: String) -> Bool {
+    private static func hasOnlySupportedCharacters(_ input: String, locale: Locale) -> Bool {
         let allowedPunctuation: Set<Character> = [".", ",", "'", " ", "_", "-", "+"]
+        let decimalSeparator = locale.decimalSeparator
         for char in input {
-            if char.isNumber || allowedPunctuation.contains(char) {
+            if char.isNumber || allowedPunctuation.contains(char) || String(char) == decimalSeparator {
                 continue
             }
             if String(char).unicodeScalars.allSatisfy({ $0.properties.generalCategory == .currencySymbol }) {

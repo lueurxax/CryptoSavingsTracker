@@ -558,7 +558,7 @@ struct AssetRowView: View {
         }
         // NAV-MOD: MOD-01
         .sheet(isPresented: $showingAddTransaction) {
-            AddTransactionView(asset: asset)
+            AddTransactionView(asset: asset, suggestedGoalID: goal?.id)
         }
         // NAV-MOD: MOD-01
         .sheet(isPresented: $showingAllocationView) {

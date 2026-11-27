@@ -199,7 +199,7 @@ struct GoalDashboardScreen: View {
         if let selectedAsset {
             switch intent {
             case .addContribution:
-                AddTransactionView(asset: selectedAsset)
+                AddTransactionView(asset: selectedAsset, suggestedGoalID: goal.id)
             case .reviewActivity:
                 NavigationStack {
                     TransactionHistoryView(asset: selectedAsset)

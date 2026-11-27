@@ -48,7 +48,7 @@ struct Wave2UXRemediationContractTests {
         #expect(goalDetail.contains("private var goalTransactions: [Transaction]"))
         #expect(goalDetail.contains("selectedAssetForAddTransaction"))
         #expect(goalDetail.contains("showingTransactionAssetPicker"))
-        #expect(goalDetail.contains("AddTransactionView(asset: asset)"))
+        #expect(goalDetail.contains("AddTransactionView(asset: asset, suggestedGoalID: goal.id)"))
         #expect(goalDetail.contains("presentAddTransaction()"))
     }
 
@@ -63,7 +63,7 @@ struct Wave2UXRemediationContractTests {
         #expect(goalsList.contains("onAddAsset:"))
         #expect(goalsList.contains("onAddTransaction:"))
         #expect(goalsList.contains("AddAssetView(goal: goal)"))
-        #expect(goalsList.contains("AddTransactionView(asset: asset)"))
+        #expect(goalsList.contains("AddTransactionView(asset: selection.asset, suggestedGoalID: selection.goalID)"))
         #expect(goalsList.contains("private func presentAddTransaction(for goal: Goal)"))
         #expect(!goalsList.contains("// Add asset action"))
         #expect(!goalsList.contains("// Add transaction action"))

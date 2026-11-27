@@ -17,11 +17,13 @@ struct AddTransactionView: View {
     
     let asset: Asset
     let autoAllocateGoalId: UUID?
+    private let suggestedGoalID: UUID?
     private let transactionServiceFactory: @MainActor (ModelContext) -> TransactionMutationServiceProtocol
     
     @State private var amount = ""
     @State private var comment = ""
     @State private var transactionDate = Date()
+    @State private var goalDepositSuggestion: TransactionGoalDepositSuggestion?
     @State private var accessErrorMessage: String?
     @State private var saveError: UserFacingError?
 #if os(iOS)
@@ -32,12 +34,14 @@ struct AddTransactionView: View {
         asset: Asset,
         prefillAmount: Double? = nil,
         autoAllocateGoalId: UUID? = nil,
+        suggestedGoalID: UUID? = nil,
         transactionServiceFactory: @escaping @MainActor (ModelContext) -> TransactionMutationServiceProtocol = {
             DIContainer.shared.makeTransactionMutationService(modelContext: $0)
         }
     ) {
         self.asset = asset
         self.autoAllocateGoalId = autoAllocateGoalId
+        self.suggestedGoalID = suggestedGoalID
         self.transactionServiceFactory = transactionServiceFactory
         if let prefillAmount {
             _amount = State(initialValue: Self.formatAmount(prefillAmount))
@@ -81,6 +85,8 @@ struct AddTransactionView: View {
 
                             TextField("Deposit Amount", text: $amount)
                                 .padding(.vertical, 4)
+
+                            goalDepositSuggestionButton
 
                             TextField("Comment (optional)", text: $comment)
                                 .padding(.vertical, 4)
@@ -138,6 +144,8 @@ struct AddTransactionView: View {
                                 .focused($amountFieldFocused)
                                 .padding(.vertical, 4)
 
+                            goalDepositSuggestionButton
+
                             TextField("Comment (optional)", text: $comment)
                                 .accessibilityIdentifier("transactionCommentField")
                                 .padding(.vertical, 4)
@@ -184,6 +192,10 @@ struct AddTransactionView: View {
             amountFieldFocused = true
 #endif
         }
+        .task(id: asset.id) {
+            guard accessErrorMessage == nil else { return }
+            await loadGoalDepositSuggestion()
+        }
         .alert(
             "Transaction Not Saved",
             isPresented: Binding(
@@ -205,6 +217,44 @@ struct AddTransactionView: View {
                 error.message,
                 error.recoverySuggestion
             ].compactMap { $0 }.joined(separator: "\n\n"))
+        }
+    }
+
+    @ViewBuilder
+    private var goalDepositSuggestionButton: some View {
+        if let suggestion = goalDepositSuggestion {
+            Button {
+                amount = suggestion.amountText
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Remaining for \(suggestion.goalName)")
+                        .font(.caption)
+                        .foregroundStyle(AccessibleColors.secondaryText)
+                    Label("\(suggestion.amountText) \(asset.currency)", systemImage: "arrow.turn.up.left")
+                        .font(.subheadline.weight(.medium))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("transactionGoalDepositSuggestion")
+            .accessibilityHint("Fills in the deposit amount.")
+        }
+    }
+
+    private func loadGoalDepositSuggestion() async {
+        goalDepositSuggestion = nil
+        let dependencies = DIContainer.shared
+        let suggestion = await TransactionGoalDepositSuggestion.calculate(
+            for: asset,
+            autoAllocateGoalID: autoAllocateGoalId,
+            suggestedGoalID: suggestedGoalID,
+            tatumService: dependencies.tatumService,
+            exchangeRateService: dependencies.exchangeRateService,
+            locale: .current
+        )
+        if !Task.isCancelled {
+            goalDepositSuggestion = suggestion
         }
     }
     

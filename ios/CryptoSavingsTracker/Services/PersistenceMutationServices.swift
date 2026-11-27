@@ -628,6 +628,8 @@ private struct LinkedTransactionDeletionPlan {
 
 @MainActor
 final class TransactionMutationService: TransactionMutationServiceProtocol {
+    static let allocationUpdateEpsilon = 0.0000001
+
     private let modelContext: ModelContext
     private let accessGuard: FamilyShareAccessChecking
     private let saveChanges: () throws -> Void
@@ -656,7 +658,6 @@ final class TransactionMutationService: TransactionMutationServiceProtocol {
         if let autoAllocateGoalId {
             try accessGuard.assertOwnerWritable(goalID: autoAllocateGoalId)
         }
-        let epsilon = 0.0000001
         let preBalance = asset.currentAmount
         let preIsFullyAllocated = asset.isFullyAllocated
         let preWasDedicatedToSingleGoal = (asset.allocations ?? []).count == 1
@@ -713,7 +714,7 @@ final class TransactionMutationService: TransactionMutationServiceProtocol {
                       let allocation = singleAllocation,
                       let goal = allocation.goal {
                 let newTarget = max(0, preBalance + amount)
-                if abs(newTarget - allocation.amountValue) > epsilon {
+                if abs(newTarget - allocation.amountValue) > Self.allocationUpdateEpsilon {
                     let previousAmount = allocation.amountValue
                     allocation.updateAmount(newTarget)
                     let history = AllocationHistory(
@@ -1078,7 +1079,7 @@ final class TransactionMutationService: TransactionMutationServiceProtocol {
     ) throws -> (allocation: AssetAllocation?, history: AllocationHistory?) {
         try accessGuard.assertOwnerWritable(asset: asset)
         try accessGuard.assertOwnerWritable(goalID: goalId)
-        guard depositAmount > 0.0000001 else { return (nil, nil) }
+        guard depositAmount > Self.allocationUpdateEpsilon else { return (nil, nil) }
 
         if let allocation = (asset.allocations ?? []).first(where: { $0.goal?.id == goalId }),
            let goal = allocation.goal {

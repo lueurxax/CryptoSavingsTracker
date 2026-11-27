@@ -512,6 +512,40 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         let amountText = app.staticTexts.containing(NSPredicate(format: "label CONTAINS '1.5'")).firstMatch
         XCTAssertTrue(amountText.waitForExistence(timeout: 5))
     }
+
+    @MainActor
+    func testGoalDepositSuggestionFillsAmountWithoutSaving() throws {
+        relaunch(extraArguments: ["-AppleLocale", "en_US"])
+        createTestGoal(name: "Deposit Suggestion Goal", amount: "1000", currency: "USD")
+
+        let goalRow = app.buttons["goalRow-Deposit Suggestion Goal"]
+        XCTAssertTrue(goalRow.waitForExistence(timeout: 5))
+        tapForce(goalRow)
+        addTestAsset(currency: "USD")
+        addTestTransaction(amount: "250", assetCurrency: "USD")
+
+        let addTransactionButton = app.buttons["addTransactionButton"]
+        if !addTransactionButton.exists {
+            expandAssetRow(for: "USD")
+        }
+        XCTAssertTrue(addTransactionButton.waitForExistence(timeout: 5))
+        tapForce(addTransactionButton)
+
+        let amountField = app.textFields["transactionAmountField"]
+        let saveButton = app.buttons["saveTransactionButton"]
+        let suggestion = app.buttons["transactionGoalDepositSuggestion"]
+        XCTAssertTrue(amountField.waitForExistence(timeout: 5))
+        XCTAssertTrue(saveButton.exists)
+        XCTAssertFalse(saveButton.isEnabled)
+        XCTAssertTrue(suggestion.waitForExistence(timeout: 5))
+        XCTAssertTrue(suggestion.label.contains("750"))
+        tapForce(suggestion)
+
+        XCTAssertTrue(amountField.exists, "Applying the suggestion should keep the transaction form open")
+        let enteredAmount = (amountField.value as? String).flatMap { Double($0) }
+        XCTAssertEqual(enteredAmount, 750)
+        XCTAssertTrue(saveButton.isEnabled)
+    }
     
     // MARK: - Goal Management Tests
     

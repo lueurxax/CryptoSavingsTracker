@@ -12,6 +12,12 @@ import SwiftData
 
 /// iOS-specific goals list container with navigation stack
 struct GoalsListContainer: View {
+    private struct GoalTransactionSelection: Identifiable {
+        let asset: Asset
+        let goalID: UUID
+        var id: UUID { asset.id }
+    }
+
     @Query private var goals: [Goal]
     @Query private var archivedGoals: [Goal]
     @Binding var selectedView: DetailViewType
@@ -19,7 +25,7 @@ struct GoalsListContainer: View {
     @State private var showingAddGoal = false
     @State private var editingGoal: Goal?
     @State private var selectedGoalForAddAsset: Goal?
-    @State private var selectedAssetForAddTransaction: Asset?
+    @State private var selectedAssetForAddTransaction: GoalTransactionSelection?
     @State private var selectedGoalForTransactionAssetPicker: Goal?
     @State private var refreshTrigger = UUID()
     @State private var selectedGoalForLifecycleAction: Goal?
@@ -247,8 +253,8 @@ struct GoalsListContainer: View {
                 AddAssetView(goal: goal)
                     .presentationDetents([.large])
             }
-            .sheet(item: $selectedAssetForAddTransaction) { asset in
-                AddTransactionView(asset: asset)
+            .sheet(item: $selectedAssetForAddTransaction) { selection in
+                AddTransactionView(asset: selection.asset, suggestedGoalID: selection.goalID)
                     .presentationDetents([.large])
             }
             .sheet(item: $selectedGoalForTransactionAssetPicker) { goal in
@@ -257,7 +263,7 @@ struct GoalsListContainer: View {
                         Button {
                             selectedGoalForTransactionAssetPicker = nil
                             DispatchQueue.main.async {
-                                selectedAssetForAddTransaction = asset
+                                selectedAssetForAddTransaction = GoalTransactionSelection(asset: asset, goalID: goal.id)
                             }
                         } label: {
                             HStack {
@@ -331,7 +337,10 @@ struct GoalsListContainer: View {
         case 0:
             selectedGoalForAddAsset = goal
         case 1:
-            selectedAssetForAddTransaction = goal.uniqueAllocatedAssets[0]
+            selectedAssetForAddTransaction = GoalTransactionSelection(
+                asset: goal.uniqueAllocatedAssets[0],
+                goalID: goal.id
+            )
         default:
             selectedGoalForTransactionAssetPicker = goal
         }

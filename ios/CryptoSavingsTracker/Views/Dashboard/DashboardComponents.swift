@@ -469,7 +469,7 @@ struct QuickActionsView: View {
         .sheet(isPresented: $showingAddAsset) { AddAssetView(goal: goal) }
         .sheet(isPresented: $showingAddTransaction) {
             if let asset = selectedAsset {
-                AddTransactionView(asset: asset)
+                AddTransactionView(asset: asset, suggestedGoalID: goal.id)
             } else {
                 DashboardTransactionRecoverySheet(
                     goalName: goal.name,

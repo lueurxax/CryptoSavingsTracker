@@ -505,7 +505,7 @@ private struct ActiveGoalDetailContent: View {
         }
 #endif
         .sheet(item: $selectedAssetForAddTransaction) { asset in
-            AddTransactionView(asset: asset)
+            AddTransactionView(asset: asset, suggestedGoalID: goal.id)
 #if os(iOS)
                 .presentationDetents([.large])
 #endif
