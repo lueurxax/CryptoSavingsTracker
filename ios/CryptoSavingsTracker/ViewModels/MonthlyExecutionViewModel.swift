@@ -334,17 +334,14 @@ final class MonthlyExecutionViewModel: ObservableObject {
             }
             .store(in: &cancellables)
 
-        // Listen for planning updates that should flow into execution for active months
-        NotificationCenter.default.publisher(for: .monthlyPlanningAssetUpdated)
-            .sink { [weak self] notification in
-                guard let self else { return }
-                // If payload includes goalIds and none intersect this execution, skip refresh
-                if let record = self.executionRecord,
-                   let ids = notification.userInfo?["goalIds"] as? [UUID] {
-                    let relevant = Set(ids).intersection(Set(record.goalIds))
-                    if relevant.isEmpty { return }
-                }
-                Task { @MainActor in
+        // Saved transactions and allocations change execution contributions.
+        NotificationCenter.default.publisher(for: .sharedGoalDataDidChange)
+            .map { $0.userInfo?["affectedGoalIDs"] as? [UUID] }
+            .sink { [weak self] affectedGoalIDs in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if let record = self.executionRecord, let affectedGoalIDs,
+                       Set(record.goalIds).isDisjoint(with: affectedGoalIDs) { return }
                     self.progressCache.invalidate()
                     await self.refresh()
                 }

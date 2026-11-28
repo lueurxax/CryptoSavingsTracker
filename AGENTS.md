@@ -30,7 +30,7 @@
 - **NEVER disable, skip, or comment out failing tests.** Tests protect the app from shipping broken code to App Store/Google Play. Always fix the underlying issue - either in the test code or the app code.
 
 ## Commit & Pull Requests
-- Commits: imperative mood, scoped when helpful (e.g., `feat: add MonthlyPlanningWidget preview`).
+- Commits: imperative mood, scoped when helpful (e.g., `fix: preserve the monthly plan after navigation`).
 - PRs: clear description, linked issues, reproduction steps, and screenshots for UI changes.
 - Include: test coverage notes, migration notes (if data models change), and docs updates under `docs/`.
 - Passing CI and lint/format checks required; no secrets in diffs (use `Config.example.plist`).

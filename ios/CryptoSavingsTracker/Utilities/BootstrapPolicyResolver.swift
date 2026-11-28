@@ -182,10 +182,12 @@ enum BootstrapPolicyResolver {
 
         let rootShellDestination: AppBootstrapPlan.RootShellPlan.Destination
         #if DEBUG
+        let shouldSeedGoals = launchContext.arguments.contains("UITEST_SEED_GOALS")
+            || launchContext.arguments.contains("UITEST_SEED_EXECUTION_GOALS")
         if launchContext.isXCTestRun && !launchContext.isUITestRun {
             rootShellDestination = .headless
         } else if launchContext.arguments.contains("UITEST_SEED_MANY_GOALS")
-                    || launchContext.arguments.contains("UITEST_SEED_GOALS")
+                    || shouldSeedGoals
                     || launchContext.arguments.contains("UITEST_UI_FLOW") {
             rootShellDestination = .content
         } else {
@@ -203,7 +205,7 @@ enum BootstrapPolicyResolver {
         let testHarnessPlan = AppBootstrapPlan.TestHarnessPlan(
             isUITestRun: launchContext.isUITestRun,
             shouldResetData: launchContext.arguments.contains("UITEST_RESET_DATA"),
-            shouldSeedGoals: launchContext.arguments.contains("UITEST_SEED_GOALS"),
+            shouldSeedGoals: shouldSeedGoals,
             shouldSeedManyGoals: launchContext.arguments.contains("UITEST_SEED_MANY_GOALS")
         )
         #else

@@ -312,10 +312,9 @@ enum class UndoGracePeriod(val hours: Long) {
 #### Gap 3: FlexAdjustment UI (MEDIUM PRIORITY)
 
 **iOS Has**:
-- `FlexAdjustmentView.swift` - Full screen for flex adjustments
+- `PlanningView.swift` - Adjustment controls within monthly planning
 - `FlexAdjustmentSlider.swift` - Interactive slider with presets
-- 4 redistribution strategies: Balanced, Urgent First, Largest First, Minimize Risk
-- Impact preview showing delay/risk for each goal
+- The adjustment preview shows the difference between required and adjusted payments.
 
 **Android Has**: Backend (`MonthlyGoalPlanService.applyFlexAdjustment`) but NO UI
 
@@ -386,7 +385,6 @@ fun EmojiPicker(
 | GoalSwitcherBar | Missing | P3 |
 | HeroProgressView | Missing | P3 |
 | SharedAssetIndicator | Missing | P3 |
-| MonthlyPlanningWidget | Missing | P2 |
 
 ---
 

@@ -325,7 +325,7 @@ Located in `Utilities/MoneyInputParser.swift`. Locale-aware parsing that handles
 | `Services/BudgetCalculatorService.swift` | Core calculation logic |
 | `Views/Planning/BudgetCalculatorSheet.swift` | Calculator UI |
 | `Views/Planning/BudgetSummaryCard.swift` | Budget display in planning view |
-| `Views/Planning/MonthlyPlanningView.swift` | Entry point integration |
+| `Views/Planning/PlanningView.swift` | Opens the calculator from iOS and macOS planning layouts |
 | `ViewModels/MonthlyPlanningViewModel.swift` | Budget state management |
 | `Models/MonthlyPlanningSettings.swift` | Budget storage |
 

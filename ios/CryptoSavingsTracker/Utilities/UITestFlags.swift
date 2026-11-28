@@ -50,6 +50,10 @@ enum UITestFlags {
         args.contains("UITEST_SEED_GOALS")
     }
 
+    static var shouldSeedExecutionGoals: Bool {
+        args.contains("UITEST_SEED_EXECUTION_GOALS")
+    }
+
     static var shouldSeedManyGoals: Bool {
         args.contains("UITEST_SEED_MANY_GOALS")
     }
@@ -60,14 +64,6 @@ enum UITestFlags {
 
     static var shouldStartOnGoals: Bool {
         args.contains("UITEST_START_ON_GOALS")
-    }
-
-    static var shouldSeedSharedAsset: Bool {
-        args.contains("UITEST_SEED_SHARED_ASSET")
-    }
-
-    static var shouldSeedBudgetShortfall: Bool {
-        args.contains("UITEST_SEED_BUDGET_SHORTFALL")
     }
 
     static var shouldSeedStaleDrafts: Bool {

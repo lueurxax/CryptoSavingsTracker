@@ -57,16 +57,17 @@ struct CryptoSavingsTrackerApp: App {
 #if DEBUG
     private static var didRunUITestSeed = false
 
-    /// Seed deterministic data for UI tests: two goals, shared asset, plans, start execution,
-    /// and record a deposit + reallocation to surface shared-asset sync issues.
+    /// Seed deterministic data for UI tests.
     @MainActor
     static func runUITestSeedIfNeeded(context: ModelContext) async {
         guard !didRunUITestSeed else { return }
         let shouldSeedGoalsOnly = UITestFlags.shouldSeedGoals
+        let shouldSeedExecutionGoals = UITestFlags.shouldSeedExecutionGoals
         let shouldSeedManyGoals = UITestFlags.shouldSeedManyGoals
         let shouldSeedFinishedSettlements = UITestFlags.shouldSeedFinishedSettlements
         let shouldSeedCashFlow = UITestFlags.shouldSeedCashFlow
-        guard shouldSeedGoalsOnly || shouldSeedManyGoals || shouldSeedFinishedSettlements || shouldSeedCashFlow else {
+        guard shouldSeedGoalsOnly || shouldSeedExecutionGoals || shouldSeedManyGoals
+            || shouldSeedFinishedSettlements || shouldSeedCashFlow else {
             return
         }
         didRunUITestSeed = true
@@ -75,6 +76,10 @@ struct CryptoSavingsTrackerApp: App {
 
         if shouldSeedGoalsOnly {
             await seedUITestGoals(context: context, count: 1)
+        }
+
+        if shouldSeedExecutionGoals {
+            seedUITestExecutionGoals(context: context)
         }
 
         if shouldSeedManyGoals {
@@ -87,6 +92,18 @@ struct CryptoSavingsTrackerApp: App {
 
         if shouldSeedCashFlow {
             seedUITestCashFlow(context: context)
+        }
+    }
+
+    @MainActor
+    private static func seedUITestExecutionGoals(context: ModelContext) {
+        let deadline = Date().addingTimeInterval(30 * 86_400)
+        context.insert(Goal(name: "Goal A", currency: "USD", targetAmount: 800, deadline: deadline))
+        context.insert(Goal(name: "Goal B", currency: "USD", targetAmount: 600, deadline: deadline))
+        do {
+            try context.save()
+        } catch {
+            AppLog.error("UITest execution goals seed failed: \(error)", category: .ui)
         }
     }
 
@@ -141,6 +158,19 @@ struct CryptoSavingsTrackerApp: App {
                     deadline: Calendar.current.date(byAdding: .month, value: 3, to: Date()) ?? Date().addingTimeInterval(86400 * 90)
                 )
                 context.insert(goal)
+                if UITestFlags.shouldSeedStaleDrafts,
+                   let previousMonth = PlanningMonthContract.storageCalendar.date(byAdding: .month, value: -1, to: Date()) {
+                    context.insert(MonthlyPlan(
+                        goalId: goal.id,
+                        monthLabel: PlanningMonthContract.storageLabel(for: previousMonth),
+                        requiredMonthly: 300,
+                        remainingAmount: 900,
+                        monthsRemaining: 3,
+                        currency: goal.currency,
+                        status: .attention,
+                        state: .draft
+                    ))
+                }
             } else {
                 for index in 1...count {
                     let goal = Goal(

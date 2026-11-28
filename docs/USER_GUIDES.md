@@ -260,149 +260,7 @@ Enable goal reminders while creating or editing a goal. In Monthly Planning Sett
 
 #### UI Tests
 
-**Location**: `CryptoSavingsTrackerUITests/MonthlyPlanningUITests.swift`
-
-##### Widget Interaction Tests
-
-```swift
-func testMonthlyPlanningWidgetExpansion() throws {
-    app.launch()
-    
-    // Navigate to dashboard
-    let dashboardTab = app.tabBars.buttons["Dashboard"]
-    XCTAssertTrue(dashboardTab.waitForExistence(timeout: 5))
-    dashboardTab.tap()
-    
-    // Find monthly planning widget
-    let widget = app.scrollViews.otherElements.containing(.staticText, identifier: "Required This Month").element
-    XCTAssertTrue(widget.waitForExistence(timeout: 5))
-    
-    // Test expansion
-    let expandButton = widget.buttons["Show more"]
-    XCTAssertTrue(expandButton.exists)
-    expandButton.tap()
-    
-    // Verify expanded content appears
-    let goalBreakdown = widget.staticTexts["Goal Breakdown"]
-    XCTAssertTrue(goalBreakdown.waitForExistence(timeout: 2))
-    
-    // Test collapse
-    let collapseButton = widget.buttons["Show less"]
-    XCTAssertTrue(collapseButton.exists)
-    collapseButton.tap()
-    
-    XCTAssertFalse(goalBreakdown.exists)
-}
-```
-
-##### Planning View Navigation
-
-```swift
-func testPlanningViewNavigation() throws {
-    app.launch()
-    
-    // Navigate to Planning tab
-    let planningTab = app.tabBars.buttons["Planning"]
-    XCTAssertTrue(planningTab.waitForExistence(timeout: 5))
-    planningTab.tap()
-    
-    // Verify planning view loads
-    let navigationTitle = app.navigationBars["Monthly Planning"]
-    XCTAssertTrue(navigationTitle.waitForExistence(timeout: 3))
-    
-    #if os(iOS)
-    // Test platform-specific navigation
-    if UIDevice.current.userInterfaceIdiom == .phone {
-        // Test compact layout tabs
-        let controlsTab = app.buttons["Controls"]
-        if controlsTab.exists {
-            controlsTab.tap()
-            
-            let flexSlider = app.otherElements.containing(.staticText, identifier: "Flex Adjustment").element
-            XCTAssertTrue(flexSlider.waitForExistence(timeout: 2))
-        }
-    }
-    #endif
-}
-```
-
-##### Flex Adjustment Interaction
-
-```swift
-func testFlexAdjustmentSliderInteraction() throws {
-    app.launch()
-    
-    let planningTab = app.tabBars.buttons["Planning"]
-    planningTab.tap()
-    
-    let flexSection = app.scrollViews.otherElements.containing(.staticText, identifier: "Flex Adjustment").element
-    
-    if flexSection.waitForExistence(timeout: 5) {
-        // Test preset buttons
-        let halfButton = flexSection.buttons["Half"]
-        XCTAssertTrue(halfButton.exists)
-        halfButton.tap()
-        
-        // Verify percentage changed
-        let fiftyPercent = flexSection.staticTexts["50%"]
-        XCTAssertTrue(fiftyPercent.waitForExistence(timeout: 2))
-        
-        // Test another preset
-        let fullButton = flexSection.buttons["Full"]
-        XCTAssertTrue(fullButton.exists)
-        fullButton.tap()
-        
-        let hundredPercent = flexSection.staticTexts["100%"]
-        XCTAssertTrue(hundredPercent.waitForExistence(timeout: 2))
-    }
-}
-```
-
-##### Cross-Platform UI Tests
-
-```swift
-#if os(macOS)
-func testMacOSSplitViewLayout() throws {
-    let planningTab = app.tabBars.buttons["Planning"]
-    planningTab.tap()
-    
-    // Verify split view exists
-    let leftPanel = app.scrollViews.containing(.staticText, identifier: "Goals").element
-    XCTAssertTrue(leftPanel.waitForExistence(timeout: 5))
-    
-    let rightPanel = app.scrollViews.containing(.staticText, identifier: "Flex Adjustment").element
-    XCTAssertTrue(rightPanel.waitForExistence(timeout: 5))
-    
-    // Test goal selection affects right panel
-    let goalRow = leftPanel.buttons.firstMatch
-    if goalRow.exists {
-        goalRow.tap()
-        // Verify right panel updates
-    }
-}
-#endif
-```
-
-##### Error State Testing
-
-```swift
-func testOfflineErrorHandling() throws {
-    // Simulate offline condition
-    app.launchEnvironment["UITEST_SIMULATE_OFFLINE"] = "1"
-    app.launch()
-    
-    let planningTab = app.tabBars.buttons["Planning"]
-    planningTab.tap()
-    
-    // Look for error state or loading indicator
-    let loadingIndicator = app.activityIndicators.firstMatch
-    let errorText = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'error' OR label CONTAINS 'offline'")).element
-    
-    XCTAssertTrue(loadingIndicator.exists || errorText.waitForExistence(timeout: 10))
-}
-```
-
----
+The iOS suite opens the Planning tab and verifies goal requirements, budget editing, payment adjustments, and stale drafts. The cycle tests cover the switch from planning to tracking and the return to the same month. [Planning UI tests](../ios/CryptoSavingsTrackerUITests/MonthlyPlanningUITests.swift) · [Cycle tests](../ios/CryptoSavingsTrackerUITests/MonthlyPlanningCycleUITests.swift)
 
 #### Accessibility Tests
 
@@ -910,34 +768,9 @@ func makeFlexAdjustmentService(modelContext: ModelContext) -> FlexAdjustmentServ
 }
 ```
 
-##### 🎯 Optional Enhancements (Recommended)
+##### Planning Entry Point
 
-###### 3. Add Planning Tab
-```swift
-TabView {
-    // Your existing tabs...
-    
-    NavigationView {
-        PlanningView(viewModel: MonthlyPlanningViewModel(modelContext: modelContext))
-    }
-    .tabItem {
-        Image(systemName: "calendar.badge.clock")
-        Text("Planning")
-    }
-}
-```
-
-###### 4. Add Dashboard Widget
-```swift
-// In your main dashboard view
-VStack(spacing: 16) {
-    // Existing dashboard widgets...
-    
-    MonthlyPlanningWidget(
-        viewModel: MonthlyPlanningViewModel(modelContext: modelContext)
-    )
-}
-```
+The iOS Planning tab and macOS Planning sidebar item open [MonthlyPlanningContainer](../ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift). The container chooses the planning or tracking screen based on the current month.
 
 ---
 
@@ -958,7 +791,6 @@ Copy these new files to your project:
 - `ViewModels/MonthlyPlanningViewModel.swift`
 
 ##### UI Components
-- `Views/Components/MonthlyPlanningWidget.swift`
 - `Views/Components/FlexAdjustmentSlider.swift`
 - `Views/Planning/PlanningView.swift`
 - `Views/Planning/MonthlyPlanningContainer.swift`

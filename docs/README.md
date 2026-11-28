@@ -166,7 +166,6 @@ CryptoSavingsTracker/
 │   ├── Components/          # Reusable UI components
 │   │   ├── HeroProgressView.swift
 │   │   ├── FlexAdjustmentSlider.swift
-│   │   ├── MonthlyPlanningWidget.swift
 │   │   └── AdaptiveSummaryRow.swift
 │   ├── Planning/            # Monthly planning feature
 │   │   ├── PlanningView.swift

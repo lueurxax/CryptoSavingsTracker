@@ -73,7 +73,7 @@
       },
       "iosRefs": [
         "ios/CryptoSavingsTracker/Views/GoalDetailView.swift",
-        "ios/CryptoSavingsTracker/Views/FlexAdjustmentView.swift"
+        "ios/CryptoSavingsTracker/Views/Planning/MonthlyExecutionView.swift"
       ],
       "androidPresentationRefs": [
         "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/goals/GoalDetailScreen.kt",

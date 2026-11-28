@@ -61,7 +61,6 @@ struct VisualElevation {
     static let metricCard = Self(color: .black.opacity(0.05), radius: 2, verticalOffset: 1)
     static let comparisonCard = Self(color: .black.opacity(0.05), radius: 4, verticalOffset: 1)
     static let summaryCard = Self(color: .black.opacity(0.1), radius: 6, verticalOffset: 2)
-    static let planningWidget = Self(color: .black.opacity(0.1), radius: 8, verticalOffset: 2)
     static let dashboardCard = Self(color: .black.opacity(0.1), radius: 12, verticalOffset: 3)
     static let tooltip = Self(color: .black.opacity(0.15), radius: 8, verticalOffset: 2)
     static let chartTooltip = Self(color: .black.opacity(0.1), radius: 4, verticalOffset: 2)

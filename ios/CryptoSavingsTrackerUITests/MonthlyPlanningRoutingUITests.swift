@@ -1,6 +1,6 @@
 import XCTest
 
-final class MonthlyPlanningWidgetRoutingUITests: XCTestCase {
+final class MonthlyPlanningRoutingUITests: XCTestCase {
     @MainActor
     func testPlanningAddGoalUsesNavigationDestinationInsteadOfSettingsSheet() {
         let app = XCUIApplication()

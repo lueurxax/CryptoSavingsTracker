@@ -55,7 +55,7 @@ This document provides a registry of all reusable UI components in the CryptoSav
 
 *   **File**: `/Views/Components/EmptyDetailView.swift`
 *   **Purpose**: A view that is displayed when no goal is selected in the detail pane.
-*   **Dependencies**: `MonthlyPlanningWidget`
+*   **Dependencies**: `SystemBackgrounds`
 
 ### EmptyGoalsView
 
@@ -134,12 +134,6 @@ This document provides a registry of all reusable UI components in the CryptoSav
 *   **File**: `/Views/Components/ImpactPreviewCard.swift`
 *   **Purpose**: A card that displays a preview of the impact of a change to a goal.
 *   **Dependencies**: `GoalImpact`, `AccessibleColors`
-
-### MonthlyPlanningWidget
-
-*   **File**: `/Views/Components/MonthlyPlanningWidget.swift`
-*   **Purpose**: A widget that displays the monthly savings requirements.
-*   **Dependencies**: `MonthlyPlanningViewModel`, `AccessibleColors`, `AccessibilityManager`
 
 ### ChangeRow
 
