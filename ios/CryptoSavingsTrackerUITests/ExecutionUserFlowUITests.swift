@@ -218,7 +218,7 @@ final class ExecutionUserFlowUITests: XCTestCase {
         navigateBackToGoalsList(app)
         openMonthlyPlan(app)
         logExecutionViewState(app)
-        app.navigationBars.buttons.element(boundBy: 0).tap() // Back to goals list
+        navigateBackToGoalsList(app)
 
         // Re-open Goal A detail to share asset
         XCTAssertTrue(tapWithScroll(app: app, element: app.buttons["goalRow-Goal A"], maxSwipes: 10), "Unable to re-open Goal A row")
@@ -325,7 +325,7 @@ final class ExecutionUserFlowUITests: XCTestCase {
         print("=== PART 1.5: Verifying Details vs Tracking ===")
 
         // Navigate back to goals list then open Goal A details
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        navigateBackToGoalsList(app)
         XCTAssertTrue(tapWithScroll(app: app, element: app.buttons["goalRow-Goal A"], maxSwipes: 10), "Unable to open Goal A for verification")
         if app.tabBars.buttons["Details"].waitForExistence(timeout: 2) {
             app.tabBars.buttons["Details"].tap()
@@ -401,7 +401,7 @@ final class ExecutionUserFlowUITests: XCTestCase {
         }
 
         // Navigate back for Part 2
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        navigateBackToGoalsList(app)
 
         // PART 2: Add BTC asset to Goal A and verify tracking matches details
         print("=== PART 2: Adding BTC Asset ===")
@@ -667,7 +667,7 @@ final class ExecutionUserFlowUITests: XCTestCase {
 
         pickCurrency(app, symbol: "EUR", buttonId: "executionDisplayCurrencyButton")
 
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        navigateBackToGoalsList(app)
         openMonthlyPlan(app)
 
         let currencyButton = app.buttons["executionDisplayCurrencyButton"]
@@ -706,72 +706,76 @@ final class ExecutionUserFlowUITests: XCTestCase {
         }
     }
 
-    /// Navigates back to the goals list by tapping back buttons until addGoalButton is visible.
+    /// Selects the Goals root tab and returns to its list if it retained a detail screen.
     private func navigateBackToGoalsList(_ app: XCUIApplication) {
-        // If we're already on the goals list, do nothing
-        if app.buttons["addGoalButton"].waitForExistence(timeout: 1) {
+        let goalsBar = app.navigationBars["Goals"]
+        if goalsBar.exists {
             return
         }
 
-        // Try up to 5 back button taps
+        let goalsTab = app.tabBars.buttons["Goals"]
+        guard goalsTab.waitForExistence(timeout: 3) else {
+            XCTFail("Goals tab is unavailable")
+            return
+        }
+        if !goalsTab.isSelected {
+            tapForce(goalsTab)
+        }
+
         for _ in 0..<5 {
-            // Look for a back button in the navigation bar
+            if goalsBar.waitForExistence(timeout: 1) {
+                return
+            }
             let backButton = app.navigationBars.buttons.element(boundBy: 0)
             guard backButton.exists else { break }
-
-            // Don't tap if we've reached the goals list
-            if app.buttons["addGoalButton"].exists {
-                break
-            }
-
-            backButton.tap()
-
-            // Check if we've arrived at the goals list
-            if app.buttons["addGoalButton"].waitForExistence(timeout: 2) {
-                break
-            }
+            tapForce(backButton)
         }
+        XCTAssertTrue(goalsBar.waitForExistence(timeout: 3))
     }
 
     private func openMonthlyPlan(_ app: XCUIApplication) {
-        if !app.buttons["viewMonthlyPlanLink"].exists {
-            let expand = app.buttons["planningWidgetExpandButton"].firstMatch
-            if expand.exists { tapForce(expand) }
+        let planningBar = app.navigationBars["Monthly Planning"]
+        if !planningBar.exists {
+            let planningTab = app.tabBars.buttons["Planning"]
+            guard planningTab.waitForExistence(timeout: 8) else {
+                XCTFail("Planning tab is unavailable")
+                return
+            }
+            tapForce(planningTab)
         }
-        XCTAssertTrue(app.buttons["viewMonthlyPlanLink"].waitForExistence(timeout: 6))
-        app.buttons["viewMonthlyPlanLink"].tap()
+        XCTAssertTrue(app.staticTexts["planningMonthLabel"].waitForExistence(timeout: 8))
     }
 
     private func startTrackingIfNeeded(_ app: XCUIApplication) {
         openMonthlyPlan(app)
 
-        // If we are already in execution mode, we should see goal cards or a return-to-planning button.
-        if app.buttons["returnToPlanningButton"].waitForExistence(timeout: 2) || app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH 'goalCard-'")).firstMatch.exists {
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-            return
-        }
-
-        if app.buttons["startTrackingButton"].waitForExistence(timeout: 6) {
-            app.buttons["startTrackingButton"].tap()
+        let finishButton = app.buttons["finishMonthButton"]
+        if !finishButton.exists {
+            let startButton = app.buttons["startTrackingButton"]
+            guard startButton.waitForExistence(timeout: 6) else {
+                XCTFail("Start tracking action is unavailable")
+                return
+            }
+            tapForce(startButton)
             let startAlert = app.alerts.matching(NSPredicate(format: "label BEGINSWITH %@", "Start Tracking")).firstMatch
             if startAlert.waitForExistence(timeout: 2) {
                 startAlert.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Start Tracking")).firstMatch.tap()
             }
         }
 
-        // Wait for execution mode to appear
-        _ = app.buttons["returnToPlanningButton"].waitForExistence(timeout: 8)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(finishButton.waitForExistence(timeout: 8))
+        navigateBackToGoalsList(app)
     }
 
     private func addGoal(_ app: XCUIApplication, name: String, target: String) {
         // Ensure we're back on the goals list
-        if !app.buttons["addGoalButton"].waitForExistence(timeout: 2) {
+        if !app.navigationBars["Goals"].exists {
             if app.buttons["Cancel"].exists {
                 app.buttons["Cancel"].tap()
             } else if app.buttons["BackButton"].exists {
                 app.buttons["BackButton"].tap()
             }
+            navigateBackToGoalsList(app)
         }
 
         XCTAssertTrue(app.buttons["addGoalButton"].waitForExistence(timeout: 6))

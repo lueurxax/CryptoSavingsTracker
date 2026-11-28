@@ -36,7 +36,7 @@ This document provides a registry of all reusable UI components in the CryptoSav
 
 *   **File**: `/Views/Components/EmptyDetailView.swift`
 *   **Purpose**: A view that is displayed when no goal is selected in the detail pane.
-*   **Dependencies**: `MonthlyPlanningWidget`
+*   **Dependencies**: `SystemBackgrounds`
 
 ### EmptyGoalsView
 
@@ -50,11 +50,9 @@ This document provides a registry of all reusable UI components in the CryptoSav
 *   **Purpose**: A banner component for displaying recoverable errors with a retry action. Used in navigable flows like Onboarding and Goal Detail.
 *   **Dependencies**: `AccessibleColors`
 
-### FlexAdjustmentSlider
+### Planning controls
 
-*   **File**: `/Views/Components/FlexAdjustmentSlider.swift`
-*   **Purpose**: An interactive slider that allows the user to adjust the monthly payment for all flexible goals.
-*   **Dependencies**: `MonthlyPlanningViewModel`, `FlexAdjustmentService`, `AccessibleColors`, `AccessibilityManager`
+The Planning tab displays goal requirements, budget, and flex controls. The container owns the transition between planning and tracking. [PlanningView](../ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift) · [MonthlyPlanningContainer](../ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift)
 
 ### GoalsSidebarView
 
@@ -109,12 +107,6 @@ This document provides a registry of all reusable UI components in the CryptoSav
 *   **File**: `/Views/Components/ImpactPreviewCard.swift`
 *   **Purpose**: A card that displays a preview of the impact of a change to a goal.
 *   **Dependencies**: `GoalImpact`, `AccessibleColors`
-
-### MonthlyPlanningWidget
-
-*   **File**: `/Views/Components/MonthlyPlanningWidget.swift`
-*   **Purpose**: A widget that displays the monthly savings requirements.
-*   **Dependencies**: `MonthlyPlanningViewModel`, `AccessibleColors`, `AccessibilityManager`
 
 ### ChangeRow
 

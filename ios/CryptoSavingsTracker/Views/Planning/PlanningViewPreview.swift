@@ -6,10 +6,16 @@ import SwiftData
 
 private struct PlanningPreviewHost: View {
     let container: ModelContainer
+    let initialTab: iOSCompactPlanningView.Tab
     @StateObject private var viewModel: MonthlyPlanningViewModel
 
-    init(container: ModelContainer, viewModel: MonthlyPlanningViewModel) {
+    init(
+        container: ModelContainer,
+        viewModel: MonthlyPlanningViewModel,
+        initialTab: iOSCompactPlanningView.Tab
+    ) {
         self.container = container
+        self.initialTab = initialTab
         _viewModel = StateObject(wrappedValue: viewModel)
     }
 
@@ -19,7 +25,8 @@ private struct PlanningPreviewHost: View {
                 viewModel: viewModel,
                 staleDrafts: [],
                 goalNamesByID: [:],
-                onAddGoal: nil
+                onAddGoal: nil,
+                initialTab: initialTab
             )
         }
         .modelContainer(container)
@@ -27,7 +34,7 @@ private struct PlanningPreviewHost: View {
 }
 
 @MainActor
-func makePlanningPresentationPreviewViewModel(container: ModelContainer) -> MonthlyPlanningViewModel {
+private func makePlanningPresentationPreviewViewModel(container: ModelContainer) -> MonthlyPlanningViewModel {
     let modelContext = container.mainContext
     let bitcoinGoal = Goal(
         name: "Bitcoin Reserve",
@@ -102,14 +109,44 @@ func makePlanningPresentationPreviewViewModel(container: ModelContainer) -> Mont
     return viewModel
 }
 
-#Preview("iOS Compact") {
+@MainActor
+private func makePlanningPreviewContainer() -> ModelContainer {
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
-    let container = (try? ModelContainer(for: Goal.self, Asset.self, Transaction.self, AssetAllocation.self, MonthlyPlan.self, configurations: config))
-        ?? CryptoSavingsTrackerApp.previewModelContainer
-    return PlanningPreviewHost(
-        container: container,
-        viewModel: makePlanningPresentationPreviewViewModel(container: container)
-    )
+    return (try? ModelContainer(
+        for: Goal.self, Asset.self, Transaction.self, AssetAllocation.self, MonthlyPlan.self,
+        configurations: config
+    )) ?? CryptoSavingsTrackerApp.previewModelContainer
+}
+
+@MainActor
+private func makeCompactPlanningPreview(
+    tab: iOSCompactPlanningView.Tab,
+    flexAdjustment: Double? = nil
+) -> some View {
+    let container = makePlanningPreviewContainer()
+    let viewModel = makePlanningPresentationPreviewViewModel(container: container)
+    if let flexAdjustment {
+        viewModel.flexAdjustment = flexAdjustment
+    }
+    return PlanningPreviewHost(container: container, viewModel: viewModel, initialTab: tab)
+}
+
+#Preview("iOS Compact") {
+    makeCompactPlanningPreview(tab: .goals)
+}
+
+#Preview("Planning Adjust") {
+    makeCompactPlanningPreview(tab: .adjust, flexAdjustment: 0.94)
+}
+
+#Preview("Planning Stats") {
+    makeCompactPlanningPreview(tab: .stats)
+}
+
+#Preview("Planning Budget") {
+    let container = makePlanningPreviewContainer()
+    BudgetCalculatorSheet(viewModel: makePlanningPresentationPreviewViewModel(container: container))
+        .modelContainer(container)
 }
 
 #Preview("macOS") {

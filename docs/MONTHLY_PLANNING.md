@@ -816,8 +816,6 @@ class MonthlyPlanningSettings: ObservableObject {
 | PlanningView | `ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift` |
 | MonthlyExecutionView | `ios/CryptoSavingsTracker/Views/Planning/MonthlyExecutionView.swift` |
 | MonthlyPlanningContainer | `ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift` |
-| PlanHistoryDetailView | `ios/CryptoSavingsTracker/Views/Planning/PlanHistoryDetailView.swift` |
-| PlanHistoryListView | `ios/CryptoSavingsTracker/Views/Planning/PlanHistoryListView.swift` |
 
 ---
 

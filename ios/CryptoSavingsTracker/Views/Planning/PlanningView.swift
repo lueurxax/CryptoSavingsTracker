@@ -101,6 +101,12 @@ struct DockPhasePreferenceKey: PreferenceKey {
 // MARK: - iOS Compact Layout
 
 struct iOSCompactPlanningView: View {
+    enum Tab: Equatable {
+        case goals
+        case adjust
+        case stats
+    }
+
     @ObservedObject var viewModel: MonthlyPlanningViewModel
     let staleDrafts: [MonthlyPlan]
     let goalNamesByID: [UUID: String]
@@ -108,7 +114,7 @@ struct iOSCompactPlanningView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var selectedTab = 0
+    @State private var selectedTab: Tab
     @State private var showingBudgetSheet = false
     @State private var tabScrollOffset: CGFloat = 0
     @State private var isCollapsedHeaderVisible = false
@@ -117,6 +123,20 @@ struct iOSCompactPlanningView: View {
     @State private var localDockPhase: DockPhase = .expanded
 
     private let collapseDistance: CGFloat = 160
+
+    init(
+        viewModel: MonthlyPlanningViewModel,
+        staleDrafts: [MonthlyPlan],
+        goalNamesByID: [UUID: String],
+        onAddGoal: (() -> Void)?,
+        initialTab: Tab = .goals
+    ) {
+        self.viewModel = viewModel
+        self.staleDrafts = staleDrafts
+        self.goalNamesByID = goalNamesByID
+        self.onAddGoal = onAddGoal
+        _selectedTab = State(initialValue: initialTab)
+    }
 
     private var headerCollapseProgress: CGFloat {
         min(max(-tabScrollOffset / collapseDistance, 0), 1)
@@ -221,9 +241,9 @@ struct iOSCompactPlanningView: View {
     @ViewBuilder
     private var improvedTabSelector: some View {
         HStack(spacing: 0) {
-            tabButton(title: "Goals", tag: 0, icon: "target")
-            tabButton(title: "Adjust", tag: 1, icon: "slider.horizontal.3")
-            tabButton(title: "Stats", tag: 2, icon: "chart.bar.fill")
+            tabButton(title: "Goals", tab: .goals, icon: "target")
+            tabButton(title: "Adjust", tab: .adjust, icon: "slider.horizontal.3")
+            tabButton(title: "Stats", tab: .stats, icon: "chart.bar.fill")
         }
         .background(AccessibleColors.surfaceSubtle)
         .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -236,11 +256,11 @@ struct iOSCompactPlanningView: View {
     @ViewBuilder
     private var activeTabContent: some View {
         switch selectedTab {
-        case 0:
+        case .goals:
             goalsListView
-        case 1:
+        case .adjust:
             flexControlsView
-        default:
+        case .stats:
             statisticsView
         }
     }
@@ -277,10 +297,10 @@ struct iOSCompactPlanningView: View {
     }
 
     @ViewBuilder
-    private func tabButton(title: String, tag: Int, icon: String) -> some View {
+    private func tabButton(title: String, tab: Tab, icon: String) -> some View {
         Button(action: {
             withAnimation(.easeInOut(duration: 0.2)) {
-                selectedTab = tag
+                selectedTab = tab
             }
         }) {
             VStack(spacing: 4) {
@@ -290,13 +310,13 @@ struct iOSCompactPlanningView: View {
 
                     Text(title)
                         .font(.subheadline)
-                        .fontWeight(selectedTab == tag ? .semibold : .regular)
+                        .fontWeight(selectedTab == tab ? .semibold : .regular)
                 }
-                .foregroundColor(selectedTab == tag ? AccessibleColors.primaryInteractive : inactiveTabColor)
+                .foregroundColor(selectedTab == tab ? AccessibleColors.primaryInteractive : inactiveTabColor)
 
                 // Underline indicator
                 Rectangle()
-                    .fill(selectedTab == tag ? AccessibleColors.primaryInteractive : Color.clear)
+                    .fill(selectedTab == tab ? AccessibleColors.primaryInteractive : Color.clear)
                     .frame(height: 3)
                     .clipShape(Capsule())
             }
@@ -306,7 +326,7 @@ struct iOSCompactPlanningView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title) tab")
-        .accessibilityAddTraits(selectedTab == tag ? .isSelected : [])
+        .accessibilityAddTraits(selectedTab == tab ? .isSelected : [])
     }
 
     private var inactiveTabColor: Color {

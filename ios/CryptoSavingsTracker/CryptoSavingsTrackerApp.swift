@@ -109,6 +109,17 @@ struct CryptoSavingsTrackerApp: App {
                     deadline: Calendar.current.date(byAdding: .month, value: 3, to: Date()) ?? Date().addingTimeInterval(86400 * 90)
                 )
                 context.insert(goal)
+                if UITestFlags.shouldSeedStaleDrafts,
+                   let previousMonth = Calendar.current.date(byAdding: .month, value: -1, to: Date()) {
+                    context.insert(MonthlyPlan(
+                        goalId: goal.id,
+                        monthLabel: MonthlyExecutionRecord.monthLabel(from: previousMonth),
+                        requiredMonthly: 250,
+                        remainingAmount: goal.targetAmount,
+                        monthsRemaining: 4,
+                        currency: goal.currency
+                    ))
+                }
             } else {
                 for index in 1...count {
                     let goal = Goal(

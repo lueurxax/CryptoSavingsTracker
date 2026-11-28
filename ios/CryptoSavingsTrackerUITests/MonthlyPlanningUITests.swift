@@ -7,14 +7,12 @@
 
 import XCTest
 
-/// UI tests for monthly planning feature interactions
-/// Note: App uses NavigationStack with embedded MonthlyPlanningWidget - NOT tab bars
+/// UI tests for the monthly planning route and its interactions.
 final class MonthlyPlanningUITests: XCTestCase {
 
     var app: XCUIApplication!
     private let baseLaunchArguments = [
         "UITEST_RESET_DATA",
-        "UITEST_SEED_GOALS",
         "UITEST_UI_FLOW",
         "-ApplePersistenceIgnoreState",
         "YES"
@@ -31,48 +29,44 @@ final class MonthlyPlanningUITests: XCTestCase {
 
     // MARK: - Navigation Helpers
 
-    /// Expands the planning widget on the main goals list screen
-    private func expandPlanningWidget() {
-        if isOnMonthlyPlanningScreen() {
-            return
-        }
-
-        let expandButton = app.buttons["planningWidgetExpandButton"]
-        XCTAssertTrue(expandButton.waitForExistence(timeout: 10), "Planning widget expand button should exist on main screen")
-        expandButton.tap()
+    private func rootSection(_ title: String) -> XCUIElement {
+        #if os(macOS)
+        return app.staticTexts[title].firstMatch
+        #else
+        return app.tabBars.buttons[title]
+        #endif
     }
 
-    /// Opens the full Monthly Planning view
-    private func openFullPlanningView() {
-        if isOnMonthlyPlanningScreen() {
+    private func selectRootSection(_ title: String) {
+        let section = rootSection(title)
+        guard section.waitForExistence(timeout: 8) else {
+            XCTFail("Missing root navigation for \(title)")
             return
         }
+        #if os(macOS)
+        section.click()
+        #else
+        section.tap()
+        #endif
+    }
 
-        expandPlanningWidget()
-
-        let viewPlanLink = app.buttons["viewMonthlyPlanLink"]
-        XCTAssertTrue(viewPlanLink.waitForExistence(timeout: 5), "View Monthly Plan link should exist after expanding widget")
-        viewPlanLink.tap()
-
-        XCTAssertTrue(app.navigationBars["Monthly Planning"].waitForExistence(timeout: 5), "Monthly Planning navigation bar should appear")
+    private func openFullPlanningView() {
+        if !isOnMonthlyPlanningScreen() {
+            selectRootSection("Planning")
+        }
+        XCTAssertTrue(app.staticTexts["planningMonthLabel"].waitForExistence(timeout: 10))
     }
 
     private func isOnMonthlyPlanningScreen() -> Bool {
-        if app.navigationBars["Monthly Planning"].exists {
-            return true
-        }
-
-        // Compact layouts may render the title in-content instead of a nav bar.
-        let hasGoalsTab = app.buttons["Goals tab"].exists
-        let hasTrackingCTA = app.buttons["startTrackingButton"].exists
-        let hasBudgetCard = app.descendants(matching: .any).matching(identifier: "budgetSummaryCard").firstMatch.exists
-
-        return hasGoalsTab && (hasTrackingCTA || hasBudgetCard)
+        app.navigationBars["Monthly Planning"].exists || app.staticTexts["planningMonthLabel"].exists
     }
 
-    private func launchApp(extraArguments: [String] = []) {
+    private func launchApp(extraArguments: [String] = [], seedGoals: Bool = true) {
         app = XCUIApplication()
         app.launchArguments = baseLaunchArguments + extraArguments
+        if seedGoals {
+            app.launchArguments.append("UITEST_SEED_GOALS")
+        }
         app.launch()
     }
 
@@ -88,42 +82,43 @@ final class MonthlyPlanningUITests: XCTestCase {
         return formatter.string(from: previousMonth)
     }
 
-    // MARK: - Monthly Planning Widget Tests
-
-    func testMonthlyPlanningWidgetExpansion() throws {
-        // Widget is on the main goals list screen - no tab navigation needed
-        expandPlanningWidget()
-
-        // Verify expanded content appears
-        let viewPlanLink = app.buttons["viewMonthlyPlanLink"]
-        XCTAssertTrue(viewPlanLink.waitForExistence(timeout: 3), "View plan link should appear after expansion")
+    private var staleDraftBanner: XCUIElement {
+        app.descendants(matching: .any)["staleDraftBannerToggle"]
     }
 
-    func testMonthlyPlanningWidgetQuickActions() throws {
-        expandPlanningWidget()
+    // MARK: - Planning Entry Tests
 
-        // Look for quick action buttons in the expanded widget
-        let viewPlanLink = app.buttons["viewMonthlyPlanLink"]
-        XCTAssertTrue(viewPlanLink.waitForExistence(timeout: 3))
+    func testPlanningEntryShowsMonthlyTrackingAction() {
+        openFullPlanningView()
+        XCTAssertTrue(app.buttons["startTrackingButton"].waitForExistence(timeout: 5))
+    }
 
-        // Test that we can tap to open full planning
-        viewPlanLink.tap()
-        XCTAssertTrue(app.navigationBars["Monthly Planning"].waitForExistence(timeout: 5))
+    func testPlanningLayoutExposesControls() {
+        openFullPlanningView()
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let adjustTab = app.buttons["Adjust tab"]
+            XCTAssertTrue(adjustTab.waitForExistence(timeout: 5))
+            adjustTab.tap()
+            let payHalf = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pay Half")).firstMatch
+            if !payHalf.waitForExistence(timeout: 2) {
+                app.scrollViews.firstMatch.swipeUp()
+            }
+            XCTAssertTrue(payHalf.waitForExistence(timeout: 5))
+        } else {
+            XCTAssertTrue(openBudgetSheet())
+        }
+        #elseif os(macOS)
+        XCTAssertTrue(app.buttons["Pay Half"].waitForExistence(timeout: 5))
+        #else
+        XCTAssertTrue(app.buttons["startTrackingButton"].waitForExistence(timeout: 5))
+        #endif
     }
 
     func testNavigateToFullPlanningView() throws {
         openFullPlanningView()
-
-        // Verify we're in the full planning view
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists)
-
-        // Verify we can go back
-        let backButton = navBar.buttons.element(boundBy: 0)
-        if backButton.exists {
-            backButton.tap()
-            XCTAssertTrue(app.buttons["planningWidgetExpandButton"].waitForExistence(timeout: 5))
-        }
+        selectRootSection("Goals")
+        XCTAssertTrue(app.staticTexts["planningMonthLabel"].waitForNonExistence(timeout: 5))
     }
 
     func testCompactPlanningShowsFirstGoalRowAboveFoldWithoutStaleDrafts() throws {
@@ -138,8 +133,8 @@ final class MonthlyPlanningUITests: XCTestCase {
         relaunch(extraArguments: ["UITEST_SEED_STALE_DRAFTS"])
         openFullPlanningView()
 
-        let staleBannerText = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "stale draft plan")).firstMatch
-        XCTAssertTrue(staleBannerText.waitForExistence(timeout: 5), "Stale draft banner should be visible before scrolling")
+        XCTAssertTrue(staleDraftBanner.waitForExistence(timeout: 5), "Stale draft banner should exist")
+        XCTAssertTrue(staleDraftBanner.isHittable, "Stale draft banner should be visible before scrolling")
 
         let goalActionsButton = app.buttons["Goal Actions"].firstMatch
         XCTAssertTrue(goalActionsButton.waitForExistence(timeout: 5), "Goal row should still render when stale drafts exist")
@@ -150,11 +145,12 @@ final class MonthlyPlanningUITests: XCTestCase {
         relaunch(extraArguments: ["UITEST_SEED_STALE_DRAFTS"])
         openFullPlanningView()
 
-        let staleBannerText = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "stale draft plan")).firstMatch
-        XCTAssertTrue(staleBannerText.waitForExistence(timeout: 5), "Stale draft banner should exist")
-        staleBannerText.tap()
+        XCTAssertTrue(staleDraftBanner.waitForExistence(timeout: 5), "Stale draft banner should exist")
+        staleDraftBanner.tap()
 
-        let resolveButton = app.buttons["Resolve"].firstMatch
+        let resolveButton = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@", "staleDraftResolve_", "staleDraftRow_"
+        )).firstMatch
         XCTAssertTrue(resolveButton.waitForExistence(timeout: 5), "Resolve button should appear after expanding stale drafts")
         resolveButton.tap()
 
@@ -269,21 +265,12 @@ final class MonthlyPlanningUITests: XCTestCase {
 
         openFullPlanningView()
 
-        // Verify the planning view renders properly on compact layout
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists)
-
-        // Look for segmented controls if present
-        let segmentedControl = app.segmentedControls.firstMatch
-        if segmentedControl.exists {
-            // Test segment interaction
-            let segments = segmentedControl.buttons.allElementsBoundByIndex
-            for segment in segments {
-                segment.tap()
-                // Allow UI to update
-                sleep(1)
-            }
-        }
+        app.buttons["Adjust tab"].tap()
+        XCTAssertTrue(app.staticTexts["Payment Adjustment"].waitForExistence(timeout: 5))
+        app.buttons["Stats tab"].tap()
+        XCTAssertTrue(app.staticTexts["Status Overview"].waitForExistence(timeout: 5))
+        app.buttons["Goals tab"].tap()
+        XCTAssertTrue(app.buttons["Goal Actions"].firstMatch.waitForExistence(timeout: 5))
     }
     #endif
 
@@ -291,9 +278,7 @@ final class MonthlyPlanningUITests: XCTestCase {
     func testMacOSSplitViewLayout() throws {
         openFullPlanningView()
 
-        // Verify the planning view exists
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists)
+        XCTAssertTrue(app.staticTexts["planningMonthLabel"].exists)
 
         // Look for split view elements
         let scrollViews = app.scrollViews
@@ -303,60 +288,26 @@ final class MonthlyPlanningUITests: XCTestCase {
 
     // MARK: - Error Handling Tests
 
-    func testOfflineErrorHandling() throws {
-        // Simulate offline condition
-        app.launchEnvironment["UITEST_SIMULATE_OFFLINE"] = "1"
-        app.terminate()
-        app.launch()
-
-        // Try to open planning view
-        let expandButton = app.buttons["planningWidgetExpandButton"]
-        if expandButton.waitForExistence(timeout: 5) {
-            expandButton.tap()
-        }
-
-        // Look for error state or loading indicator
-        let loadingIndicator = app.activityIndicators.firstMatch
-        let errorText = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'error' OR label CONTAINS 'offline'")).element
-
-        // Either loading or error should be shown, or the app handles offline gracefully
-        _ = loadingIndicator.exists || errorText.waitForExistence(timeout: 10)
+    func testPlanningLoadsLocalGoalWithoutAssetData() {
+        openFullPlanningView()
+        XCTAssertTrue(seededGoalLabel.waitForExistence(timeout: 5))
     }
 
     func testEmptyStateHandling() throws {
-        // Configure empty data state
-        app.launchEnvironment["UITEST_MOCK_DATA"] = "empty"
         app.terminate()
-        app.launch()
+        launchApp(seedGoals: false)
+        openFullPlanningView()
 
-        // With no goals, the planning widget may not be visible
-        // or it may show an empty state
-        let expandButton = app.buttons["planningWidgetExpandButton"]
-        let emptyStateText = app.staticTexts["No Active Goals"]
-        let noGoalsMessage = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'goal'")).element
-
-        // Either the widget exists or an empty state is shown
-        XCTAssertTrue(
-            expandButton.waitForExistence(timeout: 5) ||
-            emptyStateText.waitForExistence(timeout: 5) ||
-            noGoalsMessage.waitForExistence(timeout: 5),
-            "Should show planning widget or empty state"
-        )
+        XCTAssertTrue(app.staticTexts["No Active Goals"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["planning.empty.addGoal"].exists)
     }
 
     // MARK: - Performance Tests
 
     func testPlanningViewLoadPerformance() throws {
-        measure(metrics: [XCTApplicationLaunchMetric()]) {
+        measure(metrics: [XCTApplicationLaunchMetric(), XCTClockMetric()]) {
             app.launch()
-
-            let expandButton = app.buttons["planningWidgetExpandButton"]
-            if expandButton.waitForExistence(timeout: 10) {
-                expandButton.tap()
-
-                let viewPlanLink = app.buttons["viewMonthlyPlanLink"]
-                _ = viewPlanLink.waitForExistence(timeout: 5)
-            }
+            openFullPlanningView()
         }
     }
 
@@ -542,68 +493,43 @@ final class MonthlyPlanningUITests: XCTestCase {
 
     // MARK: - Accessibility Tests
 
-    func testVoiceOverSupport() throws {
-        // Enable VoiceOver for testing
-        app.launchEnvironment["UITEST_ACCESSIBILITY"] = "1"
-        app.terminate()
-        app.launch()
-
-        // Verify accessibility elements are present
-        let expandButton = app.buttons["planningWidgetExpandButton"]
-        XCTAssertTrue(expandButton.waitForExistence(timeout: 10))
-
-        // Check that the button is accessible
-        XCTAssertTrue(expandButton.isHittable)
+    func testPlanningRootExposesAccessibilityLabels() {
+        let planningSection = rootSection("Planning")
+        XCTAssertTrue(planningSection.waitForExistence(timeout: 8))
+        XCTAssertTrue(planningSection.isHittable)
+        openFullPlanningView()
+        let month = app.staticTexts["planningMonthLabel"]
+        XCTAssertFalse(month.label.isEmpty)
     }
 
     func testKeyboardNavigation() throws {
         #if os(macOS)
         openFullPlanningView()
-
-        // Verify the planning view is keyboard accessible
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists)
+        XCTAssertTrue(app.staticTexts["planningMonthLabel"].exists)
         #endif
     }
 
     // MARK: - Integration Tests
 
+    private var seededGoalLabel: XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "UI Goal Seed")).firstMatch
+    }
+
     func testDataFlowIntegration() throws {
-        // Test that widget and full view show consistent data
-        expandPlanningWidget()
-
-        // Navigate to full planning view
-        let viewPlanLink = app.buttons["viewMonthlyPlanLink"]
-        if viewPlanLink.waitForExistence(timeout: 5) {
-            viewPlanLink.tap()
-
-            // Verify full view opened
-            XCTAssertTrue(app.navigationBars["Monthly Planning"].waitForExistence(timeout: 5))
-
-            // Go back
-            app.navigationBars.buttons.element(boundBy: 0).tap()
-
-            // Verify we're back to the goals list
-            XCTAssertTrue(app.buttons["planningWidgetExpandButton"].waitForExistence(timeout: 5))
-        }
+        selectRootSection("Goals")
+        XCTAssertTrue(seededGoalLabel.waitForExistence(timeout: 5))
+        openFullPlanningView()
+        XCTAssertTrue(seededGoalLabel.waitForExistence(timeout: 5))
     }
 
     func testCrossNavigationStateConsistency() throws {
-        // Test that planning state persists across navigation
         openFullPlanningView()
-
-        // Verify the planning view loaded
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists, "Monthly Planning navigation bar should exist")
-
-        // Go back
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-
-        // Re-open
+        let month = app.staticTexts["planningMonthLabel"]
+        let originalMonth = month.label
+        selectRootSection("Goals")
+        XCTAssertTrue(month.waitForNonExistence(timeout: 5))
         openFullPlanningView()
-
-        // Verify the view still works
-        XCTAssertTrue(app.navigationBars["Monthly Planning"].exists)
+        XCTAssertEqual(month.label, originalMonth)
     }
 
     func testBudgetShortfallVisualState() throws {

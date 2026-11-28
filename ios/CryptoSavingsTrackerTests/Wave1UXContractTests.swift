@@ -68,16 +68,18 @@ struct Wave1UXContractTests {
         #expect(commitDock.contains(".fixedSize(horizontal: false, vertical: true)"))
     }
 
-    @Test("Settings excludes monthly planning preview in public MVP containment")
-    func settingsExcludesMonthlyPlanningPreviewInPublicMvp() throws {
+    @Test("The monthly budget calculator opens from Planning")
+    func budgetCalculatorOpensFromPlanning() throws {
         let root = repositoryRoot()
         let settingsView = try readSource(
             root,
             "ios/CryptoSavingsTracker/Views/Settings/SettingsView.swift"
         )
+        let planningView = try readSource(root, "ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift")
 
-        #expect(!settingsView.contains("MonthlyPlanningSettingsView(goals: [])"))
-        #expect(!settingsView.contains("MonthlyPlanningSettingsView(goals: activeGoals)"))
+        #expect(!settingsView.contains("BudgetCalculatorSheet("))
+        #expect(planningView.contains("onPrimaryAction: { showingBudgetSheet = true }"))
+        #expect(planningView.contains("BudgetCalculatorSheet(viewModel: viewModel)"))
     }
 
     @Test("Settings excludes CSV export action in public MVP containment")
@@ -156,63 +158,32 @@ struct Wave1UXContractTests {
         #expect(planningContainer.contains("showingAddGoal = true"))
     }
 
-    @Test("Planning history and monthly settings use semantic interactive accents")
-    func planningHistoryAndMonthlySettingsUseSemanticInteractiveAccents() throws {
+    @Test("Planning budget summary announces the state and next action")
+    func planningBudgetSummaryExposesAccessibilityGuidance() throws {
         let root = repositoryRoot()
-        let historyDetail = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Planning/PlanHistoryDetailView.swift"
-        )
-        let monthlySettings = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Settings/MonthlyPlanningSettingsView.swift"
-        )
+        let budgetSummaryCard = try readSource(root, "ios/CryptoSavingsTracker/Views/Planning/BudgetSummaryCard.swift")
 
-        #expect(!historyDetail.contains("return .blue"))
-        #expect(historyDetail.contains("return AccessibleColors.primaryInteractive"))
-
-        #expect(!monthlySettings.contains(".tint(.blue)"))
-        #expect(!monthlySettings.contains(".foregroundColor(.blue)"))
-        #expect(monthlySettings.contains(".tint(AccessibleColors.primaryInteractive)"))
-        #expect(monthlySettings.contains(".foregroundColor(AccessibleColors.primaryInteractive)"))
-    }
-
-    @Test("Monthly planning settings budget row exposes explicit accessibility guidance")
-    func monthlyPlanningSettingsBudgetRowExposesAccessibilityGuidance() throws {
-        let root = repositoryRoot()
-        let monthlySettings = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Settings/MonthlyPlanningSettingsView.swift"
-        )
-
-        #expect(monthlySettings.contains(".accessibilityIdentifier(\"settings.monthlyPlanning.budget\")"))
-        #expect(monthlySettings.contains(".accessibilityLabel(\"Monthly budget\")"))
+        #expect(budgetSummaryCard.contains(#"state == .noBudget ? "budgetEntryCard" : "budgetSummaryCard""#))
+        #expect(budgetSummaryCard.contains(#".accessibilityLabel("Monthly Budget, \(state.accessibilityDescription)")"#))
         #expect(
-            monthlySettings.contains(
-                ".accessibilityHint(\"Double tap to review or change the monthly budget used for planning.\")"
+            budgetSummaryCard.contains(
+                ".accessibilityValue(state.accessibilityValueText(currency: budgetCurrency, minimumRequired: minimumRequired))"
             )
         )
-        #expect(monthlySettings.contains(".accessibilityValue(monthlyBudgetAccessibilityValue)"))
-        #expect(monthlySettings.contains("return \"Not set\""))
-        #expect(monthlySettings.contains("CurrencyFormatter.accessibilityFormat("))
-        #expect(monthlySettings.contains("currency: settings.budgetCurrency"))
+        #expect(budgetSummaryCard.contains(#".accessibilityHint("Double tap to \(state.primaryActionTitle)")"#))
+        #expect(budgetSummaryCard.contains(#"return "No monthly budget configured""#))
     }
 
-    @Test("Planning history surfaces respect the snapshot currency")
-    func planningHistorySurfacesRespectSnapshotCurrency() throws {
+    @Test("Monthly execution distinguishes the snapshot currency from the selected currency")
+    func monthlyExecutionUsesSnapshotAndSelectedCurrencies() throws {
         let root = repositoryRoot()
-        let historyList = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Planning/PlanHistoryListView.swift"
-        )
-        let historyDetail = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Planning/PlanHistoryDetailView.swift"
-        )
+        let executionView = try readSource(root, "ios/CryptoSavingsTracker/Views/Planning/MonthlyExecutionView.swift")
 
-        #expect(historyList.contains("currency: group.currency"))
-        #expect(historyDetail.contains("currency: historyCurrency"))
-        #expect(!historyDetail.contains("number.currencyCode = \"USD\""))
+        #expect(executionView.contains("formatCurrency(contributed, currency: goalSnapshot.currency)"))
+        #expect(executionView.contains("formatCurrency(goalSnapshot.plannedAmount, currency: goalSnapshot.currency)"))
+        #expect(executionView.contains("formatCurrency(remainingDisplayAmount, currency: displayCurrency)"))
+        #expect(executionView.contains("formatter.currencyCode = currency"))
+        #expect(!executionView.contains(#"formatter.currencyCode = "USD""#))
     }
 
     @Test("Planning cycle summary and execution surfaces use semantic interactive accents")
@@ -377,14 +348,6 @@ struct Wave1UXContractTests {
     @Test("Wave 1 planning logs avoid raw error interpolation")
     func wave1PlanningLogsAvoidRawErrorInterpolation() throws {
         let root = repositoryRoot()
-        let historyList = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Planning/PlanHistoryListView.swift"
-        )
-        let historyDetail = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Planning/PlanHistoryDetailView.swift"
-        )
         let planningContainer = try readSource(
             root,
             "ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift"
@@ -393,12 +356,6 @@ struct Wave1UXContractTests {
             root,
             "ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift"
         )
-
-        #expect(!historyList.contains(": \\(error)"))
-        #expect(historyList.contains(": \\(error.localizedDescription)"))
-
-        #expect(!historyDetail.contains(": \\(error)"))
-        #expect(historyDetail.contains(": \\(error.localizedDescription)"))
 
         #expect(!planningContainer.contains(": \\(error)"))
         #expect(planningContainer.contains(": \\(error.localizedDescription)"))
@@ -412,10 +369,7 @@ struct Wave1UXContractTests {
         let root = repositoryRoot()
         let dashboardView = try readSource(root, "ios/CryptoSavingsTracker/Views/DashboardView.swift")
         let goalDashboardScreen = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift")
-        let monthlySettings = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Settings/MonthlyPlanningSettingsView.swift"
-        )
+        let budgetSummaryCard = try readSource(root, "ios/CryptoSavingsTracker/Views/Planning/BudgetSummaryCard.swift")
         let planningContainer = try readSource(
             root,
             "ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift"
@@ -435,8 +389,11 @@ struct Wave1UXContractTests {
         #expect(goalDashboardScreen.contains("VisualComponentTokens.dashboardCardPrimaryFill"))
         #expect(goalDashboardScreen.contains("VisualComponentTokens.dashboardCardSecondaryFill"))
 
-        #expect(!monthlySettings.contains("Color.gray.opacity(0.1)"))
-        #expect(monthlySettings.contains("Color.accessibleSurfaceSubtle"))
+        #expect(!budgetSummaryCard.contains("Color.gray.opacity(0.1)"))
+        #expect(!budgetSummaryCard.contains(".tint(.blue)"))
+        #expect(budgetSummaryCard.contains(".tint(state.primaryActionTint)"))
+        #expect(budgetSummaryCard.contains("AccessibleColors.primaryInteractive"))
+        #expect(budgetSummaryCard.contains("AccessibleColors.surfaceSubtle"))
 
         #expect(!planningContainer.contains("Color.gray.opacity(0.05)"))
         #expect(planningContainer.contains("AccessibleColors.surfaceSubtle"))
@@ -444,10 +401,6 @@ struct Wave1UXContractTests {
         #expect(!goalRequirementRow.contains("Color.gray"))
         #expect(goalRequirementRow.contains("AccessibleColors.disabled"))
 
-        let budgetSummaryCard = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Planning/BudgetSummaryCard.swift"
-        )
         let planningContainerSecondary = try readSource(
             root,
             "ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift"
