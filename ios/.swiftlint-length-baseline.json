@@ -187,7 +187,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/Planning/BudgetCalculatorSheet.swift",
         "line": 11
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 744 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 707 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -200,9 +200,9 @@
       "location": {
         "character": 1,
         "file": "/ios/CryptoSavingsTracker/Views/Planning/BudgetCalculatorSheet.swift",
-        "line": 1045
+        "line": 1007
       },
-      "reason": "File should contain 1000 lines or less: currently contains 1045",
+      "reason": "File should contain 1000 lines or less: currently contains 1007",
       "ruleDescription": "Files should not span too many lines.",
       "ruleIdentifier": "file_length",
       "ruleName": "File Length",
@@ -217,7 +217,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/Planning/GoalRequirementRow.swift",
         "line": 11
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 552 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 505 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -247,7 +247,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift",
         "line": 35
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 631 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 626 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -262,7 +262,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift",
         "line": 103
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 701 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 628 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -275,9 +275,9 @@
       "location": {
         "character": 1,
         "file": "/ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift",
-        "line": 1491
+        "line": 1395
       },
-      "reason": "File should contain 1000 lines or less: currently contains 1491",
+      "reason": "File should contain 1000 lines or less: currently contains 1395",
       "ruleDescription": "Files should not span too many lines.",
       "ruleIdentifier": "file_length",
       "ruleName": "File Length",

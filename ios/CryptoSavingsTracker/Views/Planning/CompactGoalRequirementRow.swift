@@ -7,7 +7,7 @@
 
 import SwiftUI
 
-/// iPhone-only compact wrapper that keeps the shared GoalRequirementRow untouched for macOS.
+/// Planning requirement with a compact layout and a separate actions sheet.
 struct CompactGoalRequirementRow: View {
     let requirement: MonthlyRequirement
     let flexState: MonthlyPlan.FlexState
@@ -17,8 +17,11 @@ struct CompactGoalRequirementRow: View {
     let onToggleSkip: () -> Void
     let onSetCustomAmount: ((Double?) -> Void)?
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showingGoalActions = false
     @State private var showingCustomAmountSheet = false
+    @State private var opensCustomAmountAfterDismissal = false
 
     private var effectiveAmount: Double {
         adjustedAmount ?? requirement.requiredMonthly
@@ -59,62 +62,35 @@ struct CompactGoalRequirementRow: View {
     }
 
     var body: some View {
+        let needsVerticalLayout = dynamicTypeSize.isAccessibilitySize
+        let layout = needsVerticalLayout
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        let metricAlignment: HorizontalAlignment = needsVerticalLayout ? .leading : .trailing
+
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                statusBadge
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(requirement.goalName)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-
-                    Text(statusMessage)
-                        .font(.caption)
-                        .foregroundStyle(statusColor)
-                        .lineLimit(2)
+            layout {
+                goalHeading
+                if !needsVerticalLayout {
+                    Spacer(minLength: 8)
                 }
-
-                Spacer(minLength: 8)
-
-                Button("Goal Actions") {
-                    showingGoalActions = true
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AccessibleColors.primaryInteractive)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(AccessibleColors.primaryInteractive.opacity(0.08))
-                .clipShape(Capsule())
-                .accessibilityIdentifier("goalActionsButton_\(requirement.goalId.uuidString)")
+                goalActionsButton
             }
 
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Monthly amount")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Text(formatAmount(effectiveAmount, currency: requirement.currency))
-                        .font(.title3.weight(.bold))
-                        .foregroundStyle(flexState == .skipped ? .secondary : .primary)
-
-                    if let stateSummaryCopy {
-                        Text(stateSummaryCopy)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+            layout {
+                amountSummary
+                if !needsVerticalLayout {
+                    Spacer(minLength: 12)
                 }
-
-                Spacer(minLength: 12)
-
-                VStack(alignment: .trailing, spacing: 8) {
-                    compactMetric(title: "Progress", value: progressCopy, color: statusColor)
+                VStack(alignment: metricAlignment, spacing: 8) {
+                    compactMetric(title: "Progress", value: progressCopy, color: statusColor, alignment: metricAlignment)
                     compactMetric(
                         title: "Deadline",
                         value: deadlineCopy,
-                        color: requirement.monthsRemaining <= 2 ? AccessibleColors.warning : .secondary
+                        color: requirement.monthsRemaining <= 2
+                            ? DesignSystemColors.warning(colorScheme)
+                            : DesignSystemColors.secondaryText(colorScheme),
+                        alignment: metricAlignment
                     )
                 }
             }
@@ -123,17 +99,9 @@ struct CompactGoalRequirementRow: View {
                 .tint(statusColor)
                 .accessibilityHidden(true)
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.planningRowCornerRadius)
-                .fill(VisualComponentTokens.financeSurfaceFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.planningRowCornerRadius)
-                .stroke(VisualComponentTokens.financeSurfaceStroke, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: VisualComponentTokens.planningRowCornerRadius))
-        .sheet(isPresented: $showingGoalActions) {
+        .designSystemCard()
+        // NAV-MOD: MOD-01
+        .sheet(isPresented: $showingGoalActions, onDismiss: openCustomAmountAfterDismissal) {
             GoalActionsSheet(
                 requirement: requirement,
                 flexState: flexState,
@@ -147,8 +115,8 @@ struct CompactGoalRequirementRow: View {
                     showingGoalActions = false
                 },
                 onRequestCustomAmount: {
+                    opensCustomAmountAfterDismissal = true
                     showingGoalActions = false
-                    showingCustomAmountSheet = true
                 },
                 onClearCustomAmount: {
                     onSetCustomAmount?(nil)
@@ -178,46 +146,83 @@ struct CompactGoalRequirementRow: View {
         .accessibilityLabel(accessibilityLabel)
     }
 
-    @ViewBuilder
-    private var statusBadge: some View {
-        HStack(spacing: 4) {
+    private var goalHeading: some View {
+        HStack(alignment: .top, spacing: 8) {
             Image(systemName: requirement.status.systemImageName)
-                .font(.caption.weight(.semibold))
-            Circle()
-                .fill(statusColor)
-                .frame(width: 8, height: 8)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(statusColor)
+                .padding(6)
+                .background(statusColor.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Circle())
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(requirement.goalName)
+                    .font(.headline)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                Text(statusMessage)
+                    .font(.caption)
+                    .foregroundStyle(statusColor)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
-        .foregroundStyle(statusColor)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(statusColor.opacity(0.1))
-        .clipShape(Capsule())
-        .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private func compactMetric(title: String, value: String, color: Color) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
+    private var goalActionsButton: some View {
+        Button("Goal Actions") {
+            showingGoalActions = true
+        }
+        .designSystemSecondaryButton()
+        .accessibilityIdentifier("goalActionsButton_\(requirement.goalId.uuidString)")
+    }
+
+    private var amountSummary: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Monthly amount")
+                .font(.caption)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+
+            let amount = formatAmount(effectiveAmount, currency: requirement.currency)
+            if flexState == .skipped {
+                Text(amount)
+                    .font(.title3.bold())
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            } else {
+                Text(amount)
+                    .designSystemAmount(.title3.bold())
+            }
+
+            if let stateSummaryCopy {
+                Text(stateSummaryCopy)
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            }
+        }
+    }
+
+    private func openCustomAmountAfterDismissal() {
+        guard opensCustomAmountAfterDismissal else { return }
+        opensCustomAmountAfterDismissal = false
+        showingCustomAmountSheet = true
+    }
+
+    private func compactMetric(title: String, value: String, color: Color, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
             Text(title)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
             Text(value)
                 .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
                 .foregroundStyle(color)
-                .multilineTextAlignment(.trailing)
+                .multilineTextAlignment(alignment == .leading ? .leading : .trailing)
         }
     }
 
     private var statusColor: Color {
-        switch requirement.status {
-        case .completed, .onTrack:
-            return AccessibleColors.success
-        case .attention:
-            return AccessibleColors.warning
-        case .critical:
-            return AccessibleColors.error
-        }
+        requirement.status.planningColor(colorScheme)
     }
 
     private var statusMessage: String {
@@ -268,6 +273,8 @@ private struct GoalActionsSheet: View {
     let onClearCustomAmount: () -> Void
     let onClose: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         NavigationStack {
             List {
@@ -277,10 +284,10 @@ private struct GoalActionsSheet: View {
                             .font(.headline)
                         Text("Monthly plan: \(formatAmount(adjustedAmount ?? requirement.requiredMonthly, currency: requirement.currency))")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         Text(requirement.timeRemainingDescription)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                     .padding(.vertical, 4)
                     .accessibilityElement(children: .combine)
@@ -315,6 +322,7 @@ private struct GoalActionsSheet: View {
                     }
                 }
             }
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Goal Actions")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

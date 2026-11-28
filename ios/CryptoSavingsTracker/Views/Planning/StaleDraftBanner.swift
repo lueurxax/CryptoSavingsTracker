@@ -7,12 +7,6 @@
 //
 
 import SwiftUI
-import SwiftData
-#if os(macOS)
-import AppKit
-#elseif os(iOS)
-import UIKit
-#endif
 
 /// Banner component for managing stale draft plans from past months
 struct StaleDraftBanner: View {
@@ -22,13 +16,11 @@ struct StaleDraftBanner: View {
     let onMarkSkipped: (MonthlyPlan) -> Void
     let onDelete: (MonthlyPlan) -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingDetails = false
     @State private var currentPage = 0
     private let itemsPerPage = 5
-
-    private var baselineStroke: Color {
-        VisualComponentTokens.financeSurfaceStroke
-    }
 
     private var totalPages: Int {
         max(1, (stalePlans.count + itemsPerPage - 1) / itemsPerPage)
@@ -52,45 +44,44 @@ struct StaleDraftBanner: View {
         if !stalePlans.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                         showingDetails.toggle()
                     }
                 } label: {
                     HStack {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(AccessibleColors.warning)
+                            .foregroundStyle(DesignSystemColors.warning(colorScheme))
                             .font(.title3)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(StaleDraftPresentation.bannerTitle(stalePlanCount: stalePlans.count))
                                 .font(.subheadline)
                                 .fontWeight(.medium)
+                                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
 
                             Text(StaleDraftPresentation.bannerSubtitle(stalePlanCount: stalePlans.count))
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
 
                         Spacer()
 
                         Image(systemName: showingDetails ? "chevron.up" : "chevron.down")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             .font(.caption)
                     }
-                    .padding()
-                    .background(.regularMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .stroke(baselineStroke, lineWidth: 1)
-                    )
+                    .designSystemCard()
                     .overlay(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(AccessibleColors.warning)
+                        Capsule()
+                            .fill(DesignSystemColors.warning(colorScheme))
                             .frame(width: 3)
+                            .padding(.vertical, 4)
+                            .accessibilityHidden(true)
+                            .allowsHitTesting(false)
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(
                     StaleDraftPresentation.bannerSummary(
@@ -112,48 +103,42 @@ struct StaleDraftBanner: View {
                             Text("What do these actions mean?")
                                 .font(.caption)
                                 .fontWeight(.semibold)
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
 
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(AccessibleColors.success)
+                                    .foregroundStyle(DesignSystemColors.success(colorScheme))
                                     .font(.caption)
                                     .frame(width: 16)
 
                                 Text("**Mark completed**: Keep this draft as fulfilled for that month")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
 
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: "forward.fill")
-                                    .foregroundStyle(AccessibleColors.warning)
+                                    .foregroundStyle(DesignSystemColors.warning(colorScheme))
                                     .font(.caption)
                                     .frame(width: 16)
 
                                 Text("**Mark skipped**: Keep the month in history but mark it as intentionally skipped")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
 
                             HStack(alignment: .top, spacing: 8) {
                                 Image(systemName: "trash")
-                                    .foregroundStyle(AccessibleColors.error)
+                                    .foregroundStyle(DesignSystemColors.error(colorScheme))
                                     .font(.caption)
                                     .frame(width: 16)
 
                                 Text("**Delete**: Remove the draft entirely with no historical record for that month")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
                         }
-                        .padding(12)
-                        .background(.regularMaterial)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(baselineStroke, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .designSystemCard(.groupedFields)
 
                         ForEach(currentPagePlans, id: \.id) { plan in
                             StalePlanRow(
@@ -175,19 +160,20 @@ struct StaleDraftBanner: View {
                                     )
                                 )
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 .accessibilityHidden(true)
 
                                 HStack {
                                     Button {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                                             if currentPage > 0 {
                                                 currentPage -= 1
                                             }
                                         }
                                     } label: {
                                         Image(systemName: "chevron.left")
-                                            .foregroundStyle(currentPage == 0 ? Color.secondary.opacity(0.5) : Color.primary)
+                                            .foregroundStyle(paginationControlColor(disabled: currentPage == 0))
+                                            .platformTouchTarget()
                                     }
                                     .disabled(currentPage == 0)
                                     .buttonStyle(.plain)
@@ -201,8 +187,8 @@ struct StaleDraftBanner: View {
                                             Circle()
                                                 .fill(
                                                     page == currentPage
-                                                        ? AccessibleColors.primaryInteractive
-                                                        : AccessibleColors.secondaryText.opacity(0.3)
+                                                        ? DesignSystemColors.link(colorScheme)
+                                                        : DesignSystemColors.secondaryText(colorScheme).opacity(0.3)
                                                 )
                                                 .frame(width: 6, height: 6)
                                         }
@@ -212,14 +198,15 @@ struct StaleDraftBanner: View {
                                     Spacer()
 
                                     Button {
-                                        withAnimation(.easeInOut(duration: 0.2)) {
+                                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                                             if currentPage < totalPages - 1 {
                                                 currentPage += 1
                                             }
                                         }
                                     } label: {
                                         Image(systemName: "chevron.right")
-                                            .foregroundStyle(currentPage >= totalPages - 1 ? Color.secondary.opacity(0.5) : Color.primary)
+                                            .foregroundStyle(paginationControlColor(disabled: currentPage >= totalPages - 1))
+                                            .platformTouchTarget()
                                     }
                                     .disabled(currentPage >= totalPages - 1)
                                     .buttonStyle(.plain)
@@ -242,10 +229,14 @@ struct StaleDraftBanner: View {
                             .padding(.vertical, 8)
                         }
                     }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(reduceMotion ? .identity : .opacity)
                 }
             }
         }
+    }
+
+    private func paginationControlColor(disabled: Bool) -> Color {
+        disabled ? DesignSystemColors.disabledText(colorScheme) : DesignSystemColors.link(colorScheme)
     }
 }
 
@@ -257,13 +248,9 @@ struct StalePlanRow: View {
     let onMarkSkipped: () -> Void
     let onDelete: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showingResolveActions = false
     @State private var showingDeleteConfirmation = false
-    @State private var hovering = false
-
-    private var baselineStroke: Color {
-        VisualComponentTokens.financeSurfaceStroke
-    }
 
     private var monthTitle: String {
         StaleDraftPresentation.monthTitle(from: plan.monthLabel)
@@ -281,29 +268,30 @@ struct StalePlanRow: View {
         HStack(spacing: 12) {
             Image(systemName: "doc.text")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AccessibleColors.warning)
+                .foregroundStyle(DesignSystemColors.warning(colorScheme))
                 .frame(width: 20, height: 20)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(goalName)
                     .font(.subheadline)
                     .fontWeight(.semibold)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 8) {
                     Text(monthTitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                     Text("•")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                     Text("Planned: \(plan.formattedEffectiveAmount())")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
             }
             .accessibilityElement(children: .ignore)
@@ -314,12 +302,7 @@ struct StalePlanRow: View {
             Button("Resolve") {
                 showingResolveActions = true
             }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(AccessibleColors.primaryInteractive)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(AccessibleColors.primaryInteractive.opacity(0.08))
-            .clipShape(Capsule())
+            .designSystemSecondaryButton()
             .accessibilityIdentifier("staleDraftResolve_\(plan.id.uuidString)")
             .accessibilityLabel("Review actions")
             .accessibilityValue(rowAccessibilityLabel)
@@ -329,19 +312,8 @@ struct StalePlanRow: View {
                     monthLabel: plan.monthLabel
                 )
             )
-            .onHover { isHovering in
-                withAnimation(.easeInOut(duration: 0.15)) {
-                    hovering = isHovering
-                }
-            }
         }
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(baselineStroke, lineWidth: 1)
-        )
+        .designSystemCard()
         .accessibilityIdentifier("staleDraftRow_\(plan.id.uuidString)")
         .confirmationDialog(
             StaleDraftPresentation.resolveDialogTitle(goalName: goalName, monthLabel: plan.monthLabel),

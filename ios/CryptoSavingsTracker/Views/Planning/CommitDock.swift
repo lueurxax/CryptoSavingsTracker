@@ -2,7 +2,7 @@
 //  CommitDock.swift
 //  CryptoSavingsTracker
 //
-//  Commit dock that collapses into a trailing FAB pill on scroll.
+//  Commit dock that collapses into a trailing button on scroll.
 //  Uses a discrete DockPhase enum to prevent render churn.
 //
 
@@ -13,7 +13,7 @@ import UIKit
 
 // MARK: - Public types (accessible to tests & analytics)
 
-/// Discrete dock display phase — expanded full dock or collapsed FAB pill.
+/// Discrete dock display phase for the expanded dock and collapsed button.
 enum DockPhase: Equatable {
     case expanded
     case collapsed
@@ -94,6 +94,7 @@ struct CommitDock: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     @State private var analyticsTracker = CommitDockAnalyticsTracker()
     @AccessibilityFocusState private var focusTarget: DockFocusTarget?
@@ -112,18 +113,10 @@ struct CommitDock: View {
         #endif
     }
 
-    private var baselineStroke: Color {
-        #if os(iOS)
-        VisualComponentTokens.financeSurfaceStroke
-        #else
-        Color.primary.opacity(0.12)
-        #endif
-    }
-
-    private var fabShadowColor: Color {
-        colorScheme == .dark
-            ? Color.primary.opacity(0.20)
-            : Color.primary.opacity(0.12)
+    private var dividerColor: Color {
+        contrast == .increased
+            ? DesignSystemColors.primaryText(colorScheme)
+            : DesignSystemColors.surfaceStroke(colorScheme)
     }
 
     private var undoCopy: String {
@@ -159,6 +152,14 @@ struct CommitDock: View {
                 collapsedContent
             }
         }
+        .background(DesignSystemColors.canvas(colorScheme))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(dividerColor)
+                .frame(height: 1)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: effectivePhase)
         .onAppear {
             analyticsTracker.reset()
@@ -180,58 +181,30 @@ struct CommitDock: View {
     private var expandedContent: some View {
         #if os(macOS)
         HStack(spacing: 16) {
-            Text("You can undo within \(undoCopy).")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityHidden(true)
+            undoNotice.font(.callout)
 
             Spacer(minLength: 4)
 
             expandedButton
                 .layoutPriority(1)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, DesignSystemLayout.contentInset)
         .padding(.vertical, 10)
-        .background(SystemBackgrounds.base)
-        .overlay(alignment: .top) { Divider() }
         #else
-        VStack(spacing: 8) {
-            Divider()
-
-            HStack(spacing: 8) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(AccessibleColors.success)
-                    .font(.title3)
-
-                Text("Ready to start \(monthFull)?")
-                    .font(.headline)
-                    .minimumScaleFactor(0.8)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Spacer()
-            }
-            .accessibilityHidden(true)
-
-            Text("This starts contribution tracking for \(monthFull). You can undo within \(undoCopy).")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(3)
-                .minimumScaleFactor(0.9)
-                .accessibilityHidden(true)
-
+        VStack(alignment: .leading, spacing: 6) {
+            undoNotice.font(.caption)
             expandedButton
         }
-        .padding(.horizontal)
-        .padding(.vertical, 12)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(baselineStroke)
-                .frame(height: 1)
-        }
+        .padding(.horizontal, DesignSystemLayout.contentInset)
+        .padding(.vertical, 10)
         #endif
+    }
+
+    private var undoNotice: some View {
+        Text("You can undo within \(undoCopy).")
+            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHidden(true)
     }
 
     private var expandedButton: some View {
@@ -247,19 +220,19 @@ struct CommitDock: View {
                     Text(startLabelTight)
                 }
             }
-            #if !os(macOS)
-            .frame(maxWidth: .infinity)
-            #endif
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.regular)
+        #if os(macOS)
+        .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+        #else
+        .buttonStyle(DesignSystemPrimaryButtonStyle())
+        #endif
         .accessibilityIdentifier("startTrackingButton")
         .accessibilityLabel(startLabelFull)
         .accessibilityHint("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
         .accessibilityFocused($focusTarget, equals: .expandedButton)
     }
 
-    // MARK: - Collapsed content (FAB pill)
+    // MARK: - Collapsed content
 
     private var collapsedContent: some View {
         HStack {
@@ -277,33 +250,15 @@ struct CommitDock: View {
                         Text("Start")
                     }
                 }
-                .font(.subheadline)
-                .fontWeight(.semibold)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
             }
-            .buttonStyle(.borderedProminent)
-            .clipShape(Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(baselineStroke, lineWidth: 1)
-            )
-            .visualElevation(.commitControl(fabShadowColor))
-            .frame(minHeight: 44)
+            .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
             .accessibilityIdentifier("startTrackingButton")
             .accessibilityLabel(startLabelFull)
             .accessibilityHint("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
             .accessibilityFocused($focusTarget, equals: .fab)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, DesignSystemLayout.contentInset)
         .padding(.vertical, 8)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(baselineStroke)
-                .frame(height: 1)
-        }
     }
 
     private func formatMonth(_ label: String, pattern: String) -> String {

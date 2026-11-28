@@ -19,29 +19,18 @@ private enum BudgetHealthTone {
     case warning
     case danger
 
-    var color: Color {
+    func color(_ colorScheme: ColorScheme) -> Color {
         switch self {
         case .neutral:
-            return AccessibleColors.secondaryText
+            return DesignSystemColors.secondaryText(colorScheme)
         case .success:
-            return AccessibleColors.success
+            return DesignSystemColors.success(colorScheme)
         case .info:
-            return AccessibleColors.primaryInteractive
+            return DesignSystemColors.info(colorScheme)
         case .warning:
-            return AccessibleColors.warning
+            return DesignSystemColors.warning(colorScheme)
         case .danger:
-            return AccessibleColors.error
-        }
-    }
-
-    var accentStroke: Color? {
-        switch self {
-        case .warning:
-            return AccessibleColors.warning.opacity(0.35)
-        case .danger:
-            return AccessibleColors.error.opacity(0.40)
-        default:
-            return nil
+            return DesignSystemColors.error(colorScheme)
         }
     }
 }
@@ -167,28 +156,6 @@ extension BudgetHealthState {
 
     var showsPrimaryCTA: Bool {
         self != .healthy
-    }
-
-    var primaryActionTint: Color {
-        switch self {
-        case .atRisk, .needsRecalculation, .staleFX:
-            return AccessibleColors.warning.opacity(0.80)
-        case .severeRisk:
-            return AccessibleColors.error.opacity(0.80)
-        case .noBudget, .notApplied, .healthy:
-            return AccessibleColors.primaryInteractive.opacity(0.84)
-        }
-    }
-
-    var collapsedActionTint: Color {
-        switch self {
-        case .atRisk, .needsRecalculation, .staleFX:
-            return AccessibleColors.warning.opacity(0.80)
-        case .severeRisk:
-            return AccessibleColors.error.opacity(0.80)
-        case .noBudget, .notApplied, .healthy:
-            return AccessibleColors.primaryInteractive.opacity(0.84)
-        }
     }
 
     var collapsedActionTitle: String {
@@ -318,6 +285,7 @@ struct BudgetHealthCard: View {
     let onPrimaryAction: () -> Void
     let onEdit: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasAppeared = false
@@ -400,28 +368,8 @@ struct BudgetHealthCard: View {
         }
     }
 
-    private var cardFill: AnyShapeStyle {
-        #if os(macOS)
-        AnyShapeStyle(AccessibleColors.surfaceSubtle)
-        #else
-        VisualComponentTokens.financeSurfaceFill
-        #endif
-    }
-
-    private var insightStyle: AnyShapeStyle {
-        #if os(macOS)
-        state.isRiskState ? AnyShapeStyle(state.tone.color) : AnyShapeStyle(.secondary)
-        #else
-        AnyShapeStyle(state.tone.color)
-        #endif
-    }
-
-    private var statusIconStyle: AnyShapeStyle {
-        #if os(macOS)
-        state == .noBudget ? AnyShapeStyle(.secondary) : AnyShapeStyle(state.tone.color)
-        #else
-        AnyShapeStyle(state.tone.color)
-        #endif
+    private var insightColor: Color {
+        state.isRiskState ? state.tone.color(colorScheme) : DesignSystemColors.secondaryText(colorScheme)
     }
 
     var body: some View {
@@ -429,7 +377,7 @@ struct BudgetHealthCard: View {
             HStack(alignment: .center, spacing: 10) {
                 Text("Monthly Budget")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .accessibilityHidden(true)
 
                 Spacer(minLength: 8)
@@ -439,7 +387,7 @@ struct BudgetHealthCard: View {
                         BudgetHealthAnalytics.logEditTap()
                         onEdit()
                     }
-                    .buttonStyle(.bordered)
+                    .designSystemSecondaryButton()
                     .accessibilityIdentifier("editBudgetButton")
                 }
             }
@@ -455,21 +403,21 @@ struct BudgetHealthCard: View {
 
                 HStack(spacing: 8) {
                     Image(systemName: state.iconName)
-                        .foregroundStyle(statusIconStyle)
+                        .accessibilityHidden(true)
                     Text(state.statusText)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
                         .lineLimit(statusLineLimit)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .foregroundStyle(state.tone.color(colorScheme))
                 .accessibilityIdentifier("budgetSummaryStatusRow")
 
                 if let insightText {
                     Text(insightText)
                         .font(.caption)
                         .fontWeight(.semibold)
-                        .foregroundStyle(insightStyle)
-                        .lineLimit(2)
+                        .foregroundStyle(insightColor)
+                        .lineLimit(secondaryLineLimit)
                         .accessibilityIdentifier(state.isRiskState ? "budgetSummaryShortfallText" : "budgetSummaryInsightText")
                 }
 
@@ -477,17 +425,17 @@ struct BudgetHealthCard: View {
                     DisclosureGroup("Rate details") {
                         Text(fxDetailText)
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .accessibilityIdentifier("budgetSummaryFXDisclosure")
                 }
 
                 if shouldShowSecondaryText, let focusGoalText, state.isRiskState {
                     Text(focusGoalText)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .lineLimit(secondaryLineLimit)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -495,7 +443,7 @@ struct BudgetHealthCard: View {
                 if shouldShowSecondaryText, let minimumText {
                     Text(minimumText)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .accessibilityIdentifier("budgetSummaryMinimumText")
                 }
             }
@@ -513,42 +461,18 @@ struct BudgetHealthCard: View {
                         #if !os(macOS)
                         .font(.subheadline)
                         .fontWeight(.semibold)
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 44)
+                        .multilineTextAlignment(.center)
                         #endif
                 }
-                #if os(macOS)
-                .buttonStyle(.bordered)
-                #else
-                .buttonStyle(.borderedProminent)
-                .tint(state.primaryActionTint)
-                #endif
+                .designSystemSecondaryButton()
+                .platformTouchTarget()
                 .accessibilityIdentifier(primaryActionIdentifier)
             }
         }
-        .padding(12)
-        #if os(macOS)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        #endif
-        .background(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius)
-                .fill(cardFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius)
-                .stroke(state.tone.accentStroke ?? VisualComponentTokens.financeSurfaceStroke, lineWidth: 1)
-        )
+        .designSystemCard(.featured)
         #if !os(macOS)
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius)
-                .fill(state.tone.color)
-                .frame(width: 3)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius))
         .scaleEffect(reduceMotion || hasAppeared ? 1 : 0.98)
         .opacity(reduceMotion || hasAppeared ? 1 : 0)
-        #else
-        .clipShape(RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius))
         #endif
         .onAppear {
             BudgetHealthAnalytics.logImpression(state: state)
@@ -575,17 +499,23 @@ struct BudgetHealthCard: View {
             #endif
         }
         #if !os(macOS)
-        .animation(.easeInOut(duration: 0.35), value: state)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: state)
         #endif
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(state == .noBudget ? "budgetEntryCard" : "budgetSummaryCard")
     }
 
+    @ViewBuilder
     private var budgetAmountLabel: some View {
-        Text(formattedBudget)
-            .font(.title3)
-            .fontWeight(canEditBudget ? .semibold : .regular)
-            .foregroundStyle(canEditBudget ? .primary : .tertiary)
-            .contentTransition(.numericText())
+        if canEditBudget {
+            Text(formattedBudget)
+                .designSystemAmount(.title2.weight(.semibold))
+                .contentTransition(.numericText())
+        } else {
+            Text(formattedBudget)
+                .font(.title3)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+        }
     }
 }
 
@@ -593,17 +523,21 @@ struct BudgetHealthCollapsedStrip: View {
     let state: BudgetHealthState
     let budgetCurrency: String
     let onPrimaryAction: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
 
     private var compactStatusText: String {
         state.collapsedStatusText(currency: budgetCurrency)
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10)
+
         HStack(spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: state.iconName)
                     .font(.caption)
-                    .foregroundStyle(state.tone.color)
+                    .foregroundStyle(state.tone.color(colorScheme))
+                    .accessibilityHidden(true)
 
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
@@ -616,7 +550,7 @@ struct BudgetHealthCollapsedStrip: View {
                         if let collapsedRiskCountText = state.collapsedRiskCountText {
                             Text(collapsedRiskCountText)
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -629,6 +563,7 @@ struct BudgetHealthCollapsedStrip: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Monthly Budget, \(state.accessibilityDescription)")
             .accessibilityHint("Double tap to \(state.primaryActionTitle)")
@@ -642,21 +577,19 @@ struct BudgetHealthCollapsedStrip: View {
             .font(.caption)
             .fontWeight(.semibold)
             .buttonStyle(.bordered)
-            .tint(state.collapsedActionTint)
+            .tint(DesignSystemColors.primaryText(colorScheme))
             .accessibilityIdentifier("budgetHealthCollapsedCTA")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
         .frame(minHeight: 50)
-        .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(.regularMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(VisualComponentTokens.financeSurfaceStroke, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(DesignSystemColors.elevatedSurface(colorScheme), in: shape)
+        .overlay {
+            shape.strokeBorder(DesignSystemColors.surfaceStroke(colorScheme), lineWidth: 1)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("budgetHealthCollapsedStrip")
     }
 }

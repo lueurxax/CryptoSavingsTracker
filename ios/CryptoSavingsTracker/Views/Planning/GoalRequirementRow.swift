@@ -20,9 +20,8 @@ struct GoalRequirementRow: View {
     @State private var showDetails = false
     @State private var showCustomAmountSheet = false
     @State private var customAmountText = ""
-    #if os(macOS)
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    #endif
 
     init(
         requirement: MonthlyRequirement,
@@ -53,15 +52,7 @@ struct GoalRequirementRow: View {
                     .transition(detailsTransition)
             }
         }
-        .background(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.planningRowCornerRadius)
-                .fill(cardFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.planningRowCornerRadius)
-                .stroke(VisualComponentTokens.financeSurfaceStroke, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: VisualComponentTokens.planningRowCornerRadius))
+        .designSystemCard()
         #if os(macOS)
         .accessibilityElement(children: .contain)
         #else
@@ -86,20 +77,8 @@ struct GoalRequirementRow: View {
         }
     }
 
-    private var cardFill: AnyShapeStyle {
-        #if os(macOS)
-        AnyShapeStyle(AccessibleColors.surfaceSubtle)
-        #else
-        VisualComponentTokens.financeSurfaceFill
-        #endif
-    }
-
     private var detailsTransition: AnyTransition {
-        #if os(macOS)
         reduceMotion ? .identity : .opacity
-        #else
-        .opacity.combined(with: .slide)
-        #endif
     }
 
     // MARK: - Main Row Content
@@ -133,7 +112,7 @@ struct GoalRequirementRow: View {
                     if showBudgetIndicator {
                         Text("From budget")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
                 .frame(minWidth: 116, alignment: .leading)
@@ -156,8 +135,6 @@ struct GoalRequirementRow: View {
                 .tint(statusColor)
                 .accessibilityHidden(true)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 
     private func desktopMetric<Content: View>(
@@ -167,7 +144,7 @@ struct GoalRequirementRow: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             content()
         }
         .accessibilityElement(children: .combine)
@@ -205,14 +182,14 @@ struct GoalRequirementRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Monthly")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                     amountDisplay
 
                     if showBudgetIndicator {
                         Text("From budget")
                             .font(.caption2)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
                 .frame(minWidth: 80, alignment: .leading)
@@ -223,7 +200,7 @@ struct GoalRequirementRow: View {
                 VStack(alignment: .center, spacing: 2) {
                     Text("Progress")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                     Text("\(Int(requirement.progress * 100))%")
                         .font(.callout)
@@ -238,12 +215,12 @@ struct GoalRequirementRow: View {
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("Deadline")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                     Text(monthsRemainingText)
                         .font(.callout)
                         .fontWeight(.medium)
-                        .foregroundColor(requirement.monthsRemaining <= 2 ? AccessibleColors.warning : .primary)
+                        .foregroundColor(requirement.monthsRemaining <= 2 ? DesignSystemColors.warning(colorScheme) : DesignSystemColors.primaryText(colorScheme))
                         .fixedSize(horizontal: true, vertical: false)
                 }
             }
@@ -253,7 +230,6 @@ struct GoalRequirementRow: View {
                 .tint(statusColor)
                 .accessibilityHidden(true)
         }
-        .padding()
         .contentShape(Rectangle())
     }
     #endif
@@ -265,26 +241,19 @@ struct GoalRequirementRow: View {
         if let adjusted = adjustedAmount, adjusted != requirement.requiredMonthly {
             VStack(alignment: .leading, spacing: 1) {
                 Text(formatAmount(adjusted, currency: requirement.currency))
-                    .font(.callout)
-                    .fontWeight(.bold)
-                    #if os(macOS)
-                    .foregroundColor(.accentColor)
-                    #else
-                    .foregroundColor(AccessibleColors.primaryInteractive)
-                    #endif
+                    .designSystemAmount(.callout.bold())
                     .fixedSize(horizontal: true, vertical: false)
 
                 Text(requiredAmountLabel)
                     .font(.caption2)
-                    .foregroundColor(.secondary)
-                    .strikethrough(true, color: .secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    .strikethrough()
+                    .monospacedDigit()
                     .fixedSize(horizontal: true, vertical: false)
             }
         } else {
             Text(requiredAmountLabel)
-                .font(.callout)
-                .fontWeight(.bold)
-                .foregroundColor(.primary)
+                .designSystemAmount(.callout.bold())
                 .fixedSize(horizontal: true, vertical: false)
         }
     }
@@ -322,8 +291,7 @@ struct GoalRequirementRow: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(statusColor.opacity(0.1))
-        .clipShape(Capsule())
+        .background(statusColor.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Capsule())
         .accessibilityHidden(true)
     }
 
@@ -383,8 +351,7 @@ struct GoalRequirementRow: View {
             .foregroundColor(flexStateColor)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(flexStateColor.opacity(0.1))
-            .clipShape(Capsule())
+            .background(flexStateColor.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Capsule())
             #endif
         }
         #if os(macOS)
@@ -407,7 +374,7 @@ struct GoalRequirementRow: View {
             }
         } label: {
             Image(systemName: showDetails ? "chevron.up" : "chevron.down")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
         .buttonStyle(.borderless)
         .controlSize(.small)
@@ -415,16 +382,15 @@ struct GoalRequirementRow: View {
         .accessibilityLabel(showDetails ? "Hide details" : "Show details")
         #else
         Button(action: {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                 showDetails.toggle()
             }
         }) {
             Image(systemName: showDetails ? "chevron.up" : "chevron.down")
                 .font(.subheadline)
-                .foregroundColor(AccessibleColors.secondaryInteractive)
+                .foregroundColor(DesignSystemColors.info(colorScheme))
                 .frame(width: 32, height: 32)
-                .background(.quaternary)
-                .clipShape(Circle())
+                .background(DesignSystemColors.card(colorScheme), in: Circle())
         }
         .frame(minWidth: 44, minHeight: 44) // Apple HIG touch target
         .buttonStyle(.plain)
@@ -458,7 +424,6 @@ struct GoalRequirementRow: View {
     private var detailsContent: some View {
         VStack(spacing: 16) {
             Divider()
-                .padding(.horizontal)
             
             VStack(spacing: 12) {
                 // Progress breakdown
@@ -472,8 +437,6 @@ struct GoalRequirementRow: View {
                     impactAnalysis(adjustedAmount: adjusted)
                 }
             }
-            .padding(.horizontal)
-            .padding(.bottom)
         }
     }
     
@@ -486,7 +449,7 @@ struct GoalRequirementRow: View {
                 Text("Progress Breakdown")
                     .font(.caption)
                     .fontWeight(.medium)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 Spacer()
             }
             
@@ -494,7 +457,7 @@ struct GoalRequirementRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Current")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text(formatAmount(requirement.currentTotal, currency: requirement.currency))
                         .font(.caption)
                         .fontWeight(.medium)
@@ -505,7 +468,7 @@ struct GoalRequirementRow: View {
                 VStack(alignment: .center, spacing: 4) {
                     Text("Progress")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text("\(Int(requirement.progress * 100))%")
                         .font(.caption)
                         .fontWeight(.medium)
@@ -517,16 +480,15 @@ struct GoalRequirementRow: View {
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("Target")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text(formatAmount(requirement.targetAmount, currency: requirement.currency))
                         .font(.caption)
                         .fontWeight(.medium)
                 }
             }
         }
-        .padding(12)
-        .background(.quaternary)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .monospacedDigit()
+        .designSystemCard(.groupedFields)
     }
     
     // MARK: - Timeline Information
@@ -538,7 +500,7 @@ struct GoalRequirementRow: View {
                 Text("Timeline")
                     .font(.caption)
                     .fontWeight(.medium)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 Spacer()
             }
             
@@ -546,7 +508,7 @@ struct GoalRequirementRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Deadline")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text(requirement.deadline, format: .dateTime.month().day().year())
                         .font(.caption)
                         .fontWeight(.medium)
@@ -557,17 +519,16 @@ struct GoalRequirementRow: View {
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("Months Left")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text("\(requirement.monthsRemaining)")
                         .font(.caption)
                         .fontWeight(.medium)
-                        .foregroundColor(requirement.monthsRemaining <= 2 ? AccessibleColors.warning : .primary)
+                        .foregroundColor(requirement.monthsRemaining <= 2 ? DesignSystemColors.warning(colorScheme) : DesignSystemColors.primaryText(colorScheme))
                 }
             }
         }
-        .padding(12)
-        .background(.quaternary)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .monospacedDigit()
+        .designSystemCard(.groupedFields)
     }
     
     // MARK: - Impact Analysis
@@ -576,14 +537,14 @@ struct GoalRequirementRow: View {
     private func impactAnalysis(adjustedAmount: Double) -> some View {
         let difference = adjustedAmount - requirement.requiredMonthly
         let percentChange = requirement.requiredMonthly > 0 ? (difference / requirement.requiredMonthly) * 100 : 0
-        let impactColor: Color = difference > 0 ? AccessibleColors.success : AccessibleColors.warning
+        let impactColor: Color = difference > 0 ? DesignSystemColors.success(colorScheme) : DesignSystemColors.warning(colorScheme)
         
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Impact of Adjustment")
                     .font(.caption)
                     .fontWeight(.medium)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 Spacer()
             }
             
@@ -591,7 +552,7 @@ struct GoalRequirementRow: View {
                 HStack {
                     Text("Payment Change")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     
                     Spacer()
                     
@@ -607,7 +568,7 @@ struct GoalRequirementRow: View {
                         
                         Text("(\(difference > 0 ? "+" : "")\(String(format: "%.1f", percentChange))%)")
                             .font(.caption2)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
                 
@@ -619,43 +580,34 @@ struct GoalRequirementRow: View {
                         HStack {
                             Text("Estimated Delay")
                                 .font(.caption2)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             
                             Spacer()
                             
                             Text("\(delayMonths) month\(delayMonths == 1 ? "" : "s")")
                                 .font(.caption)
                                 .fontWeight(.medium)
-                                .foregroundColor(AccessibleColors.warning)
+                                .foregroundColor(DesignSystemColors.warning(colorScheme))
                         }
                     }
                 }
             }
         }
-        .padding(12)
-        .background(impactColor.opacity(0.05))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(impactColor.opacity(0.2), lineWidth: 1)
-        )
+        .monospacedDigit()
+        .designSystemCard(.groupedFields)
     }
     
     // MARK: - Computed Properties
     
     private var statusColor: Color {
-        switch requirement.status {
-        case .completed: return AccessibleColors.success
-        case .onTrack: return AccessibleColors.success
-        case .attention: return AccessibleColors.warning
-        case .critical: return AccessibleColors.error
-        }
+        requirement.status.planningColor(colorScheme)
     }
-    
+
     private var flexStateColor: Color {
         switch flexState {
-        case .protected: return AccessibleColors.primaryInteractive
-        case .flexible: return AccessibleColors.secondaryInteractive
-        case .skipped: return AccessibleColors.warning
+        case .protected: return DesignSystemColors.link(colorScheme)
+        case .flexible: return DesignSystemColors.info(colorScheme)
+        case .skipped: return DesignSystemColors.warning(colorScheme)
         }
     }
     
@@ -689,6 +641,7 @@ struct CustomAmountSheet: View {
 
     @State private var amountText: String = ""
     @FocusState private var isAmountFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
 
     init(
         goalName: String,
@@ -728,7 +681,7 @@ struct CustomAmountSheet: View {
 
                     Text("Required: \(formatAmount(requiredAmount, currency: currency))")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
                 .padding(.top)
 
@@ -736,29 +689,21 @@ struct CustomAmountSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Custom Amount (\(currency))")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                     HStack {
                         Text(currencySymbol)
                             .font(.title2)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
-                        #if os(iOS)
                         TextField("0.00", text: $amountText)
-                            .font(.title)
-                            .keyboardType(.decimalPad)
+                            .designSystemAmount(.title)
+                            .designSystemDecimalKeyboard()
                             .focused($isAmountFocused)
                             .multilineTextAlignment(.leading)
-                        #else
-                        TextField("0.00", text: $amountText)
-                            .font(.title)
-                            .focused($isAmountFocused)
-                            .multilineTextAlignment(.leading)
-                        #endif
+                            .accessibilityLabel("Custom amount in \(currency)")
                     }
-                    .padding()
-                    .background(.regularMaterial)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .designSystemCard(.groupedFields)
                 }
                 .padding(.horizontal)
 
@@ -766,7 +711,7 @@ struct CustomAmountSheet: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Quick Select")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .padding(.horizontal)
 
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -792,23 +737,12 @@ struct CustomAmountSheet: View {
 
                 // Action buttons
                 VStack(spacing: 12) {
-                    Button(action: {
+                    Button("Save Custom Amount") {
                         if let amount = parsedAmount, amount > 0 {
                             onSave(amount)
                         }
-                    }) {
-                        Text("Save Custom Amount")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding()
-                            .background(
-                                isValidAmount && (parsedAmount ?? 0) > 0
-                                    ? AccessibleColors.primaryInteractive
-                                    : AccessibleColors.disabled
-                            )
-                            .foregroundColor(AccessibleColors.onAccentFill)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
+                    .buttonStyle(DesignSystemPrimaryButtonStyle())
                     .disabled(!isValidAmount || (parsedAmount ?? 0) <= 0)
 
                     if currentCustomAmount != nil {
@@ -821,6 +755,8 @@ struct CustomAmountSheet: View {
                 .padding(.horizontal)
                 .padding(.bottom)
             }
+            .background(DesignSystemColors.canvas(colorScheme))
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Set Amount")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -851,12 +787,12 @@ struct CustomAmountSheet: View {
                     .fontWeight(.medium)
                 Text(formatAmount(amount, currency: currency))
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(.quaternary)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .monospacedDigit()
+            .background(DesignSystemColors.card(colorScheme), in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(.plain)
     }
@@ -871,7 +807,7 @@ struct CustomAmountSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Compared to required")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                 HStack(spacing: 4) {
                     Image(systemName: isIncrease ? "arrow.up" : "arrow.down")
@@ -881,16 +817,15 @@ struct CustomAmountSheet: View {
                         .fontWeight(.medium)
                     Text("(\(isIncrease ? "+" : "")\(String(format: "%.0f", percentChange))%)")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
-                .foregroundColor(isIncrease ? AccessibleColors.success : AccessibleColors.warning)
+                .foregroundColor(isIncrease ? DesignSystemColors.success(colorScheme) : DesignSystemColors.warning(colorScheme))
             }
 
             Spacer()
         }
-        .padding()
-        .background((isIncrease ? AccessibleColors.success : AccessibleColors.warning).opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .monospacedDigit()
+        .designSystemCard(.groupedFields)
     }
 
     private var currencySymbol: String {
@@ -909,4 +844,12 @@ struct CustomAmountSheet: View {
     }
 }
 
-// MARK: - Preview
+extension RequirementStatus {
+    func planningColor(_ colorScheme: ColorScheme) -> Color {
+        switch self {
+        case .completed, .onTrack: DesignSystemColors.success(colorScheme)
+        case .attention: DesignSystemColors.warning(colorScheme)
+        case .critical: DesignSystemColors.error(colorScheme)
+        }
+    }
+}

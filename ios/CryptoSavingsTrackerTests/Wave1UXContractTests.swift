@@ -67,6 +67,8 @@ struct Wave1UXContractTests {
 
         #expect(!commitDock.contains(".lineLimit(1)"))
         #expect(commitDock.contains(".fixedSize(horizontal: false, vertical: true)"))
+        #expect(commitDock.contains(".buttonStyle(DesignSystemPrimaryButtonStyle())"))
+        #expect(commitDock.contains(".buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))"))
     }
 
     @Test("The monthly budget calculator opens from Planning")
@@ -153,8 +155,8 @@ struct Wave1UXContractTests {
         #expect(!planningView.contains("EmptyView()"))
         #expect(planningView.contains("EmptyStateView("))
         #expect(planningView.contains("title: \"No Active Goals\""))
-        #expect(planningView.contains("title: \"Add Goal\""))
-        #expect(planningView.contains("onAddGoal?()"))
+        #expect(planningView.contains(#"Label("Add Goal", systemImage: "plus")"#))
+        #expect(planningView.contains("Button(action: onAddGoal)"))
         #expect(planningContainer.contains("PlanningView(viewModel: planningViewModel, onAddGoal:"))
         #expect(planningContainer.contains("showingAddGoal = true"))
     }
@@ -205,8 +207,9 @@ struct Wave1UXContractTests {
 
         #expect(!planningContainer.contains("return .blue"))
         #expect(!planningContainer.contains("return Color.blue.opacity(0.1)"))
-        #expect(planningContainer.contains("return AccessibleColors.primaryInteractive"))
-        #expect(planningContainer.contains("return AccessibleColors.primaryInteractiveBackground"))
+        #expect(planningContainer.contains("return DesignSystemColors.info(colorScheme)"))
+        #expect(planningContainer.contains("iconColor(for: state).opacity(colorScheme == .dark ? 0.18 : 0.10)"))
+        #expect(planningContainer.contains(".designSystemSecondaryButton()"))
 
         #expect(!executionView.contains(".background(Color.blue.opacity(0.1))"))
         #expect(!executionView.contains(".foregroundStyle(.blue)"))
@@ -216,8 +219,8 @@ struct Wave1UXContractTests {
         #expect(executionView.contains(".fill(AccessibleColors.primaryInteractive.opacity(colorScheme == .dark ? 0.18 : 0.10))"))
 
         #expect(!staleDraftBanner.contains("Color.accentColor"))
-        #expect(staleDraftBanner.contains("AccessibleColors.primaryInteractive"))
-        #expect(staleDraftBanner.contains("AccessibleColors.secondaryText.opacity(0.3)"))
+        #expect(staleDraftBanner.contains("DesignSystemColors.link(colorScheme)"))
+        #expect(staleDraftBanner.contains("DesignSystemColors.secondaryText(colorScheme).opacity(0.3)"))
     }
 
     @Test("Budget calculator input controls expose explicit accessibility guidance")
@@ -393,15 +396,17 @@ struct Wave1UXContractTests {
 
         #expect(!budgetSummaryCard.contains("Color.gray.opacity(0.1)"))
         #expect(!budgetSummaryCard.contains(".tint(.blue)"))
-        #expect(budgetSummaryCard.contains(".tint(state.primaryActionTint)"))
-        #expect(budgetSummaryCard.contains("AccessibleColors.primaryInteractive"))
-        #expect(budgetSummaryCard.contains("AccessibleColors.surfaceSubtle"))
+        #expect(budgetSummaryCard.contains(".designSystemSecondaryButton()"))
+        #expect(budgetSummaryCard.contains(".designSystemCard(.featured)"))
+        #expect(budgetSummaryCard.contains(".designSystemAmount("))
 
         #expect(!planningContainer.contains("Color.gray.opacity(0.05)"))
-        #expect(planningContainer.contains("AccessibleColors.surfaceSubtle"))
+        #expect(planningContainer.contains("DesignSystemColors.card(colorScheme)"))
+        #expect(planningContainer.contains("DesignSystemColors.canvas(colorScheme)"))
 
         #expect(!goalRequirementRow.contains("Color.gray"))
-        #expect(goalRequirementRow.contains("AccessibleColors.disabled"))
+        #expect(goalRequirementRow.contains(".designSystemCard("))
+        #expect(goalRequirementRow.contains("DesignSystemPrimaryButtonStyle("))
 
         let planningContainerSecondary = try readSource(
             root,
@@ -409,9 +414,9 @@ struct Wave1UXContractTests {
         )
 
         #expect(!budgetSummaryCard.contains("return .secondary"))
-        #expect(budgetSummaryCard.contains("return AccessibleColors.secondaryText"))
+        #expect(budgetSummaryCard.contains("DesignSystemColors.secondaryText(colorScheme)"))
         #expect(!planningContainerSecondary.contains("return .secondary"))
-        #expect(planningContainerSecondary.contains("return AccessibleColors.secondaryText"))
+        #expect(planningContainerSecondary.contains("return DesignSystemColors.secondaryText(colorScheme)"))
     }
 
     @Test("Stale draft pagination exposes accessible pager metadata")
