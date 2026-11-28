@@ -15,6 +15,8 @@
 
 On iOS and macOS, Monthly Planning uses the shared Midnight and Amber cards, amounts, status colors, and controls. The featured budget summary opens the budget calculator. Each goal row shows the planned amount and its status alongside the existing adjustment actions. The amber **Start Tracking** action stays in the dock. On compact iPhone screens it collapses as you scroll, and on Mac it stays expanded.
 
+After **Start Tracking**, Monthly Execution shows this month's planned amount, total progress, and contributions by goal. **Finish** closes the month with the existing confirmation. **Plan History** in the Planning toolbar opens completed months and their recorded events, including completions that were undone. History shows planned and contributed amounts in each goal's saved currency, with separate totals for each currency.
+
 ### Cash planning on iOS and macOS
 
 Open **Cash plan** to choose a spending currency and enter everyday spending through a date. The forecast counts physical cash in that currency. It shows each crypto reserve separately and uses current rates to estimate its coverage. Plans saved before currency selection keep their EUR amounts.

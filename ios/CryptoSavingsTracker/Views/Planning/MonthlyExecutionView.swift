@@ -33,9 +33,10 @@ struct MonthlyExecutionView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                // Combined Progress Header
-                progressHeaderSection
+            VStack(spacing: DesignSystemLayout.contentInset) {
+                ExecutionProgressSummary(viewModel: viewModel) {
+                    showingCurrencyPicker = true
+                }
 
                 // Undo Banner
                 if viewModel.showUndoBanner {
@@ -51,13 +52,13 @@ struct MonthlyExecutionView: View {
                 // Action Buttons
                 actionButtons
             }
-            .padding()
+            .padding(DesignSystemLayout.contentInset)
         }
-        .background(AccessibleColors.surfaceBase.ignoresSafeArea())
+        .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
         .navigationTitle("Monthly Execution")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(AccessibleColors.surfaceBase, for: .navigationBar)
+        .toolbarBackground(DesignSystemColors.canvas(colorScheme), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(colorScheme == .dark ? .dark : .light, for: .navigationBar)
         #endif
@@ -76,6 +77,9 @@ struct MonthlyExecutionView: View {
                 selectedCurrency: $viewModel.displayCurrency,
                 pickerType: .fiat
             )
+            #if os(macOS)
+            .frame(minWidth: 420, minHeight: 340)
+            #endif
         }
         // NAV-MOD: MOD-01
         .sheet(item: $selectedGoalSnapshot, onDismiss: contributionAssetPickerDidDismiss) { goalSnapshot in
@@ -117,7 +121,7 @@ struct MonthlyExecutionView: View {
                 if assets.isEmpty {
                     Text("No assets available. Add an asset first.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     List(assets, id: \.id) { asset in
@@ -131,7 +135,8 @@ struct MonthlyExecutionView: View {
                                 Spacer()
                                 if (asset.allocations ?? []).count > 1 {
                                     Image(systemName: "chart.pie.fill")
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                                        .accessibilityLabel("Shared asset")
                                 }
                             }
                             .contentShape(Rectangle())
@@ -140,6 +145,7 @@ struct MonthlyExecutionView: View {
                     }
                 }
             }
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Select Asset")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -147,6 +153,9 @@ struct MonthlyExecutionView: View {
                 }
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 400, minHeight: 300)
+        #endif
     }
 
     private func contributionAssetPickerDidDismiss() {
@@ -182,173 +191,12 @@ struct MonthlyExecutionView: View {
         }
     }
 
-    // MARK: - Combined Progress Header Section
-
-    private var progressHeaderSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // Title row with month
-            HStack {
-                Image(systemName: viewModel.statusIcon)
-                    .font(.title2)
-                    .foregroundStyle(.primary)
-                Text(viewModel.statusDisplay)
-                    .font(.title2)
-                    .fontWeight(.bold)
-
-                Spacer()
-
-                if let record = viewModel.executionRecord {
-                    Text(formatMonthLabel(record.monthLabel))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if viewModel.isProgressAvailable {
-                let pct = min(max(viewModel.overallProgress, 0), 100)
-                ProgressView(value: pct, total: 100)
-                    .tint(AccessibleColors.success)
-                    .scaleEffect(y: 1.5)
-            } else {
-                Label(
-                    "Progress unavailable. Refresh exchange rates and try again.",
-                    systemImage: "exclamationmark.triangle.fill"
-                )
-                .font(.caption)
-                .foregroundStyle(AccessibleColors.warning)
-                .accessibilityIdentifier("executionProgressUnavailable")
-            }
-
-            HStack {
-                Text("Display Currency")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button {
-                    showingCurrencyPicker = true
-                } label: {
-                    Text(viewModel.displayCurrency)
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(AccessibleColors.primaryInteractiveBackground)
-                        .cornerRadius(6)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("executionDisplayCurrencyButton")
-            }
-
-            if let updatedAt = viewModel.displayRateUpdatedAt {
-                Text(rateUpdateLabel(updatedAt))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            if viewModel.hasRateConversionWarning {
-                Label("Some rates unavailable. Showing goal currency for those goals.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(AccessibleColors.warning)
-            }
-
-            if let focus = viewModel.currentFocusGoal {
-                Text("Current focus: \(focus.goalName) (until \(formatFocusDate(focus.deadline)))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            // Stats row
-            HStack {
-                let stats = MonthlyExecutionStatistics(
-                    fulfillment: viewModel.fulfillmentStatus,
-                    goalsCount: viewModel.displayGoalCount
-                )
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(
-                        viewModel.isProgressAvailable
-                            ? "\(Int(viewModel.overallProgress))%"
-                            : "Unavailable"
-                    )
-                        .font(.title)
-                        .fontWeight(.bold)
-                        .foregroundStyle(
-                            viewModel.isProgressAvailable && viewModel.overallProgress >= 100
-                                ? AccessibleColors.success
-                                : .primary
-                        )
-                    Text("complete")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                VStack(alignment: .center, spacing: 2) {
-                    Text(
-                        viewModel.isProgressAvailable
-                            ? "\(stats.fulfilledCount)/\(stats.goalsCount)"
-                            : "—/\(stats.goalsCount)"
-                    )
-                        .font(.title)
-                        .fontWeight(.bold)
-                    Text("goals funded")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 2) {
-                    Group {
-                        if let totalPlanned = viewModel.displayTotalPlanned {
-                            Text(
-                                formatCurrency(
-                                    totalPlanned,
-                                    currency: viewModel.displayCurrency
-                                )
-                            )
-                        } else {
-                            Text("Unavailable")
-                        }
-                    }
-                    .font(.title3)
-                    .fontWeight(.semibold)
-                    Text("planned")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            if let totalRemaining = viewModel.displayTotalRemaining {
-                Text("Remaining this month: \(formatCurrency(totalRemaining, currency: viewModel.displayCurrency))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if !viewModel.isProgressAvailable {
-                Text("Remaining this month: unavailable (rate missing)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if viewModel.hasRateConversionWarning {
-                Text("Remaining this month: unavailable (rate missing)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding()
-        .background(AccessibleColors.surfaceSubtle)
-        .cornerRadius(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.08), lineWidth: 1)
-        )
-    }
-
     // MARK: - Undo Banner
 
     private var undoBanner: some View {
         HStack {
             Image(systemName: "arrow.uturn.backward.circle.fill")
-                .foregroundStyle(AccessibleColors.primaryInteractive)
+                .foregroundStyle(DesignSystemColors.link(colorScheme))
 
             VStack(alignment: .leading) {
                 Text("Action started")
@@ -358,7 +206,7 @@ struct MonthlyExecutionView: View {
                 if let expiresAt = viewModel.undoExpiresAt {
                     Text("Undo expires in \(timeRemaining(until: expiresAt))")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
             }
 
@@ -369,14 +217,9 @@ struct MonthlyExecutionView: View {
                     await viewModel.undoStateChange()
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .designSystemSecondaryButton()
         }
-        .padding()
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(AccessibleColors.primaryInteractive.opacity(colorScheme == .dark ? 0.18 : 0.10))
-        )
-        .cornerRadius(12)
+        .designSystemCard(.groupedFields)
     }
 
     // MARK: - Active Goals Section
@@ -385,24 +228,26 @@ struct MonthlyExecutionView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Active Goals (\(viewModel.activeGoals.count))")
                 .font(.headline)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                .accessibilityAddTraits(.isHeader)
 
             if viewModel.activeGoals.isEmpty {
                 // Show different messages based on whether there were any goals to begin with
                 if let snapshot = viewModel.snapshot, snapshot.goalCount > 0 {
                     Text("All goals funded! 🎉")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .frame(maxWidth: .infinity, alignment: .center)
-                        .padding()
+                        .designSystemCard()
                 } else {
                     VStack(spacing: 16) {
                         Text("No goals in this month's plan")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                         Text("This may happen if the execution was started before the plan was properly saved.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             .multilineTextAlignment(.center)
 
                         if viewModel.showUndoBanner {
@@ -411,11 +256,11 @@ struct MonthlyExecutionView: View {
                                     await viewModel.undoStateChange()
                                 }
                             }
-                            .buttonStyle(.borderedProminent)
+                            .designSystemSecondaryButton()
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .center)
-                    .padding()
+                    .designSystemCard()
                 }
             } else {
                 ForEach(viewModel.activeGoals, id: \.goalId) { goalSnapshot in
@@ -442,13 +287,7 @@ struct MonthlyExecutionView: View {
                 }
             }
         }
-        .padding()
-        .background(AccessibleColors.surfaceSubtle)
-        .cornerRadius(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.08), lineWidth: 1)
-        )
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Completed Goals Section
@@ -460,15 +299,17 @@ struct MonthlyExecutionView: View {
                     Button(action: { showCompletedSection.toggle() }) {
                         HStack {
                             Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(AccessibleColors.success)
+                                .foregroundStyle(DesignSystemColors.success(colorScheme))
                             Text("Completed This Month (\(viewModel.completedGoals.count))")
                                 .font(.headline)
                             Spacer()
                             Image(systemName: showCompletedSection ? "chevron.up" : "chevron.down")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityValue(showCompletedSection ? "Expanded" : "Collapsed")
 
                     if showCompletedSection {
                         ForEach(viewModel.completedGoals, id: \.goalId) { goalSnapshot in
@@ -483,16 +324,10 @@ struct MonthlyExecutionView: View {
                                 viewModel: viewModel,
                                 onAddContribution: nil // No button for completed goals
                             )
-                    }
+                        }
                     }
                 }
-                .padding()
-                .background(AccessibleColors.surfaceSubtle)
-                .cornerRadius(12)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.primary.opacity(colorScheme == .dark ? 0.18 : 0.08), lineWidth: 1)
-                )
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -506,13 +341,174 @@ struct MonthlyExecutionView: View {
             if viewModel.isClosed {
                 Text("This month is closed")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
         }
         .padding(.top)
     }
 
     // MARK: - Helpers
+
+    private func timeRemaining(until date: Date) -> String {
+        let interval = date.timeIntervalSinceNow
+        let hours = Int(interval / 3600)
+        let minutes = Int((interval.truncatingRemainder(dividingBy: 3600)) / 60)
+
+        if hours > 0 {
+            return "\(hours)h \(minutes)m"
+        } else {
+            return "\(minutes)m"
+        }
+    }
+}
+
+private struct ExecutionProgressSummary: View {
+    @ObservedObject var viewModel: MonthlyExecutionViewModel
+    let onChooseCurrency: () -> Void
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Label(viewModel.statusDisplay, systemImage: viewModel.statusIcon)
+                    .font(.title2.bold())
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    .accessibilityAddTraits(.isHeader)
+
+                Spacer(minLength: 8)
+
+                if let record = viewModel.executionRecord {
+                    Text(formatMonthLabel(record.monthLabel))
+                        .font(.subheadline)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                }
+            }
+
+            progress
+            statistics
+
+            HStack {
+                Text("Display Currency")
+                    .font(.subheadline)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                Spacer(minLength: 8)
+                Button(viewModel.displayCurrency, action: onChooseCurrency)
+                    .designSystemSecondaryButton()
+                    .accessibilityIdentifier("executionDisplayCurrencyButton")
+                    .accessibilityHint("Choose the currency for the execution summary.")
+            }
+
+            if let updatedAt = viewModel.displayRateUpdatedAt {
+                Text(rateUpdateLabel(updatedAt))
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            }
+
+            if viewModel.hasRateConversionWarning {
+                Label(
+                    "Some rates unavailable. Showing goal currency for those goals.",
+                    systemImage: "exclamationmark.triangle.fill"
+                )
+                .font(.caption)
+                .foregroundStyle(DesignSystemColors.warning(colorScheme))
+            }
+
+            if let focus = viewModel.currentFocusGoal {
+                Text("Current focus: \(focus.goalName) (until \(formatFocusDate(focus.deadline)))")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            }
+
+            if let totalRemaining = viewModel.displayTotalRemaining {
+                Text("Remaining this month: \(formatCurrency(totalRemaining, currency: viewModel.displayCurrency))")
+                    .font(.caption)
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            } else if !viewModel.isProgressAvailable || viewModel.hasRateConversionWarning {
+                Text("Remaining this month: unavailable (rate missing)")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            }
+        }
+        .designSystemCard(.featured)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("executionSummary")
+    }
+
+    @ViewBuilder
+    private var progress: some View {
+        if viewModel.isProgressAvailable {
+            let fraction = min(max(viewModel.overallProgress, 0), 100) / 100
+            let percentFormat = FloatingPointFormatStyle<Double>.Percent.percent
+                .precision(.fractionLength(0))
+                .rounded(rule: .down)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(fraction, format: percentFormat) complete")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    .accessibilityHidden(true)
+
+                DesignSystemLinearProgress(
+                    progress: fraction,
+                    isComplete: fraction >= 1,
+                    accessibilityLabel: Text("Monthly execution progress")
+                )
+                .accessibilityIdentifier("executionTotalProgress")
+            }
+        } else {
+            Label(
+                "Progress unavailable. Refresh exchange rates and try again.",
+                systemImage: "exclamationmark.triangle.fill"
+            )
+            .font(.subheadline)
+            .foregroundStyle(DesignSystemColors.warning(colorScheme))
+            .accessibilityIdentifier("executionProgressUnavailable")
+        }
+    }
+
+    private var statistics: some View {
+        let stats = MonthlyExecutionStatistics(
+            fulfillment: viewModel.fulfillmentStatus,
+            goalsCount: viewModel.displayGoalCount
+        )
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: DesignSystemLayout.contentInset))
+
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Goals funded")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                Text(viewModel.isProgressAvailable ? "\(stats.fulfilledCount)/\(stats.goalsCount)" : "—/\(stats.goalsCount)")
+                    .font(.title3.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Planned")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                if let totalPlanned = viewModel.displayTotalPlanned {
+                    Text(formatCurrency(totalPlanned, currency: viewModel.displayCurrency))
+                        .designSystemAmount(.title3.weight(.semibold))
+                } else {
+                    Text("Unavailable")
+                        .font(.subheadline)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
+    }
 
     private func formatMonthLabel(_ label: String) -> String {
         let formatter = DateFormatter()
@@ -541,17 +537,6 @@ struct MonthlyExecutionView: View {
         return formatter.string(from: date)
     }
 
-    private func timeRemaining(until date: Date) -> String {
-        let interval = date.timeIntervalSinceNow
-        let hours = Int(interval / 3600)
-        let minutes = Int((interval.truncatingRemainder(dividingBy: 3600)) / 60)
-
-        if hours > 0 {
-            return "\(hours)h \(minutes)m"
-        } else {
-            return "\(minutes)m"
-        }
-    }
 }
 
 // MARK: - Goal Progress Card
@@ -568,9 +553,13 @@ struct GoalProgressCard: View {
     let onAddContribution: (() -> Void)?
     @Environment(\.colorScheme) private var colorScheme
 
-    private var progressPercentage: Int {
+    private var progressFraction: Double {
         let total = max(goalSnapshot.plannedAmount, 0.0001)
-        return Int(min(contributed / total * 100, 100))
+        return min(max(contributed, 0), total) / total
+    }
+
+    private var progressIdentifier: String {
+        "executionGoalProgress-\(goalSnapshot.goalName)"
     }
 
     var body: some View {
@@ -580,86 +569,75 @@ struct GoalProgressCard: View {
                 Text(goalSnapshot.goalName)
                     .font(.subheadline)
                     .fontWeight(.medium)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                     .accessibilityLabel(goalSnapshot.goalName)
                     .accessibilityIdentifier("goalCard-\(goalSnapshot.goalName)")
 
                 Spacer()
 
                 if isFulfilled && progressAvailable {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(AccessibleColors.success)
+                    Label("Funded", systemImage: "checkmark.circle.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DesignSystemColors.success(colorScheme))
                 } else if progressAvailable {
-                    Text("\(progressPercentage)%")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.secondary)
+                    Text(progressFraction, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                        .accessibilityHidden(true)
                 } else {
                     Text("Unavailable")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DesignSystemColors.warning(colorScheme))
+                        .accessibilityLabel("Contribution progress unavailable")
+                        .accessibilityIdentifier(progressIdentifier)
                 }
             }
 
             if progressAvailable {
-                let total = max(goalSnapshot.plannedAmount, 0.0001)
-                let safeContributed = min(max(contributed, 0), total)
-                ProgressView(value: safeContributed, total: total)
-                    .tint(isFulfilled ? AccessibleColors.success : AccessibleColors.primaryInteractive)
+                DesignSystemLinearProgress(
+                    progress: progressFraction,
+                    isComplete: isFulfilled,
+                    accessibilityLabel: Text("Contribution progress for \(goalSnapshot.goalName)")
+                )
+                .accessibilityIdentifier(progressIdentifier)
 
                 Text(
                     "\(formatCurrency(contributed, currency: goalSnapshot.currency)) / "
                         + "\(formatCurrency(goalSnapshot.plannedAmount, currency: goalSnapshot.currency))"
                 )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .designSystemAmount(.caption.weight(.semibold))
+                .accessibilityIdentifier("executionGoalAmounts-\(goalSnapshot.goalName)")
 
                 if let remainingDisplayAmount, remainingDisplayAmount > 0 {
                     Text("Remaining to close: \(formatCurrency(remainingDisplayAmount, currency: displayCurrency))")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
 
                 if isClosedForGoal && !isFulfilled {
                     Text("Month already closed for this goal")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .accessibilityIdentifier("goalClosedMessage-\(goalSnapshot.goalId.uuidString)")
                 }
             } else {
                 Text("Contribution totals are unavailable until exchange rates can be refreshed.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
 
             if progressAvailable, let onAddContribution, !isFulfilled {
-                Button {
-                    onAddContribution()
-                } label: {
+                Button(action: onAddContribution) {
                     Text("Add to Close Month")
-                        .font(.caption)
-                        .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .designSystemSecondaryButton()
                 .accessibilityIdentifier("addToCloseMonthButton-\(goalSnapshot.goalName)")
             }
         }
-        .padding()
-        .background(cardBackground)
-        .cornerRadius(8)
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.06), lineWidth: 1)
-        )
-    }
-
-    private var cardBackground: Color {
-        if isFulfilled {
-            return AccessibleColors.successBackground
-        }
-        return colorScheme == .dark ? AccessibleColors.surfaceBase : AccessibleColors.mediumBackground
+        .designSystemCard()
     }
 
     private func formatCurrency(_ amount: Double, currency: String) -> String {

@@ -210,21 +210,6 @@
     }
   },
   {
-    "text": "struct MonthlyExecutionView: View {",
-    "violation": {
-      "location": {
-        "character": 1,
-        "file": "/ios/CryptoSavingsTracker/Views/Planning/MonthlyExecutionView.swift",
-        "line": 12
-      },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 469 lines",
-      "ruleDescription": "Type bodies should not span too many lines",
-      "ruleIdentifier": "type_body_length",
-      "ruleName": "Type Body Length",
-      "severity": "error"
-    }
-  },
-  {
     "text": "private struct MonthlyPlanningContainerContent: View {",
     "violation": {
       "location": {
@@ -232,7 +217,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift",
         "line": 35
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 626 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 623 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
