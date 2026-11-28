@@ -83,10 +83,9 @@ enum NavigationStylePreference {
 
 | Platform | Component | File Location | Purpose |
 |----------|-----------|---------------|---------|
-| **iOS** | `GoalRowView` | `/Views/GoalsListView.swift` | Main iOS goal list rows |
-| **macOS** | `GoalSidebarRow` | `/Views/Components/GoalsSidebarView.swift` | macOS sidebar goal entries |
-| **Shared** | `GoalRowView` (alt) | `/Views/ContentView.swift` (GoalsList) | Alternative iOS implementation |
-| **Shared** | `GoalRowView` (alt) | `/Views/Goals/GoalsListContainer.swift` | iOS container variant |
+| **iOS** | `GoalsListContainer` | `/Views/Goals/GoalsListContainer.swift` | Goals list and navigation to goal details |
+| **macOS** | `GoalsSidebarView` | `/Views/Components/GoalsSidebarView.swift` | Sidebar goal selection |
+| **Shared** | `UnifiedGoalRowView` | `/Views/Shared/UnifiedGoalRowView.swift` | Goal rows for both layouts |
 | **iOS** | `AdaptiveSummaryRow` | `/Views/Components/AdaptiveSummaryRow.swift` | GoalDetail summary row with 320pt vertical fallback |
 
 #### Goal Component Responsibilities
@@ -125,11 +124,10 @@ let progress = await GoalCalculationService.getProgress(for: goal)
 
 When you need to modify goal display logic:
 
-1. **iOS Primary**: Look in `GoalsListView.swift` for `GoalRowView`
-2. **macOS Primary**: Look in `GoalsSidebarView.swift` for `GoalSidebarRow`
-3. **Alternative implementations**: Search for `GoalRowView` usage across codebase
-4. **Progress calculation**: Always use `GoalCalculationService` for currency conversion
-5. **Goal Detail Summary**: Use `AdaptiveSummaryRow.swift` for finance-critical summary data
+1. Start in `GoalsListContainer.swift` on iOS and `GoalsSidebarContainer.swift` on macOS.
+2. Update `UnifiedGoalRowView.swift` for shared row changes.
+3. Use `GoalCalculationService` for currency conversion.
+4. Use `AdaptiveSummaryRow.swift` for financial summaries in goal details.
 
 ### Component Unification Status
 
@@ -277,8 +275,8 @@ ViewModels/
 └── ...
 
 Views/
-├── GoalsListView.swift              ← iOS goal list
-├── AssetAllocationView.swift        ← **Manages asset allocations (NEW)**
+├── Goals/GoalsListContainer.swift   ← iOS goal list
+├── AssetSharingView.swift           ← Manages asset allocations
 └── ...
 ```
 
@@ -321,8 +319,8 @@ CryptoSavingsTracker/
 
 | Platform | Key Files | Navigation Pattern |
 |----------|-----------|-------------------|
-| **iOS** | `iOSContentView.swift`, `GoalsListView.swift` | NavigationStack |
-| **macOS** | `macOSContentView.swift`, `GoalsSidebarView.swift` | NavigationSplitView |
+| **iOS** | `ContentView.swift`, `GoalsListContainer.swift` | NavigationStack |
+| **macOS** | `ContentView.swift`, `GoalsSidebarContainer.swift` | NavigationSplitView |
 | **Shared** | `ContentView.swift`, Models, Services | Platform abstraction |
 
 ---
@@ -343,7 +341,7 @@ Goal Model ←── AssetAllocation ──→ Asset Model
                 ↓
     UnifiedGoalRowView (Shared)
                 ↓
-    GoalsListView / GoalsSidebarView
+    GoalsListContainer / GoalsSidebarContainer
                 ↓
     ContentView (Platform Router)
 ```

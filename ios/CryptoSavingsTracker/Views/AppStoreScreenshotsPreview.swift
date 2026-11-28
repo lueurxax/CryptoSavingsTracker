@@ -92,11 +92,9 @@ private enum AppStoreScreenshotSeed {
 
 private func makeGoalsListPreview() -> some View {
     let scenario = AppStoreScreenshotSeed.makeScenario()
-    return NavigationStack {
-        GoalsListView()
-    }
-    .modelContainer(scenario.container)
-    .preferredColorScheme(.light)
+    return GoalsListContainer(selectedView: .constant(.details))
+        .modelContainer(scenario.container)
+        .preferredColorScheme(.light)
 }
 
 private func makeDashboardPreview() -> some View {

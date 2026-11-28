@@ -15,23 +15,21 @@ struct Wave2UXRemediationContractTests {
         #expect(component.contains("Spacer(minLength: Self.minimumHorizontalSpacing)"))
         #expect(component.contains("AccessibleColors.primaryText"))
         #expect(component.contains("AccessibleColors.secondaryText"))
+        #expect(component.contains("var valueTruncationMode: Text.TruncationMode"))
+        #expect(component.contains(".truncationMode(valueTruncationMode)"))
         #expect(preview.contains("#Preview"))
     }
 
-    @Test("goal and asset detail use adaptive rows and goal refresh error banner")
-    func detailViewsUseAdaptiveRowsAndRecoverableRefreshError() throws {
+    @Test("goal details use adaptive rows and expose recoverable refresh errors")
+    func goalDetailUsesAdaptiveRowsAndRecoverableRefreshError() throws {
         let root = repositoryRoot()
         let goalDetail = try readSource(root, "ios/CryptoSavingsTracker/Views/GoalDetailView.swift")
-        let assetDetail = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetDetailView.swift")
         let goalViewModel = try readSource(root, "ios/CryptoSavingsTracker/ViewModels/GoalViewModel.swift")
 
         #expect(goalDetail.contains("AdaptiveSummaryRow(label: label, value: value)"))
         #expect(goalDetail.contains("ErrorBannerView("))
         #expect(goalDetail.contains("onRetry: { await refreshBalances() }"))
         #expect(goalDetail.contains("onDismiss: { goalViewModel.balanceRefreshError = nil }"))
-        #expect(assetDetail.contains("AdaptiveSummaryRow(label: \"Manual Balance\""))
-        #expect(assetDetail.contains("valueTruncationMode: .middle"))
-        #expect(!assetDetail.contains("struct InfoRow"))
         #expect(goalViewModel.contains("@Published var balanceRefreshError: UserFacingError?"))
         #expect(goalViewModel.contains("isRetryable: true"))
     }
@@ -74,7 +72,7 @@ struct Wave2UXRemediationContractTests {
         let root = repositoryRoot()
         let auditedPaths = [
             "ios/CryptoSavingsTracker/Views/AddTransactionView.swift",
-            "ios/CryptoSavingsTracker/Views/AssetDetailView.swift",
+            "ios/CryptoSavingsTracker/Views/Goals/GoalsListSummary.swift",
             "ios/CryptoSavingsTracker/Views/GoalDetailView.swift",
             "ios/CryptoSavingsTracker/Views/Settings/SettingsView.swift",
             "ios/CryptoSavingsTracker/Views/Components/AdaptiveSummaryRow.swift",

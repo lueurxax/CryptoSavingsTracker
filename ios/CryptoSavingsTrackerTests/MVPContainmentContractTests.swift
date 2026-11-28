@@ -109,11 +109,15 @@ struct MVPContainmentContractTests {
     @Test("Public surfaces exclude containment disclosure language")
     func publicSurfacesExcludeContainmentDisclosureLanguage() throws {
         let root = repositoryRoot()
-        let goalsListView = try readSource(root, "ios/CryptoSavingsTracker/Views/GoalsListView.swift")
+        let goalsList = try readSource(root, "ios/CryptoSavingsTracker/Views/Goals/GoalsListContainer.swift")
+        let emptyGoals = try readSource(root, "ios/CryptoSavingsTracker/Views/Components/EmptyGoalsView.swift")
         let settingsView = try readSource(root, "ios/CryptoSavingsTracker/Views/Settings/SettingsView.swift")
 
-        #expect(goalsListView.contains("Getting Started"))
-        #expect(!goalsListView.contains("Focused MVP"))
+        #expect(goalsList.contains("EmptyGoalsView {"))
+        #expect(emptyGoals.contains("No Savings Goals Yet"))
+        #expect(emptyGoals.contains("Create Your First Goal"))
+        #expect(!goalsList.contains("Focused MVP"))
+        #expect(!emptyGoals.contains("Focused MVP"))
         #expect(!settingsView.contains("support.cryptosavingstracker.app/mvp"))
         #expect(settingsView.contains("https://lueurxax.github.io/CryptoSavingsTracker/support/"))
         #expect(settingsView.contains("https://lueurxax.github.io/CryptoSavingsTracker/privacy/"))
@@ -172,32 +176,30 @@ struct MVPContainmentContractTests {
         #expect(assetRowView.contains("name: .sharedGoalDataDidChange"))
     }
 
-    @Test("Retained asset detail and transaction history use local navigation seams")
-    func retainedAssetDetailAndHistoryUseLocalNavigation() throws {
+    @Test("Asset actions in goal details and dashboard keep transaction navigation local")
+    func retainedAssetActionsUseLocalNavigation() throws {
         let root = repositoryRoot()
-        let assetDetail = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetDetailView.swift")
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-        let transactionHistory = try readSource(root, "ios/CryptoSavingsTracker/Views/TransactionHistoryView.swift")
-            .split(whereSeparator: \.isWhitespace)
-            .joined(separator: " ")
-        let historyRoute = ".navigationDestination(isPresented: $showingTransactionHistory) "
-            + "{ TransactionHistoryView(asset: asset) }"
-        let addTransaction = ".sheet(isPresented: $showingAddTransaction) { AddTransactionView(asset: asset) }"
+        let views = "ios/CryptoSavingsTracker/Views"
+        let goalDetail = try readSource(root, "\(views)/GoalDetailView.swift")
+        let dashboard = try readSource(root, "\(views)/Dashboard/GoalDashboardScreen.swift")
+        let assetRow = try readSource(root, "\(views)/AssetRowView.swift")
+        let transactionHistory = try readSource(root, "\(views)/TransactionHistoryView.swift")
 
-        #expect(assetDetail.contains(historyRoute))
-        #expect(assetDetail.contains(addTransaction))
-        #expect(transactionHistory.contains(addTransaction))
+        #expect(goalDetail.contains(".sheet(item: $historyAsset) { asset in"))
+        #expect(goalDetail.contains("NavigationStack { TransactionHistoryView(asset: asset) }"))
+        #expect(dashboard.contains("TransactionHistoryView(asset: selectedAsset)"))
+        #expect(assetRow.contains(".sheet(isPresented: $showingAddTransaction)"))
+        #expect(assetRow.contains("AddTransactionView(asset: asset, suggestedGoalID: goal?.id)"))
+        #expect(transactionHistory.contains(".sheet(isPresented: $showingAddTransaction)"))
+        #expect(transactionHistory.contains("AddTransactionView(asset: asset)"))
     }
 
     @Test("Public asset allocation copy avoids sharing language and planner shortcuts")
     func publicAssetAllocationCopyAndBehaviorStayMvpScoped() throws {
         let root = repositoryRoot()
         let assetAllocation = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetSharingView.swift")
-        let assetDetail = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetDetailView.swift")
         let banner = try readSource(root, "ios/CryptoSavingsTracker/Views/Components/AllocationPromptBanner.swift")
         let assetRow = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetRowView.swift")
-        let unallocatedSection = try readSource(root, "ios/CryptoSavingsTracker/Views/Components/UnallocatedAssetsSection.swift")
 
         #expect(!assetAllocation.contains(".monthlyPlanningAssetUpdated"))
         #expect(!assetAllocation.contains("executionTrackingService"))
@@ -207,15 +209,14 @@ struct MVPContainmentContractTests {
         #expect(assetAllocation.contains("Manage Allocations"))
         #expect(assetAllocation.contains("Allocate to Goals"))
 
-        #expect(assetDetail.contains("Manage Allocations"))
+        #expect(assetRow.contains(".sheet(isPresented: $showingAllocationView)"))
+        #expect(assetRow.contains("AssetSharingView(asset: asset, currentGoalId: goal?.id)"))
         #expect(!banner.contains("share \\(asset.currency) with other goals"))
         #expect(banner.contains("assign \\(asset.currency)"))
         #expect(!assetRow.contains("Text(\"Share\")"))
         #expect(assetRow.contains("Text(\"Allocate\")"))
         #expect(!assetRow.contains("shareAssetButton"))
         #expect(assetRow.contains("manageAllocationButton"))
-        #expect(!unallocatedSection.contains("share this asset"))
-        #expect(unallocatedSection.contains("allocate this asset"))
     }
 
     @Test("Retained crypto tracking uses explicit public state vocabulary")
@@ -225,7 +226,6 @@ struct MVPContainmentContractTests {
         let assetViewModel = try readSource(root, "ios/CryptoSavingsTracker/ViewModels/AssetViewModel.swift")
         let addAssetView = try readSource(root, "ios/CryptoSavingsTracker/Views/AddAssetView.swift")
         let assetRowView = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetRowView.swift")
-        let assetDetailView = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetDetailView.swift")
 
         for state in ["Connecting", "Syncing", "Connected", "Stale", "Needs Attention"] {
             #expect(balanceState.contains(state))
@@ -233,7 +233,7 @@ struct MVPContainmentContractTests {
         #expect(assetViewModel.contains("publicCryptoTrackingStatus"))
         #expect(addAssetView.contains("Tracking states: Connecting, Syncing, Connected, Stale, Needs Attention."))
         #expect(assetRowView.contains("publicCryptoTrackingStatus"))
-        #expect(assetDetailView.contains("publicCryptoTrackingStatus"))
+        #expect(assetRowView.contains("Label(publicCryptoTrackingStatus.title"))
     }
 
     @Test("Goal edits restore reminder configuration on discard and schedule after saving")

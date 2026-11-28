@@ -23,7 +23,6 @@ ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:220:        if 
 ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:221:        return .green
 ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:96:                            .foregroundColor(goal.daysRemaining < 30 ? .red : .primary)
 ios/CryptoSavingsTracker/Views/Components/SimplePieChart.swift:18:        .blue, .green, .orange, .purple, .pink,
-ios/CryptoSavingsTracker/Views/Goals/GoalComparisonView.swift:157:                        .foregroundColor(goal.daysRemaining < 30 ? .red : .primary)
 ios/CryptoSavingsTracker/Views/SearchableCurrencyPicker.swift:175:                                        .foregroundColor(.green)
 ios/CryptoSavingsTracker/Views/SearchableCurrencyPicker.swift:231:                                                .foregroundColor(.green)
 ios/CryptoSavingsTracker/Views/SearchableCurrencyPicker.swift:271:                                    .foregroundColor(.green)
