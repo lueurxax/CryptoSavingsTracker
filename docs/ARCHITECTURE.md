@@ -388,7 +388,7 @@ Goal Model ←── AssetAllocation ──→ Asset Model
     - Wired onboarding completion to successful goal creation rather than initial intent.
     - Added deterministic `OnboardingUITests` for failure-path coverage.
 ✅ **Wave 4 Remediation (Phase 4)**:
-    - Implemented `SettingsSyncSharingGateway` to enforce runtime boundaries for Sync & Sharing.
+    - Introduced `SettingsSyncSharingGateway`, which now provides the Family Access and Local Bridge Sync routes directly.
     - Introduced `AdaptiveSummaryRow` for small-device Goal Detail summary constraints.
     - Added deterministic save-failure coverage for `AddTransactionView` via `TransactionMutationServiceProtocol`.
     - Integrated `ErrorBannerView` into `GoalDetailView` balance refresh failures.

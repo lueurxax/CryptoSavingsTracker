@@ -1,9 +1,12 @@
 # MVP Feature-Flag Containment Proposal
 
-Status: Approved  
+Status: Feature-flag policy superseded
+
 Approved at: 2026-04-12  
 Platform: Apple public release scope (iOS + shared Apple code compiled for visionOS)  
 Source artifact: `state_7_implementation_started.1/lead_orchestrator/1/approved_proposal`
+
+> The app-level Preview opt-in and its runtime gates were removed in `6966511b`. The [architecture guide](../ARCHITECTURE.md) describes the current settings routes.
 
 ## Executive Summary
 
