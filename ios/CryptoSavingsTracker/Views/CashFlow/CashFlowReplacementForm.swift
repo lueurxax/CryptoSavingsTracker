@@ -290,6 +290,9 @@ struct CashFlowReplacementForm: View {
         }
     }
 
+}
+
+extension CashFlowReplacementForm {
     private func setGoal(_ value: Goal) {
         goal = value
         let choices = cashAssets(for: value)
