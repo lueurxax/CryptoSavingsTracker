@@ -226,11 +226,7 @@ struct TransactionHistoryView: View {
             }
         }
         .padding()
-        #if os(iOS)
-        .background(Color(UIColor.systemBackground))
-        #else
-        .background(Color(NSColor.windowBackgroundColor))
-        #endif
+        .background(SystemBackgrounds.base)
     }
     
     private var transactionList: some View {
