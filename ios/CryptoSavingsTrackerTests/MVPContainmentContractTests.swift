@@ -326,13 +326,11 @@ struct MVPContainmentContractTests {
     func transactionEntryFlowExcludesReminderSchedulingHooks() throws {
         let root = repositoryRoot()
         let addTransactionView = try readSource(root, "ios/CryptoSavingsTracker/Views/AddTransactionView.swift")
-        let mutationServices = try readSource(root, "ios/CryptoSavingsTracker/Services/PersistenceMutationServices.swift")
+        let transactionService = try readSource(root, "ios/CryptoSavingsTracker/Services/TransactionMutationService.swift")
 
         #expect(!addTransactionView.contains("scheduleReminders"))
         #expect(!addTransactionView.contains("NotificationManager.shared"))
-        let transactionStart = try #require(mutationServices.range(of: "final class TransactionMutationService"))
-        let transactionEnd = try #require(mutationServices.range(of: "final class OnboardingMutationService"))
-        let transactionService = mutationServices[transactionStart.lowerBound..<transactionEnd.lowerBound]
+        #expect(transactionService.contains("final class TransactionMutationService"))
         #expect(!transactionService.contains("scheduleReminders(for: goal)"))
     }
 

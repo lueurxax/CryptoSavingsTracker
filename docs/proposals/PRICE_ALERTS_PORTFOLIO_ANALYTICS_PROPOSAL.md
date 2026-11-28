@@ -338,7 +338,7 @@ struct TaxExportView: View {
 |---|---|---|
 | 2.1 | Create `CostBasisEntry` SwiftData model | New: `Models/CostBasisEntry.swift` |
 | 2.2 | Create `CostBasisService` with FIFO/LIFO/average methods | New: `Services/CostBasisService.swift` |
-| 2.3 | Auto-record cost basis on manual transaction creation | `Services/PersistenceMutationServices.swift` |
+| 2.3 | Auto-record cost basis on manual transaction creation | `Services/TransactionMutationService.swift` |
 | 2.4 | Auto-fetch price at transaction time for on-chain imports | `Services/OnChainTransactionImportService.swift` |
 | 2.5 | Add cost basis display to `AssetDetailView` | `Views/AssetDetailView.swift` |
 | 2.6 | Add gain/loss display to `TransactionHistoryView` | `Views/TransactionHistoryView.swift` |

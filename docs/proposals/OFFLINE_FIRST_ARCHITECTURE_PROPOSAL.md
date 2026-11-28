@@ -270,7 +270,7 @@ struct NetworkStatusBarView: View {
 | 4.1 | Create `MutationQueue` with disk-backed persistence | New: `Utilities/MutationQueue.swift` |
 | 4.2 | Create `MutationQueueStore` for persistence | New: `Utilities/MutationQueueStore.swift` |
 | 4.3 | Integrate with `GoalMutationService` - enqueue on offline create/update | `Services/PersistenceMutationServices.swift` |
-| 4.4 | Integrate with `TransactionMutationService` - enqueue offline transactions | `Services/PersistenceMutationServices.swift` |
+| 4.4 | Integrate with `TransactionMutationService` - enqueue offline transactions | `Services/TransactionMutationService.swift` |
 | 4.5 | Add sync-on-reconnect trigger in `NetworkMonitor` | `Utilities/NetworkMonitor.swift` |
 | 4.6 | Create `MutationQueueStatusView` showing pending sync count | New: `Views/Components/MutationQueueStatusView.swift` |
 | 4.7 | Unit tests for queue operations and conflict detection | New: `Tests/MutationQueueTests.swift` |

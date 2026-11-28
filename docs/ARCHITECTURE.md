@@ -154,11 +154,12 @@ Services/
 ├── ExchangeRateService.swift         ← Currency conversion
 ├── BalanceService.swift              ← Blockchain balance fetching (DI)
 ├── TransactionService.swift          ← Transaction history fetching (DI)
+├── TransactionMutationService.swift  ← Manual transaction writes and linked allocation history
 ├── TatumService.swift                ← Blockchain data wrapper (DI)
 ├── MonthlyPlanningService.swift      ← Required monthly calculations
 ├── FlexAdjustmentService.swift       ← Payment flexibility
 ├── SettingsSyncSharingGateway.swift  ← **Routes for Sync & Sharing**
-└── PersistenceMutationServices.swift ← **Transaction and onboarding persistence**
+└── PersistenceMutationServices.swift ← Goal, asset, planning, and onboarding writes
 ```
 
 ### Service Responsibilities
