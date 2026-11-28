@@ -200,7 +200,7 @@ final class GoalMutationService: GoalMutationServiceProtocol {
 
     private func persist(_ goal: Goal, insertIfNeeded: Bool) async throws {
         let shouldInsert = insertIfNeeded && goal.modelContext == nil
-        let snapshot = GoalMutationLifecycleSnapshot(goal: goal)
+        let snapshot = GoalLifecycleMutationSnapshot(goal: goal)
         try PersistenceOperationTransaction.assertNoUnrelatedPendingChanges(
             in: modelContext,
             allowing: goal.modelContext == nil ? [] : [goal]
@@ -243,7 +243,7 @@ final class GoalMutationService: GoalMutationServiceProtocol {
         operation: String,
         mutation: () -> Void
     ) throws {
-        let snapshot = GoalMutationLifecycleSnapshot(goal: goal)
+        let snapshot = GoalLifecycleMutationSnapshot(goal: goal)
         try PersistenceOperationTransaction.assertNoUnrelatedPendingChanges(
             in: modelContext,
             allowing: [goal]
@@ -256,33 +256,6 @@ final class GoalMutationService: GoalMutationServiceProtocol {
             snapshot.restore(goal)
             throw error
         }
-    }
-}
-
-private struct GoalMutationLifecycleSnapshot {
-    private let lifecycleStatusRawValue: String
-    private let lifecycleStatusChangedAt: Date?
-    private let lastModifiedDate: Date
-    private let reminderFrequency: String?
-    private let reminderTime: Date?
-    private let firstReminderDate: Date?
-
-    init(goal: Goal) {
-        lifecycleStatusRawValue = goal.lifecycleStatusRawValue
-        lifecycleStatusChangedAt = goal.lifecycleStatusChangedAt
-        lastModifiedDate = goal.lastModifiedDate
-        reminderFrequency = goal.reminderFrequency
-        reminderTime = goal.reminderTime
-        firstReminderDate = goal.firstReminderDate
-    }
-
-    func restore(_ goal: Goal) {
-        goal.lifecycleStatusRawValue = lifecycleStatusRawValue
-        goal.lifecycleStatusChangedAt = lifecycleStatusChangedAt
-        goal.lastModifiedDate = lastModifiedDate
-        goal.reminderFrequency = reminderFrequency
-        goal.reminderTime = reminderTime
-        goal.firstReminderDate = firstReminderDate
     }
 }
 

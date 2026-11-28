@@ -174,7 +174,8 @@ Services/
 | `TatumService` | Blockchain API wrapper | DI (TatumClient, ChainService) | Views, ViewModels |
 | `MonthlyPlanningService` | Required payment calculations | DI (ExchangeRateService) | Planning views, widgets |
 | `SettingsSyncSharingGateway` | Provides the Family Access and Local Bridge Sync destinations to Settings. | DIContainer | SettingsView |
-| `PersistenceMutationServices` | Provides TransactionMutationServiceProtocol for AddTransactionView save-failure injection. | DIContainer | AddTransactionView, Onboarding |
+| `TransactionMutationService` | Saves and deletes manual transactions and updates linked allocation history. | DIContainer | AddTransactionView, TransactionHistoryView, AssetRowView |
+| `PersistenceMutationServices.swift` | Contains the goal, asset, planning, and onboarding mutation services. | DIContainer | Goal and asset forms, Planning, Onboarding |
 
 ### Dependency Injection Architecture
 
@@ -190,8 +191,8 @@ DIContainer.shared.coinGeckoService     // Returns service or fallback
 DIContainer.shared.exchangeRateService  // Automatic error handling
 DIContainer.shared.makeDashboardViewModel() // ViewModel factory with injected deps
 
-// Save-failure regression guard injection
-AddTransactionView(viewModel: AddTransactionViewModel(service: DIContainer.shared.transactionMutationService))
+// Tests can supply a TransactionMutationServiceProtocol through transactionServiceFactory.
+AddTransactionView(asset: asset)
 ```
 
 #### Feature Availability
