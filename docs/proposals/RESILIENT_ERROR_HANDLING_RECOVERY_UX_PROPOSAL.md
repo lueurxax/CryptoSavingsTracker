@@ -241,7 +241,7 @@ struct ErrorTranslator {
 | 4.2 | Add `ErrorBannerView` to `GoalDetailView` for calculation failures | `Views/GoalDetailView.swift` |
 | 4.3 | Add `ErrorStateView` to `AddGoalView` for currency list fetch failures | `Views/AddGoalView.swift` |
 | 4.4 | Add `FreshnessIndicatorView` to `AssetDetailView` for balance staleness | `Views/AssetDetailView.swift` |
-| 4.5 | Add loading + error states to `MonthlyPlanningView` | `Views/MonthlyPlanningView.swift` |
+| 4.5 | Add loading + error states to the monthly planning flow | `Views/Planning/MonthlyPlanningContainer.swift`, `Views/Planning/PlanningView.swift` |
 | 4.6 | Update `EditGoalView` with save error handling and retry | `Views/EditGoalView.swift` |
 
 ### Phase 5: Testing and Validation (Est. 2-3 hours)

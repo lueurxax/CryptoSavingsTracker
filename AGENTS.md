@@ -1,18 +1,20 @@
 # Repository Guidelines
 
 ## Project Structure & Modules
-- `CryptoSavingsTracker/`: App source (Swift/SwiftUI, MVVM)
+- `ios/CryptoSavingsTracker/` contains the Swift/SwiftUI app (MVVM).
   - `Models/`, `ViewModels/`, `Views/`, `Services/`, `Utilities/`, `Repositories/`, `Navigation/`, `Assets.xcassets/`.
-- `CryptoSavingsTrackerTests/`: Unit/integration tests (XCTest).
-- `CryptoSavingsTrackerUITests/`: UI tests.
+- `ios/CryptoSavingsTrackerTests/` contains unit and integration tests.
+- `ios/CryptoSavingsTrackerUITests/` contains UI tests.
+- `android/app/src/main/` contains the Android app sources.
 - `docs/`: Architecture, API, testing, and migration guides.
-- `Config.plist` / `Config.example.plist`: Non-secret configuration; never commit secrets.
+- `ios/Config.example.plist` is the template for local `ios/Config.plist`. Never commit secrets.
+- For monthly planning entry points, ownership, and tests, see the [monthly planning guide](docs/MONTHLY_PLANNING.md#high-level-architecture).
 
 ## Build, Run, and Test
-- Build (CLI): `xcodebuild -scheme CryptoSavingsTracker -configuration Debug build`
-- Run (Xcode): Open `CryptoSavingsTracker.xcodeproj`, select a simulator (e.g., iPhone 15), Run.
-- Unit/Integration tests: `xcodebuild -scheme CryptoSavingsTracker -destination 'platform=iOS Simulator,name=iPhone 15' test`
-- SwiftPM (where applicable): `swift build` and `swift test` (project includes `Package.swift`).
+- Build from the root with `xcodebuild -project ios/CryptoSavingsTracker.xcodeproj -scheme CryptoSavingsTracker -configuration Debug build`.
+- Open `ios/CryptoSavingsTracker.xcodeproj` in Xcode and select an available simulator to run the app.
+- Run unit and integration tests with the `CryptoSavingsTrackerTests` scheme. Use `xcrun simctl list devices available` to pick an iOS simulator destination.
+- When applicable, run `swift build --package-path ios` or `swift test --package-path ios`.
 
 ## Coding Style & Naming
 - Swift 5+, SwiftUI, MVVM separation (Models → Services → ViewModels → Views).

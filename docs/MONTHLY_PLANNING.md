@@ -42,10 +42,16 @@ The Monthly Planning feature is a comprehensive zero-input planning system that 
 
 ### High-Level Architecture
 
+The Planning tab on iOS and the Planning sidebar item on macOS open `MonthlyPlanningContainer`.
+The container shows `PlanningView` while planning and `MonthlyExecutionView` while tracking.
+
+- For layout and budget edits, follow `PlanningView` to `MonthlyPlanningViewModel`. [Planning view](../ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift) · [View model](../ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift) · [Flex regression tests](../ios/CryptoSavingsTrackerTests/MonthlyPlanningFlexRegressionTests.swift)
+- For start, finish, and undo, follow `MonthlyPlanningContainer` to `ExecutionTrackingService`. [Container](../ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift) · [Service](../ios/CryptoSavingsTracker/Services/ExecutionTrackingService.swift) · [iOS cycle tests](../ios/CryptoSavingsTrackerUITests/MonthlyPlanningCycleUITests.swift) · [Apple and Android fixtures](../shared-test-fixtures/monthly-cycle)
+
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                              VIEWS                                       │
-│  MonthlyPlanningContainer → MonthlyPlanningView / MonthlyExecutionView  │
+│    MonthlyPlanningContainer → PlanningView / MonthlyExecutionView       │
 └─────────────────────────────────┬───────────────────────────────────────┘
                                   │
 ┌─────────────────────────────────▼───────────────────────────────────────┐
@@ -807,7 +813,7 @@ class MonthlyPlanningSettings: ObservableObject {
 | MonthlyPlanningViewModel | `ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift` |
 | MonthlyExecutionViewModel | `ios/CryptoSavingsTracker/ViewModels/MonthlyExecutionViewModel.swift` |
 | **Views** | |
-| MonthlyPlanningView | `ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningView.swift` |
+| PlanningView | `ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift` |
 | MonthlyExecutionView | `ios/CryptoSavingsTracker/Views/Planning/MonthlyExecutionView.swift` |
 | MonthlyPlanningContainer | `ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift` |
 | PlanHistoryDetailView | `ios/CryptoSavingsTracker/Views/Planning/PlanHistoryDetailView.swift` |
