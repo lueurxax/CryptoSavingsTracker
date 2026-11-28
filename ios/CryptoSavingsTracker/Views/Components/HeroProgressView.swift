@@ -48,7 +48,7 @@ struct HeroProgressView: View {
                         )
                         .frame(width: 180, height: 180)
                         .rotationEffect(.degrees(-90))
-                        .shadow(color: progressColor.opacity(0.4), radius: 10, x: 0, y: 5)
+                        .visualElevation(.heroProgress(progressColor))
                         .animation(reduceMotion ? nil : .spring(response: 0.8, dampingFraction: 0.8), value: progress)
                     
                     // Center content with better spacing
@@ -132,7 +132,7 @@ struct HeroProgressView: View {
                         RoundedRectangle(cornerRadius: 24)
                             .stroke(progressColor.opacity(0.2), lineWidth: 1)
                     )
-                    .shadow(color: .black.opacity(0.08), radius: 20, x: 0, y: 8)
+                    .visualElevation(.heroCard)
             )
             
             // Remove the awkward expandable section - metrics are now always visible above

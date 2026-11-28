@@ -11,6 +11,13 @@ import Combine
 
 @MainActor
 class AssetViewModel: ObservableObject, ErrorAwareViewModel {
+    private struct OnChainBalanceFetchResult {
+        let balance: Double
+        let isFromCache: Bool
+        let updateTime: Date?
+        let fallbackBalance: Double?
+    }
+
     @Published var onChainBalance: Double = 0
     @Published var manualBalance: Double = 0
     @Published var totalBalance: Double = 0
@@ -203,12 +210,7 @@ class AssetViewModel: ObservableObject, ErrorAwareViewModel {
         address: String,
         chainId: String,
         forceRefresh: Bool
-    ) async -> (
-        balance: Double,
-        isFromCache: Bool,
-        updateTime: Date?,
-        fallbackBalance: Double?
-    ) {
+    ) async -> OnChainBalanceFetchResult {
         let cacheKey = BalanceCacheManager.balanceCacheKey(chainId: chainId, address: address, symbol: asset.currency)
         let lastUpdate = BalanceCacheManager.shared.getLastBalanceUpdate(for: cacheKey)
         
@@ -225,7 +227,12 @@ class AssetViewModel: ObservableObject, ErrorAwareViewModel {
             let newUpdate = BalanceCacheManager.shared.getLastBalanceUpdate(for: cacheKey)
             let isFromCache = newUpdate == lastUpdate && !forceRefresh
             
-            return (balance, isFromCache, newUpdate ?? Date(), nil)
+            return OnChainBalanceFetchResult(
+                balance: balance,
+                isFromCache: isFromCache,
+                updateTime: newUpdate ?? Date(),
+                fallbackBalance: nil
+            )
         } catch {
             AppLog.warning("On-chain balance fetch error: \(error)", category: .balanceService)
             balanceError = error.localizedDescription
@@ -239,7 +246,12 @@ class AssetViewModel: ObservableObject, ErrorAwareViewModel {
                     category: .cache
                 )
             }
-            return (0, false, lastUpdate, fallbackBalance)
+            return OnChainBalanceFetchResult(
+                balance: 0,
+                isFromCache: false,
+                updateTime: lastUpdate,
+                fallbackBalance: fallbackBalance
+            )
         }
     }
     

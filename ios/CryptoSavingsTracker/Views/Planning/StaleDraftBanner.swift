@@ -27,13 +27,7 @@ struct StaleDraftBanner: View {
     private let itemsPerPage = 5
 
     private var baselineStroke: Color {
-        #if os(iOS)
-        return Color(UIColor.separator).opacity(0.55)
-        #elseif os(macOS)
-        return Color(NSColor.separatorColor).opacity(0.55)
-        #else
-        return Color.primary.opacity(0.12)
-        #endif
+        VisualComponentTokens.financeSurfaceStroke
     }
 
     private var totalPages: Int {
@@ -268,13 +262,7 @@ struct StalePlanRow: View {
     @State private var hovering = false
 
     private var baselineStroke: Color {
-        #if os(iOS)
-        return Color(UIColor.separator).opacity(0.55)
-        #elseif os(macOS)
-        return Color(NSColor.separatorColor).opacity(0.55)
-        #else
-        return Color.primary.opacity(0.12)
-        #endif
+        VisualComponentTokens.financeSurfaceStroke
     }
 
     private var monthTitle: String {

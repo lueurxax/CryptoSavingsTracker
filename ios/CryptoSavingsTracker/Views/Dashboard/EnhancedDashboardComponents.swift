@@ -117,7 +117,7 @@ struct EnhancedStatCard: View {
             RoundedRectangle(cornerRadius: 14)
                 .stroke(VisualComponentTokens.dashboardCardStroke, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.1), radius: 6, x: 0, y: 2)
+        .visualElevation(.summaryCard)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             DashboardAccessibilityCopy.metricSummary(

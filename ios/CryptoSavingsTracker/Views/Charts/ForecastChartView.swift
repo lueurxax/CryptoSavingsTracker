@@ -145,7 +145,7 @@ struct ForecastChartView: View {
                     .font(.caption)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.green.opacity(0.1))
+                    .background(AccessibleColors.success.opacity(0.1))
                     .foregroundColor(AccessibleColors.success)
                     .cornerRadius(4)
                 Spacer()

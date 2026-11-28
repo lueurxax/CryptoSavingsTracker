@@ -194,7 +194,7 @@ struct AddAssetView: View {
                             .padding(12)
                             .background(AccessibleColors.streakBackground)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .shadow(color: .black.opacity(0.03), radius: 2, x: 0, y: 1)
+                            .visualElevation(.assetOption)
                         }
 
                         // MARK: Asset type
@@ -243,7 +243,7 @@ struct AddAssetView: View {
                                     .padding(.vertical, 8)
                                     .background(.regularMaterial)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    .shadow(color: .black.opacity(0.03), radius: 2, x: 0, y: 1)
+                                    .visualElevation(.assetOption)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -674,7 +674,19 @@ struct AddAssetView: View {
         .alert("Asset Tracking Help", isPresented: $showingHelp) {
             Button("Got it") { }
         } message: {
-            Text("Manual tracking: Add transactions yourself for assets you hold offline, in wallets, or in fiat accounts.\n\nOn-chain tracking: Automatically monitor blockchain addresses for balance and transaction updates (crypto assets only).\n\nTracking states: Connecting, Syncing, Connected, Stale, Needs Attention.\n\nWallet addresses are optional and become read-only once saved for tracking. If a refresh fails, the last successful balance stays visible while the status changes to Needs Attention.\n\nYou can use both methods for the same crypto asset.")
+            Text("""
+                Manual tracking: Add transactions yourself for assets you hold offline, in wallets, or in fiat accounts.
+
+                On-chain tracking: Automatically monitor blockchain addresses for balance and transaction updates \
+                (crypto assets only).
+
+                Tracking states: Connecting, Syncing, Connected, Stale, Needs Attention.
+
+                Wallet addresses are optional and become read-only once saved for tracking. If a refresh fails, \
+                the last successful balance stays visible while the status changes to Needs Attention.
+
+                You can use both methods for the same crypto asset.
+                """)
         }
     }
 

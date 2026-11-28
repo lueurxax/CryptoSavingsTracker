@@ -16,6 +16,7 @@ val Background = Color(0xFFFAFAFA)
 val Surface = Color.White
 val OnBackground = Color(0xFF1A1A1A)
 val OnSurface = Color(0xFF1A1A1A)
+val SecondaryText = Color(0xFF4A4A4A)
 
 // Dark theme colors
 val PrimaryDark = Color(0xFF66B3FF)
@@ -30,6 +31,7 @@ val BackgroundDark = Color(0xFF121212)
 val SurfaceDark = Color(0xFF1E1E1E)
 val OnBackgroundDark = Color(0xFFE6E6E6)
 val OnSurfaceDark = Color(0xFFE6E6E6)
+val SecondaryTextDark = Color(0xFFD8D8DD)
 
 // Status colors (accessible)
 val PositiveGreen = Color(0xFF00875A)
@@ -58,3 +60,6 @@ val AccessibleGreen = Color(0xFF00875A)
 val AccessibleRed = Color(0xFFCC0000)
 val AccessibleYellow = Color(0xFFB84D00) // Darkened from #CC6600 for better contrast (5.4:1)
 val AccessibleBlue = Color(0xFF0066CC)
+val AccessibleGreenDark = SecondaryDark
+val AccessibleRedDark = Color(0xFFFF7366)
+val AccessibleYellowDark = Color(0xFFFFBD40)

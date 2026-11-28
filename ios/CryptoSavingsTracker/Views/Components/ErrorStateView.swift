@@ -54,9 +54,9 @@ struct ErrorStateView: View {
 
     private var iconColor: Color {
         switch error.category {
-        case .network: return .orange
-        case .apiKey, .dataCorruption: return .red
-        case .unknown: return .orange
+        case .network: return AccessibleColors.warning
+        case .apiKey, .dataCorruption: return AccessibleColors.error
+        case .unknown: return AccessibleColors.warning
         }
     }
 }

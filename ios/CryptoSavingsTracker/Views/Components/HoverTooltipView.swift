@@ -82,7 +82,7 @@ struct HoverTooltipView<Content: View>: View {
         .background(
             RoundedRectangle(cornerRadius: 8)
                 .fill(.regularMaterial)
-                .shadow(color: Color.black.opacity(0.15), radius: 8, x: 0, y: 2)
+                .visualElevation(.tooltip)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8)
@@ -193,11 +193,11 @@ extension SimpleLineChartView {
         let sortedPoints = dataPoints.sorted { $0.date < $1.date }
         
         return sortedPoints.enumerated().map { index, point in
-            let x = size.width * Double(index) / Double(max(sortedPoints.count - 1, 1))
+            let horizontalPosition = size.width * Double(index) / Double(max(sortedPoints.count - 1, 1))
             let normalizedValue = (point.balance - minValue) / valueRange
-            let y = size.height * (1.0 - normalizedValue)
+            let verticalPosition = size.height * (1.0 - normalizedValue)
             
-            return CGPoint(x: x, y: y)
+            return CGPoint(x: horizontalPosition, y: verticalPosition)
         }
     }
 }

@@ -164,7 +164,7 @@ struct SparklineChartView: View {
                 Circle()
                     .fill(AccessibleColors.chartColor(at: 0))
                     .frame(width: 6, height: 6)
-                    .shadow(color: AccessibleColors.chartColor(at: 0).opacity(0.5), radius: 2)
+                    .visualElevation(.sparklineMarker)
                 
                 // Mini tooltip
                 Text(String(format: "%.0f", hoveredPoint.balance))
@@ -175,7 +175,7 @@ struct SparklineChartView: View {
                     .padding(.vertical, 2)
                     .background(.regularMaterial)
                     .cornerRadius(4)
-                    .shadow(radius: 2)
+                    .visualElevation(.compact)
             }
             .position(x: point.x, y: max(point.y - 20, 15))
         }
@@ -185,11 +185,11 @@ struct SparklineChartView: View {
         guard !sortedPoints.isEmpty, valueRange > 0 else { return [] }
         
         return sortedPoints.enumerated().map { index, point in
-            let x = size.width * CGFloat(index) / CGFloat(max(sortedPoints.count - 1, 1))
+            let horizontalPosition = size.width * CGFloat(index) / CGFloat(max(sortedPoints.count - 1, 1))
             let normalizedValue = (point.balance - minValue) / valueRange
-            let y = size.height * (1.0 - normalizedValue)
+            let verticalPosition = size.height * (1.0 - normalizedValue)
             
-            return CGPoint(x: x, y: y)
+            return CGPoint(x: horizontalPosition, y: verticalPosition)
         }
     }
 }

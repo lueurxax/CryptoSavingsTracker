@@ -54,7 +54,7 @@ struct AllocationPromptBanner: View {
                 .padding(.vertical, 12)
                 .background(Color.blue.opacity(0.1))
                 .cornerRadius(10)
-                .shadow(radius: 2)
+                .visualElevation(.compact)
                 .padding(.horizontal)
                 .padding(.vertical, 8)
             }

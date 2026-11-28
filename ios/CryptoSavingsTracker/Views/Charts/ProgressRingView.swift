@@ -190,7 +190,7 @@ struct ProgressRingView: View {
                 Circle()
                     .fill(progressColor)
                     .frame(width: lineWidth * 0.8, height: lineWidth * 0.8)
-                    .shadow(color: progressColor.opacity(0.5), radius: 4)
+                    .visualElevation(.progressMarker(progressColor))
                     .offset(y: -radius)
                     .rotationEffect(.degrees(360 * min(animatedProgress, 1.0) - 90))
                     .animation(.easeInOut(duration: 1.2).delay(0.1), value: animatedProgress)

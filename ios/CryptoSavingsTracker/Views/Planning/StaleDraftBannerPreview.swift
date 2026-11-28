@@ -52,9 +52,9 @@ import UIKit
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     #if os(macOS)
-    .background(Color(NSColor.controlBackgroundColor))
+    .background(SystemBackgrounds.secondary)
     #else
-    .background(Color(.systemBackground))
+    .background(SystemBackgrounds.base)
     #endif
 }
 
@@ -80,8 +80,8 @@ import UIKit
     .padding()
     .frame(width: 500)
     #if os(macOS)
-    .background(Color(NSColor.controlBackgroundColor))
+    .background(SystemBackgrounds.secondary)
     #else
-    .background(Color(.systemBackground))
+    .background(SystemBackgrounds.base)
     #endif
 }

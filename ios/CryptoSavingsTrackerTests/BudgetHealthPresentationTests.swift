@@ -9,7 +9,10 @@ struct BudgetHealthPresentationTests {
 
         #expect(state.statusText == "Budget not applied")
         #expect(state.primaryActionTitle == "Apply Budget")
-        #expect(state.insightText(currency: "USD", conversionContext: nil) == "Budget saved, not applied this month.")
+        #expect(
+            state.insightText(currency: "USD", conversionContext: nil)
+                == "Apply the saved budget to update this month’s contributions."
+        )
         #expect(state.collapsedStatusText(currency: "USD") == "Budget not applied")
     }
 

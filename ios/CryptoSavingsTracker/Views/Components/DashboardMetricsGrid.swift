@@ -210,7 +210,7 @@ struct MetricCard: View {
                         .stroke(urgency ? AccessibleColors.error.opacity(0.3) : Color.clear, lineWidth: 1)
                 )
         )
-        .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
+        .visualElevation(.metricCard)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             DashboardAccessibilityCopy.metricSummary(

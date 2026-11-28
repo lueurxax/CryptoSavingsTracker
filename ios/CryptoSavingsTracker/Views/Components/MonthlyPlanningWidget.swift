@@ -44,7 +44,7 @@ struct MonthlyPlanningWidget: View {
         }
         .background(.regularMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.1), radius: 8, x: 0, y: 2)
+        .visualElevation(.planningWidget)
         .accessibleList(
             title: "Monthly Planning Summary",
             itemCount: viewModel.monthlyRequirements.count,

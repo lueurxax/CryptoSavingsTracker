@@ -22,7 +22,7 @@ struct OnboardingWelcomeView: View {
                         .font(.system(size: 60))
                         .foregroundColor(.accessiblePrimary)
                 }
-                .shadow(color: Color.accessiblePrimary.opacity(0.2), radius: 8, x: 0, y: 4)
+                .visualElevation(.onboardingIcon(AccessibleColors.primaryInteractive))
             }
             
             // Content
@@ -218,7 +218,10 @@ struct OnboardingAssetSelectionView: View {
                     Spacer()
                 }
                 
-                    Text("These suggestions reflect your \(userProfile.experienceLevel.displayName.lowercased()) experience level and keep manual tracking available if you want to start without a wallet address.")
+                Text("""
+                    These suggestions reflect your \(userProfile.experienceLevel.displayName.lowercased()) \
+                    experience level and keep manual tracking available if you want to start without a wallet address.
+                    """)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.accessibleSecondary)
                     .multilineTextAlignment(.leading)
@@ -245,14 +248,14 @@ struct OnboardingCompletionView: View {
             VStack(spacing: 16) {
                 ZStack {
                     Circle()
-                        .fill(Color.green.opacity(0.1))
+                        .fill(AccessibleColors.success.opacity(0.1))
                         .frame(width: 120, height: 120)
                     
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 60))
-                        .foregroundColor(.green)
+                        .foregroundColor(AccessibleColors.success)
                 }
-                .shadow(color: Color.green.opacity(0.2), radius: 8, x: 0, y: 4)
+                .visualElevation(.onboardingIcon(AccessibleColors.success))
             }
             
             // Completion message
@@ -613,13 +616,13 @@ struct AssetRecommendationCard: View {
     
     private func colorForCurrency(_ currency: String) -> Color {
         switch currency.uppercased() {
-        case "BTC": return .orange
+        case "BTC": return VisualComponentTokens.bitcoinAccent
         case "ETH": return .blue
         case "SOL": return .purple
-        case "USDC": return .green
+        case "USDC": return VisualComponentTokens.usdCoinAccent
         case "ADA": return .blue
         case "POL", "MATIC": return .purple
-        case "AVAX": return .red
+        case "AVAX": return VisualComponentTokens.avalancheAccent
         default: return .gray
         }
     }

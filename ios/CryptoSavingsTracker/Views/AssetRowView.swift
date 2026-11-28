@@ -425,7 +425,7 @@ struct AssetRowView: View {
                                             .foregroundColor(.primary)
                                     }
                                     .frame(width: 60, height: 50)
-                                    .background(Color.orange.opacity(0.1))
+                                    .background(AccessibleColors.warning.opacity(0.1))
                                     .cornerRadius(10)
                                 }
                                 .buttonStyle(PlainButtonStyle())
@@ -445,7 +445,7 @@ struct AssetRowView: View {
                                             .foregroundColor(.primary)
                                     }
                                     .frame(width: 60, height: 50)
-                                    .background(Color.red.opacity(0.1))
+                                    .background(AccessibleColors.error.opacity(0.1))
                                     .cornerRadius(10)
                                 }
                                 .buttonStyle(PlainButtonStyle())
@@ -582,7 +582,7 @@ struct AssetRowView: View {
                                                         .font(.caption2)
                                                         .padding(.horizontal, 4)
                                                         .padding(.vertical, 1)
-                                                        .background(Color.orange.opacity(0.1))
+                                                        .background(AccessibleColors.warning.opacity(0.1))
                                                         .foregroundColor(.orange)
                                                         .cornerRadius(4)
                                                 }

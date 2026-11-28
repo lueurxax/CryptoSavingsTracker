@@ -90,12 +90,12 @@ struct RequirementRow: View {
             
             let pct = min(max(requirement.progress, 0), 1)
             ProgressView(value: pct)
-                .tint(requirement.status == .critical ? .red : 
+                .tint(requirement.status == .critical ? .red :
                       requirement.status == .attention ? .orange : .blue)
         }
         .padding()
         #if os(iOS)
-        .background(Color(UIColor.systemGray6))
+        .background(SystemBackgrounds.muted)
         #else
         .background(Color.gray.opacity(0.1))
         #endif

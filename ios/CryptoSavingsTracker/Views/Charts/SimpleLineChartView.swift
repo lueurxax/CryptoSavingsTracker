@@ -56,7 +56,13 @@ struct SimpleLineChartView: View {
         }
         let latest = dataPoints.last?.balance ?? 0
         let currency = dataPoints.first?.currency ?? "USD"
-        return "Chart showing \(trend) balance over time. Current value: \(String(format: "%.2f", latest)) \(currency). Range: \(String(format: "%.2f", minValue)) to \(String(format: "%.2f", maxValue))"
+        let currentValue = String(format: "%.2f", latest)
+        let minimumValue = String(format: "%.2f", minValue)
+        let maximumValue = String(format: "%.2f", maxValue)
+        return """
+        Chart showing \(trend) balance over time. Current value: \(currentValue) \(currency). \
+        Range: \(minimumValue) to \(maximumValue)
+        """
     }
     
     var body: some View {
@@ -71,10 +77,10 @@ struct SimpleLineChartView: View {
                     // Grid lines
                     Path { path in
                         let steps = 5
-                        for i in 0...steps {
-                            let y = chartHeight * Double(i) / Double(steps)
-                            path.move(to: CGPoint(x: chartOffsetX, y: y))
-                            path.addLine(to: CGPoint(x: chartOffsetX + width, y: y))
+                        for step in 0...steps {
+                            let verticalPosition = chartHeight * Double(step) / Double(steps)
+                            path.move(to: CGPoint(x: chartOffsetX, y: verticalPosition))
+                            path.addLine(to: CGPoint(x: chartOffsetX + width, y: verticalPosition))
                         }
                     }
                     .stroke(AccessibleColors.tertiaryText.opacity(0.4), lineWidth: 0.5)
@@ -253,11 +259,11 @@ struct SimpleLineChartView: View {
         let sortedPoints = dataPoints.sorted { $0.date < $1.date }
         
         return sortedPoints.enumerated().map { index, point in
-            let x = size.width * Double(index) / Double(max(sortedPoints.count - 1, 1))
+            let horizontalPosition = size.width * Double(index) / Double(max(sortedPoints.count - 1, 1))
             let normalizedValue = (point.balance - minValue) / valueRange
-            let y = size.height * (1.0 - normalizedValue)
+            let verticalPosition = size.height * (1.0 - normalizedValue)
             
-            return CGPoint(x: x, y: y)
+            return CGPoint(x: horizontalPosition, y: verticalPosition)
         }
     }
 }

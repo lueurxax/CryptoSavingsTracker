@@ -25,6 +25,8 @@ on:
       - "scripts/validate_visual_rollback_drill_report.py"
       - "docs/design/schemas/visual-rollback-drill-report.schema.json"
       - "artifacts/visual-system/rollback-drill-report.json"
+      - "scripts/select_ios_test_destination.py"
+      - ".github/actions/prepare-ios-tests/**"
       - ".github/workflows/goal-dashboard-gates.yml"
   push:
     branches:
@@ -50,6 +52,8 @@ on:
       - "scripts/validate_visual_rollback_drill_report.py"
       - "docs/design/schemas/visual-rollback-drill-report.schema.json"
       - "artifacts/visual-system/rollback-drill-report.json"
+      - "scripts/select_ios_test_destination.py"
+      - ".github/actions/prepare-ios-tests/**"
       - ".github/workflows/goal-dashboard-gates.yml"
   workflow_dispatch:
 
@@ -87,12 +91,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare-ios-tests
       - name: Run iOS goal dashboard contract tests
         run: |
           xcodebuild \
             -project ios/CryptoSavingsTracker.xcodeproj \
             -scheme CryptoSavingsTrackerTests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -destination "$IOS_TEST_DESTINATION" \
             test \
             -only-testing:CryptoSavingsTrackerTests/GoalDashboardParityContractTests \
             -only-testing:CryptoSavingsTrackerTests/GoalDashboardWireCodecTests \

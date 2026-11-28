@@ -173,8 +173,8 @@ struct FamilyShareFreshnessCardView: View {
     private var tierColor: Color {
         switch label.tier {
         case .active, .recentlyStale: return .secondary
-        case .stale: return .orange
-        case .materiallyOutdated, .temporarilyUnavailable: return .red
+        case .stale: return AccessibleColors.warning
+        case .materiallyOutdated, .temporarilyUnavailable: return AccessibleColors.error
         case .removedOrNoLongerShared: return .secondary
         }
     }
@@ -222,8 +222,8 @@ struct FamilyShareFreshnessCardView: View {
         date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     }
 
-    private func isSameTimestamp(_ a: Date, _ b: Date) -> Bool {
-        abs(a.timeIntervalSince(b)) < 1
+    private func isSameTimestamp(_ first: Date, _ second: Date) -> Bool {
+        abs(first.timeIntervalSince(second)) < 1
     }
 
     private func toggleExpansion(_ binding: Binding<Bool>) {

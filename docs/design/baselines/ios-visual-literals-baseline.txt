@@ -1,0 +1,42 @@
+ios/CryptoSavingsTracker/Views/AssetRowView.swift:197:                        .foregroundColor(.green)
+ios/CryptoSavingsTracker/Views/AssetRowView.swift:422:                                            .foregroundColor(.orange)
+ios/CryptoSavingsTracker/Views/AssetRowView.swift:442:                                            .foregroundColor(.red)
+ios/CryptoSavingsTracker/Views/AssetRowView.swift:514:                                                        .foregroundColor(transaction.amount >= 0 ? .green : .red)
+ios/CryptoSavingsTracker/Views/AssetRowView.swift:545:                                                    .foregroundColor(.red.opacity(0.7))
+ios/CryptoSavingsTracker/Views/AssetRowView.swift:568:                                        .foregroundColor(.orange)
+ios/CryptoSavingsTracker/Views/AssetRowView.swift:579:                                                        .foregroundColor(amount >= 0 ? .green : .red)
+ios/CryptoSavingsTracker/Views/AssetRowView.swift:586:                                                        .foregroundColor(.orange)
+ios/CryptoSavingsTracker/Views/AssetSharingView.swift:376:            .tint(.red)
+ios/CryptoSavingsTracker/Views/AssetSharingView.swift:384:            .foregroundColor(.red)
+ios/CryptoSavingsTracker/Views/Charts/ForecastChartView.swift:52:            case .optimistic: return .green
+ios/CryptoSavingsTracker/Views/Charts/ForecastChartView.swift:54:            case .pessimistic: return .red
+ios/CryptoSavingsTracker/Views/Charts/LineChartView.swift:76:                            .foregroundColor(change >= 0 ? .green : .red)
+ios/CryptoSavingsTracker/Views/Charts/StackedBarChartView.swift:51:    private let colors: [Color] = [.blue, .green, .orange, .purple, .red, .yellow, .pink, .mint]
+ios/CryptoSavingsTracker/Views/Components/ExchangeRateWarningView.swift:17:                .foregroundColor(.orange)
+ios/CryptoSavingsTracker/Views/Components/ExchangeRateWarningView.swift:53:                    .foregroundColor(.orange)
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:165:        if progress >= 0.9 { return .green }
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:167:        if progress >= 0.5 { return .orange }
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:168:        return .red
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:173:            if progress >= 0.9 { return [.green, .mint] }
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:175:            if progress >= 0.5 { return [.orange, .yellow] }
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:176:            return [.red, .pink]
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:191:                    .foregroundColor(.green)
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:195:                    .foregroundColor(.orange)
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:219:        if dailyTarget > currentTotal * 0.1 { return .red }
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:220:        if dailyTarget > currentTotal * 0.05 { return .orange }
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:221:        return .green
+ios/CryptoSavingsTracker/Views/Components/HeroProgressView.swift:96:                            .foregroundColor(goal.daysRemaining < 30 ? .red : .primary)
+ios/CryptoSavingsTracker/Views/Components/SimplePieChart.swift:18:        .blue, .green, .orange, .purple, .pink,
+ios/CryptoSavingsTracker/Views/Goals/GoalComparisonView.swift:157:                        .foregroundColor(goal.daysRemaining < 30 ? .red : .primary)
+ios/CryptoSavingsTracker/Views/MonthlyPlanningView.swift:93:                .tint(requirement.status == .critical ? .red :
+ios/CryptoSavingsTracker/Views/MonthlyPlanningView.swift:94:                      requirement.status == .attention ? .orange : .blue)
+ios/CryptoSavingsTracker/Views/SearchableCurrencyPicker.swift:270:                                        .foregroundColor(.green)
+ios/CryptoSavingsTracker/Views/SearchableCurrencyPicker.swift:326:                                                .foregroundColor(.green)
+ios/CryptoSavingsTracker/Views/SearchableCurrencyPicker.swift:366:                                    .foregroundColor(.green)
+ios/CryptoSavingsTracker/Views/SearchableCurrencyPicker.swift:408:                                            .foregroundColor(.green)
+ios/CryptoSavingsTracker/Views/Shared/UnifiedGoalRowView.swift:166:                    .foregroundColor(viewModel.isUrgent ? .red : .secondary)
+ios/CryptoSavingsTracker/Views/TransactionHistoryView.swift:165:                        .foregroundColor(.green)
+ios/CryptoSavingsTracker/Views/TransactionHistoryView.swift:179:                        .foregroundColor(.red)
+ios/CryptoSavingsTracker/Views/TransactionHistoryView.swift:310:                        .foregroundColor(transaction.amount > 0 ? .green : .red)
+ios/CryptoSavingsTracker/Views/TransactionHistoryView.swift:337:                .foregroundColor(transaction.amount > 0 ? .green : .red) +
+ios/CryptoSavingsTracker/Views/TransactionHistoryView.swift:339:                .foregroundColor(transaction.amount > 0 ? .green : .red)

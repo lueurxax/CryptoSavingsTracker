@@ -195,7 +195,7 @@ struct TransactionHistoryView: View {
         }
         .padding()
         #if os(iOS)
-        .background(Color(UIColor.systemGray6))
+        .background(SystemBackgrounds.muted)
         #else
         .background(Color.gray.opacity(0.1))
         #endif

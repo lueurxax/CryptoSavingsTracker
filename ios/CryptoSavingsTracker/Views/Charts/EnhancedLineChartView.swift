@@ -108,8 +108,8 @@ struct EnhancedLineChartView: View, InteractiveChart {
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         guard !sortedPoints.isEmpty else { return }
-                        let x = min(max(value.location.x, chartPadding), chartPadding + chartWidth)
-                        let ratio = (x - chartPadding) / chartWidth
+                        let horizontalPosition = min(max(value.location.x, chartPadding), chartPadding + chartWidth)
+                        let ratio = (horizontalPosition - chartPadding) / chartWidth
                         let idx = max(0, min(sortedPoints.count - 1, Int(round(ratio * CGFloat(sortedPoints.count - 1)))))
                         let active = sortedPoints[idx]
                         selectedPoint = active
@@ -138,17 +138,17 @@ struct EnhancedLineChartView: View, InteractiveChart {
             let minV = min(minValue, series.map { $0.balance }.min() ?? minValue)
             let maxV = max(maxValue, series.map { $0.balance }.max() ?? maxValue)
             let valueRange = max(maxV - minV, 1)
-            let points = series.sorted { $0.date < $1.date }.map { p -> CGPoint in
-                let xRatio = p.date.timeIntervalSince(minDate) / max(1, maxDate.timeIntervalSince(minDate))
-                let x = chartPadding + chartWidth * CGFloat(xRatio)
-                let yRatio = (p.balance - minV) / valueRange
-                let y = chartPadding + chartHeight * (1.0 - CGFloat(yRatio))
-                return CGPoint(x: x, y: y)
+            let points = series.sorted { $0.date < $1.date }.map { point -> CGPoint in
+                let xRatio = point.date.timeIntervalSince(minDate) / max(1, maxDate.timeIntervalSince(minDate))
+                let horizontalPosition = chartPadding + chartWidth * CGFloat(xRatio)
+                let yRatio = (point.balance - minV) / valueRange
+                let verticalPosition = chartPadding + chartHeight * (1.0 - CGFloat(yRatio))
+                return CGPoint(x: horizontalPosition, y: verticalPosition)
             }
             Path { path in
                 if let first = points.first {
                     path.move(to: first)
-                    for p in points.dropFirst() { path.addLine(to: p) }
+                    for point in points.dropFirst() { path.addLine(to: point) }
                 }
             }
             .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6,4]))
@@ -165,7 +165,7 @@ struct EnhancedLineChartView: View, InteractiveChart {
         
         ForEach(0...minorYSteps, id: \.self) { step in
             let isMajor = step % (minorYSteps / majorYSteps) == 0
-            let y = chartPadding + (chartHeight * CGFloat(step) / CGFloat(minorYSteps))
+            let verticalPosition = chartPadding + (chartHeight * CGFloat(step) / CGFloat(minorYSteps))
             let value = maxValue - (valueRange * Double(step) / Double(minorYSteps))
             
             HStack {
@@ -182,8 +182,8 @@ struct EnhancedLineChartView: View, InteractiveChart {
                 
                 // Grid line
                 Path { path in
-                    path.move(to: CGPoint(x: chartPadding, y: y))
-                    path.addLine(to: CGPoint(x: chartPadding + chartWidth, y: y))
+                    path.move(to: CGPoint(x: chartPadding, y: verticalPosition))
+                    path.addLine(to: CGPoint(x: chartPadding + chartWidth, y: verticalPosition))
                 }
                 .stroke(
                     isMajor ? Color.gray.opacity(0.3) : Color.gray.opacity(0.15),
@@ -199,7 +199,7 @@ struct EnhancedLineChartView: View, InteractiveChart {
             let majorXSteps = min(4, sortedPoints.count - 1)
             
             ForEach(0...majorXSteps, id: \.self) { step in
-                let x = chartPadding + (chartWidth * CGFloat(step) / CGFloat(majorXSteps))
+                let horizontalPosition = chartPadding + (chartWidth * CGFloat(step) / CGFloat(majorXSteps))
                 let _ = Int(Double(sortedPoints.count - 1) * Double(step) / Double(majorXSteps))
                 
                 VStack {
@@ -207,8 +207,8 @@ struct EnhancedLineChartView: View, InteractiveChart {
                     
                     // Grid line
                     Path { path in
-                        path.move(to: CGPoint(x: x, y: chartPadding))
-                        path.addLine(to: CGPoint(x: x, y: chartPadding + chartHeight))
+                        path.move(to: CGPoint(x: horizontalPosition, y: chartPadding))
+                        path.addLine(to: CGPoint(x: horizontalPosition, y: chartPadding + chartHeight))
                     }
                     .stroke(Color.gray.opacity(0.2), style: StrokeStyle(lineWidth: 0.5, dash: [3, 3]))
                 }
@@ -319,7 +319,7 @@ struct EnhancedLineChartView: View, InteractiveChart {
                         width: selectedPoint?.id == dataPoint.id ? 10 : (hoveredPoint?.id == dataPoint.id ? 8 : 6),
                         height: selectedPoint?.id == dataPoint.id ? 10 : (hoveredPoint?.id == dataPoint.id ? 8 : 6)
                     )
-                    .shadow(color: AccessibleColors.chartColor(at: 0).opacity(0.3), radius: 2)
+                    .visualElevation(.chartMarker)
                     .overlay(
                         Circle()
                             .stroke(
@@ -352,7 +352,7 @@ struct EnhancedLineChartView: View, InteractiveChart {
         .padding(8)
         .background(.regularMaterial)
         .cornerRadius(8)
-        .shadow(color: Color.black.opacity(0.1), radius: 4, x: 0, y: 2)
+        .visualElevation(.chartTooltip)
     }
 
     @ViewBuilder
@@ -361,19 +361,19 @@ struct EnhancedLineChartView: View, InteractiveChart {
                                      chartHeight: CGFloat) -> some View {
         let points = chartPoints(chartWidth: chartWidth, chartHeight: chartHeight)
         if let idx = sortedPoints.firstIndex(where: { $0.id == point.id }), idx < points.count {
-            let p = points[idx]
+            let chartPoint = points[idx]
             // Vertical guide line
             Path { path in
-                path.move(to: CGPoint(x: p.x, y: chartPadding))
-                path.addLine(to: CGPoint(x: p.x, y: chartPadding + chartHeight))
+                path.move(to: CGPoint(x: chartPoint.x, y: chartPadding))
+                path.addLine(to: CGPoint(x: chartPoint.x, y: chartPadding + chartHeight))
             }
             .stroke(Color.gray.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
             
             // Floating tooltip positioned near the point with clamping
             hoverTooltip(for: point)
                 .position(
-                    x: min(max(p.x, chartPadding + 70), chartPadding + chartWidth - 70),
-                    y: max(p.y - 40, 30)
+                    x: min(max(chartPoint.x, chartPadding + 70), chartPadding + chartWidth - 70),
+                    y: max(chartPoint.y - 40, 30)
                 )
                 .zIndex(1000)
         }
@@ -408,14 +408,14 @@ struct EnhancedLineChartView: View, InteractiveChart {
                         let indices: [Int] = {
                             if count <= 8 { return Array(0..<count) }
                             let slots = 6
-                            return (0...slots).map { i in Int(round(Double(count - 1) * Double(i) / Double(slots))) }
+                            return (0...slots).map { slot in Int(round(Double(count - 1) * Double(slot) / Double(slots))) }
                         }()
-                        ForEach(indices, id: \.self) { i in
-                            let dateText = sortedPoints[i].date.formatted(.dateTime.month(.abbreviated).day())
+                        ForEach(indices, id: \.self) { index in
+                            let dateText = sortedPoints[index].date.formatted(.dateTime.month(.abbreviated).day())
                             Text(dateText)
                                 .font(.caption2)
                                 .foregroundColor(.accessibleSecondary)
-                                .frame(maxWidth: .infinity, alignment: i == 0 ? .leading : (i == indices.last ? .trailing : .center))
+                                .frame(maxWidth: .infinity, alignment: index == 0 ? .leading : (index == indices.last ? .trailing : .center))
                         }
                     }
                     .padding(.horizontal, chartPadding)
@@ -435,11 +435,11 @@ struct EnhancedLineChartView: View, InteractiveChart {
         guard !sortedPoints.isEmpty, valueRange > 0 else { return [] }
         
         return sortedPoints.enumerated().map { index, point in
-            let x = chartPadding + (chartWidth * CGFloat(index) / CGFloat(max(sortedPoints.count - 1, 1)))
+            let horizontalPosition = chartPadding + (chartWidth * CGFloat(index) / CGFloat(max(sortedPoints.count - 1, 1)))
             let normalizedValue = (point.balance - minValue) / valueRange
-            let y = chartPadding + chartHeight * (1.0 - normalizedValue)
+            let verticalPosition = chartPadding + chartHeight * (1.0 - normalizedValue)
             
-            return CGPoint(x: x, y: y)
+            return CGPoint(x: horizontalPosition, y: verticalPosition)
         }
     }
     

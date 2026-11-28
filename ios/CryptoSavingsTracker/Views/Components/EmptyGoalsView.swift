@@ -36,7 +36,7 @@ struct EmptyGoalsView: View {
                     Text("Create Your First Goal")
                         .fontWeight(.semibold)
                 }
-                .foregroundColor(.white)
+                .foregroundColor(AccessibleColors.onAccentFill)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
                 .background(AccessibleColors.primaryInteractive)

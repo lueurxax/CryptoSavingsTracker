@@ -69,7 +69,7 @@ struct ChartErrorView: View {
                         }
                         .font(.subheadline)
                         .fontWeight(.medium)
-                        .foregroundColor(.white)
+                        .foregroundColor(AccessibleColors.onAccentFill)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                         .background(AccessibleColors.primaryInteractive)

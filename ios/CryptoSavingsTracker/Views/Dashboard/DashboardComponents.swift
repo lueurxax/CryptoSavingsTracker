@@ -140,7 +140,7 @@ struct ThreeColumnDashboardLayout: View {
             // Left Column: Key Metrics + Hero Progress
             VStack(spacing: 16) {
                 HeroProgressView(goal: goal)
-                    .shadow(color: .black.opacity(0.1), radius: 12, x: 0, y: 3)
+                    .visualElevation(.dashboardCard)
                 
                 EnhancedStatsGrid(viewModel: viewModel, goal: goal)
             }
@@ -155,23 +155,23 @@ struct ThreeColumnDashboardLayout: View {
                     dashboardProgress: dashboardProgress,
                     whatIf: whatIf
                 )
-                .shadow(color: .black.opacity(0.1), radius: 12, x: 0, y: 3)
+                .visualElevation(.dashboardCard)
                 
                 WhatIfView(goal: goal, settings: whatIf)
-                    .shadow(color: .black.opacity(0.1), radius: 12, x: 0, y: 3)
+                    .visualElevation(.dashboardCard)
             }
             .frame(maxWidth: .infinity)
             
             // Right Column: Quick Actions, Insights & Activity
             VStack(spacing: 16) {
                 QuickActionsView(goal: goal)
-                    .shadow(color: .black.opacity(0.1), radius: 12, x: 0, y: 3)
+                    .visualElevation(.dashboardCard)
                 
                 InsightsView(viewModel: viewModel, goal: goal)
-                    .shadow(color: .black.opacity(0.1), radius: 12, x: 0, y: 3)
+                    .visualElevation(.dashboardCard)
                 
                 RecentActivityView(goal: goal, viewModel: viewModel)
-                    .shadow(color: .black.opacity(0.1), radius: 12, x: 0, y: 3)
+                    .visualElevation(.dashboardCard)
             }
             .frame(maxWidth: 340)
         }
@@ -410,7 +410,7 @@ struct QuickActionsView: View {
             VStack(spacing: 8) {
                 Button(action: { showingAddAsset = true }) {
                     label(icon: "plus.circle.fill", title: "Add Asset")
-                        .foregroundColor(.white)
+                        .foregroundColor(AccessibleColors.onAccentFill)
                         .frame(maxWidth: .infinity)
                         .frame(height: 40)
                         .background(AccessibleColors.primaryInteractive)
@@ -434,7 +434,7 @@ struct QuickActionsView: View {
                         icon: goalAssets.isEmpty ? "wand.and.stars" : "arrow.down.circle.fill",
                         title: goalAssets.isEmpty ? "Set Up Transactions" : "Add Transaction"
                     )
-                        .foregroundColor(.white)
+                        .foregroundColor(AccessibleColors.onAccentFill)
                         .frame(maxWidth: .infinity)
                         .frame(height: 40)
                         .background(goalAssets.isEmpty ? AccessibleColors.primaryInteractive : AccessibleColors.success)
@@ -445,7 +445,7 @@ struct QuickActionsView: View {
                 
                 Button(action: { showingEditGoal = true }) {
                     label(icon: "pencil.circle.fill", title: "Edit Goal")
-                        .foregroundColor(.white)
+                        .foregroundColor(AccessibleColors.onAccentFill)
                         .frame(maxWidth: .infinity)
                         .frame(height: 40)
                         .background(AccessibleColors.warning)

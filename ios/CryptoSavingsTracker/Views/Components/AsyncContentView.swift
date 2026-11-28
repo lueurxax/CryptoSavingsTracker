@@ -34,7 +34,7 @@ struct AsyncContentView<Content: View, Loading: View, ErrorContent: View>: View 
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(AccessibleColors.warning)
                     Text(message)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -42,7 +42,7 @@ struct AsyncContentView<Content: View, Loading: View, ErrorContent: View>: View 
                 .padding(.horizontal)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity)
-                .background(.orange.opacity(0.08))
+                .background(AccessibleColors.warning.opacity(0.08))
 
                 content()
             }

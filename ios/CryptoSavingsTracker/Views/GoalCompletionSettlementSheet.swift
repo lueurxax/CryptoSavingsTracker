@@ -20,7 +20,7 @@ struct GoalCompletionSettlementSheet: View {
                 if let errorMessage {
                     Section("Couldn’t Finish Goal") {
                         Text(errorMessage)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(AccessibleColors.error)
                         Button("Retry", action: onApply)
                             .disabled(coordinator.phase == .applying)
                             .accessibilityIdentifier("retryGoalCompletionSettlement")

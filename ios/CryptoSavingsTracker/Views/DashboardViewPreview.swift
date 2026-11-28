@@ -92,7 +92,7 @@ struct ChartSection: View {
                     .foregroundColor(change >= 0 ? .green : .red)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background((change >= 0 ? Color.green : Color.red).opacity(0.1))
+                    .background((change >= 0 ? AccessibleColors.success : AccessibleColors.error).opacity(0.1))
                     .cornerRadius(8)
                 }
             }
@@ -182,7 +182,7 @@ struct MobileEmptyState: View {
                     )
                 )
                 .cornerRadius(16)
-                .shadow(color: .blue.opacity(0.3), radius: 8, x: 0, y: 4)
+                .visualElevation(.previewAccent)
             }
             .buttonStyle(PlainButtonStyle())
         }
@@ -459,7 +459,7 @@ struct ForecastStatusBadge: View {
         .foregroundColor(isOnTrack ? .green : .orange)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background((isOnTrack ? Color.green : Color.orange).opacity(0.1))
+        .background((isOnTrack ? AccessibleColors.success : AccessibleColors.warning).opacity(0.1))
         .cornerRadius(12)
     }
 }

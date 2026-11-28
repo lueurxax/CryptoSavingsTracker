@@ -106,11 +106,9 @@ struct FamilyShareFreshnessHeaderView: View {
         case .recentlyStale:
             return .secondary
         case .stale:
-            return .orange
-        case .materiallyOutdated:
-            return .red
-        case .temporarilyUnavailable:
-            return .red
+            return AccessibleColors.warning
+        case .materiallyOutdated, .temporarilyUnavailable:
+            return AccessibleColors.error
         case .removedOrNoLongerShared:
             return .secondary
         }

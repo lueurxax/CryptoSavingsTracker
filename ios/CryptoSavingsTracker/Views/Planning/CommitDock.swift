@@ -114,7 +114,7 @@ struct CommitDock: View {
 
     private var baselineStroke: Color {
         #if os(iOS)
-        Color(UIColor.separator).opacity(0.55)
+        VisualComponentTokens.financeSurfaceStroke
         #else
         Color.primary.opacity(0.12)
         #endif
@@ -289,7 +289,7 @@ struct CommitDock: View {
                 Capsule()
                     .stroke(baselineStroke, lineWidth: 1)
             )
-            .shadow(color: fabShadowColor, radius: 4, x: 0, y: 2)
+            .visualElevation(.commitControl(fabShadowColor))
             .frame(minHeight: 44)
             .accessibilityIdentifier("startTrackingButton")
             .accessibilityLabel(startLabelFull)

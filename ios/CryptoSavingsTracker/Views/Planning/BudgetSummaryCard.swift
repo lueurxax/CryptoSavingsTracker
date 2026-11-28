@@ -237,7 +237,7 @@ extension BudgetHealthState {
         case .healthy:
             return conversionContext
         case .notApplied:
-            return "Budget saved, not applied this month."
+            return "Apply the saved budget to update this month’s contributions."
         case .needsRecalculation:
             return "Your goals or month changed. Recalculate allocations."
         case .atRisk(let shortfall, _), .severeRisk(let shortfall, _):

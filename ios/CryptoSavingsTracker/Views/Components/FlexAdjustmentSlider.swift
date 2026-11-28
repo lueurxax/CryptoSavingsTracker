@@ -179,7 +179,7 @@ struct FlexAdjustmentSlider: View {
                     Circle()
                         .fill(.white)
                         .frame(width: 24, height: 24)
-                        .shadow(color: .black.opacity(0.2), radius: 4, x: 0, y: 2)
+                        .visualElevation(.sliderThumb)
                         .scaleEffect(sliderScale)
                         .offset(x: sliderThumbOffset)
                 }

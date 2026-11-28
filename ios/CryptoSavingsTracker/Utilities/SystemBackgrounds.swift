@@ -15,6 +15,14 @@ enum SystemBackgrounds {
         #endif
     }
 
+    static var muted: Color {
+        #if canImport(UIKit)
+        Color(uiColor: .systemGray6)
+        #else
+        AccessibleColors.surfaceSubtle
+        #endif
+    }
+
     static var grouped: Color {
         #if canImport(UIKit)
         Color(UIColor.systemGroupedBackground)

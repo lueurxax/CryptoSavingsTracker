@@ -15,7 +15,7 @@ private struct PlanningPreviewHost: View {
 
     var body: some View {
         NavigationStack {
-            iOSCompactPlanningView(
+            IOSCompactPlanningView(
                 viewModel: viewModel,
                 staleDrafts: [],
                 goalNamesByID: [:],
@@ -115,7 +115,7 @@ func makePlanningPresentationPreviewViewModel(container: ModelContainer) -> Mont
 #Preview("macOS") {
     let modelContext = CryptoSavingsTrackerApp.previewModelContainer.mainContext
     NavigationStack {
-        macOSPlanningView(
+        MacOSPlanningView(
             viewModel: MonthlyPlanningViewModel(modelContext: modelContext),
             staleDrafts: [],
             goalNamesByID: [:],

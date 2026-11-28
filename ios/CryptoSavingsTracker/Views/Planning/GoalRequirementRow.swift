@@ -806,7 +806,7 @@ struct CustomAmountSheet: View {
                                     ? AccessibleColors.primaryInteractive
                                     : AccessibleColors.disabled
                             )
-                            .foregroundColor(.white)
+                            .foregroundColor(AccessibleColors.onAccentFill)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                     .disabled(!isValidAmount || (parsedAmount ?? 0) <= 0)

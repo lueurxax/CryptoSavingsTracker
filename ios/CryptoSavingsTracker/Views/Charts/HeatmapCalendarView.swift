@@ -103,9 +103,9 @@ struct HeatmapCalendarView: View {
         var currentStreak = 1
         var maxStreak = 1
         
-        for i in 1..<sortedDates.count {
-            let currentDate = sortedDates[i]
-            let previousDate = sortedDates[i - 1]
+        for index in 1..<sortedDates.count {
+            let currentDate = sortedDates[index]
+            let previousDate = sortedDates[index - 1]
             
             if calendar.isDate(currentDate, inSameDayAs: calendar.date(byAdding: .day, value: 1, to: previousDate) ?? Date()) {
                 currentStreak += 1
@@ -384,7 +384,7 @@ struct HeatmapCalendarView: View {
                 .padding(6)
                 .background(Color.white)
                 .cornerRadius(6)
-                .shadow(radius: 2)
+                .visualElevation(.compact)
             }
         }
         .padding()

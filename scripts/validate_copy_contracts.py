@@ -24,7 +24,10 @@ AUDITED_FILE_SCOPES: dict[str, tuple[str, ...]] = {
     "ios/CryptoSavingsTracker/Views/Planning/CompactGoalRequirementRow.swift": ("planning_goals_changed_review_plan",),
     "ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift": ("planning_finish_month_cta",),
     "ios/CryptoSavingsTracker/Views/AddGoalView.swift": ("goal_form_save_error_retry",),
-    "ios/CryptoSavingsTracker/Views/EditGoalView.swift": ("goal_form_save_error_retry",),
+    "ios/CryptoSavingsTracker/Views/EditGoalView.swift": (
+        "goal_form_save_error_retry",
+        "goal_form_archive_error_retry",
+    ),
     "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/components/BudgetCalculatorComponents.kt": (
         "planning_budget_not_applied",
     ),
@@ -41,6 +44,7 @@ AUDITED_LITERAL_DETECTORS = {
     "planning_goals_changed_review_plan": re.compile(r"review this plan|recalcul", re.IGNORECASE),
     "planning_finish_month_cta": re.compile(r"^finish\b|close month", re.IGNORECASE),
     "goal_form_save_error_retry": re.compile(r"unable to save this goal|please try again", re.IGNORECASE),
+    "goal_form_archive_error_retry": re.compile(r"unable to archive this goal", re.IGNORECASE),
 }
 
 ALLOWED_LITERAL_VARIANTS = {
@@ -240,6 +244,8 @@ def gate_unmanaged_inline_literals(repo_root: Path, entries: list[DictionaryEntr
         text = path.read_text(encoding="utf-8")
         literals = [literal for literal in extract_string_literals(text) if not should_ignore_literal(literal)]
 
+        accepted_patterns: list[re.Pattern[str]] = []
+        detectors: list[tuple[str, re.Pattern[str]]] = []
         for key in scoped_keys:
             entry = entries_by_key.get(key)
             detector = AUDITED_LITERAL_DETECTORS.get(key)
@@ -250,11 +256,15 @@ def gate_unmanaged_inline_literals(repo_root: Path, entries: list[DictionaryEntr
                 issues.append(f"{rel_path}: missing detector for audited key {key}")
                 continue
 
-            literal_pattern = compile_wording_pattern(entry.wording, anchored=True)
-            allowed_variants = ALLOWED_LITERAL_VARIANTS.get(key, [])
-            for literal in literals:
-                matches_allowed_variant = any(pattern.fullmatch(literal) for pattern in allowed_variants)
-                if detector.search(literal) and literal_pattern.fullmatch(literal) is None and not matches_allowed_variant:
+            accepted_patterns.append(compile_wording_pattern(entry.wording, anchored=True))
+            accepted_patterns.extend(ALLOWED_LITERAL_VARIANTS.get(key, []))
+            detectors.append((key, detector))
+
+        for literal in literals:
+            if any(pattern.fullmatch(literal) for pattern in accepted_patterns):
+                continue
+            for key, detector in detectors:
+                if detector.search(literal):
                     issues.append(f"{rel_path}: unmanaged inline literal `{literal}` for {key}")
 
     return GateResult(

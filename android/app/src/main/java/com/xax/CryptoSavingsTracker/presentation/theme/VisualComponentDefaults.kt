@@ -6,6 +6,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 
 object VisualComponentDefaults {
@@ -111,14 +112,18 @@ object VisualComponentDefaults {
     }
 
     @Composable
-    fun statusSuccessColor(): Color = MaterialTheme.colorScheme.tertiary
+    fun statusSuccessColor(): Color = statusColor(AccessibleGreen, AccessibleGreenDark)
 
     @Composable
-    fun statusWarningColor(): Color = MaterialTheme.colorScheme.error
+    fun statusWarningColor(): Color = statusColor(AccessibleYellow, AccessibleYellowDark)
 
     @Composable
-    fun statusErrorColor(): Color = MaterialTheme.colorScheme.error
+    fun statusErrorColor(): Color = statusColor(AccessibleRed, AccessibleRedDark)
 
     @Composable
     fun statusInfoColor(): Color = MaterialTheme.colorScheme.primary
+
+    @Composable
+    private fun statusColor(light: Color, dark: Color): Color =
+        if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) dark else light
 }

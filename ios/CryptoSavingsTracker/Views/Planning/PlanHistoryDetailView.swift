@@ -5,13 +5,7 @@
 
 import SwiftUI
 import SwiftData
-#if os(macOS)
-import AppKit
-private let windowBackground = Color(NSColor.windowBackgroundColor)
-#else
-import UIKit
-private let windowBackground = Color(.systemBackground)
-#endif
+private let windowBackground = SystemBackgrounds.base
 
 private struct HistoryEventEntry: Identifiable {
     var id: UUID { event.eventId }
