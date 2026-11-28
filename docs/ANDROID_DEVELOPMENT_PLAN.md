@@ -64,26 +64,14 @@ This document outlines the comprehensive plan to build the Android version of Cr
 | CSV Export | ✅ Full | Matches iOS export format |
 | Budget Calculator | ✅ Full | All 10 UI/UX improvements from iOS |
 
-#### 🔄 In Progress (Untracked Files Ready for Commit)
+#### Integration Snapshot (December 2025)
 
 | Feature | Files | Status |
 |---------|-------|--------|
-| **Charts** | 4 files in `presentation/charts/` | Implementation complete, needs integration |
-| | - ProgressRingChart.kt | Animated progress visualization (0-150%) |
-| | - ForecastChart.kt | Projection visualization |
-| | - HeatmapCalendar.kt | Activity calendar view |
-| | - SparklineChart.kt | Inline sparkline charts |
-| **UI Components** | 5 files in `presentation/components/` | Ready for use |
-| | - EmptyState.kt | Empty state UI patterns |
-| | - HelpTooltip.kt | Contextual help tooltips |
-| | - PullToRefresh.kt | Pull-to-refresh gesture |
-| | - ReminderConfiguration.kt | Reminder settings UI |
-| | - SwipeActions.kt | Swipe-to-delete gestures |
+| **UI Components** | `PullToRefresh.kt`, `ReminderConfiguration.kt` | Pull-to-refresh and reminder settings |
 | **Onboarding** | 2 files in `presentation/onboarding/` | Feature complete |
 | | - OnboardingScreen.kt | Multi-step intro flow |
 | | - OnboardingViewModel.kt | Onboarding state |
-| **What-If Simulator** | 1 file in `presentation/whatif/` | Feature complete |
-| | - WhatIfSimulator.kt | Scenario projection tool |
 | **On-Chain Transactions** | 2 files | Ready for integration |
 | | - OnChainTransactionRepository.kt | Domain interface |
 | | - OnChainTransactionRepositoryImpl.kt | Tatum implementation |
@@ -125,7 +113,6 @@ This document outlines the comprehensive plan to build the Android version of Cr
 | Task | Priority | Estimate |
 |------|----------|----------|
 | **Fix execution progress tracking bug** | P0 | 1 day |
-| Commit untracked features (charts, onboarding, what-if) | P0 | Ready |
 | Fix iOS parity gaps (see below) | P1 | 3-5 days |
 | Integration tests for new components | P1 | 1-2 days |
 | UI polish and edge case handling | P1 | 2-3 days |
@@ -309,24 +296,9 @@ enum class UndoGracePeriod(val hours: Long) {
 
 ---
 
-#### Gap 3: FlexAdjustment UI (MEDIUM PRIORITY)
+#### Gap 3: Flex Adjustment Parity (MEDIUM PRIORITY)
 
-**iOS Has**:
-- `FlexAdjustmentView.swift` - Full screen for flex adjustments
-- `FlexAdjustmentSlider.swift` - Interactive slider with presets
-- 4 redistribution strategies: Balanced, Urgent First, Largest First, Minimize Risk
-- Impact preview showing delay/risk for each goal
-
-**Android Has**: Backend (`MonthlyGoalPlanService.applyFlexAdjustment`) but NO UI
-
-**Fix Required**:
-```kotlin
-// New files:
-// 1. presentation/planning/FlexAdjustmentScreen.kt
-// 2. presentation/planning/FlexAdjustmentViewModel.kt
-// 3. presentation/planning/components/FlexSlider.kt
-// 4. presentation/planning/components/ImpactPreviewCard.kt
-```
+Both planning screens offer an inline flex slider. Compare how the screens update goal requirements and display the resulting amounts. [Android monthly planning](../android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/MonthlyPlanningScreen.kt) · [Apple monthly planning](../ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift)
 
 ---
 
@@ -355,7 +327,7 @@ fun EmojiPicker(
 
 #### Gap 5: Dashboard Visualization Parity (MEDIUM PRIORITY)
 
-Use the Apple portfolio balance trend and goal forecast status as the parity reference. Compare them with the Android screens users can reach. [Apple portfolio dashboard](../ios/CryptoSavingsTracker/Views/DashboardView.swift) · [Apple goal dashboard](../ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift)
+Compare the Android portfolio balance trend in Vico and the goal dashboard forecast status with the equivalent Apple surfaces. [Android portfolio dashboard](../android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/dashboard/DashboardScreen.kt) · [Android goal dashboard](../android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/dashboard/GoalDashboardScreen.kt) · [Apple portfolio dashboard](../ios/CryptoSavingsTracker/Views/DashboardView.swift) · [Apple goal dashboard](../ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift)
 
 ---
 
@@ -364,7 +336,6 @@ Use the Apple portfolio balance trend and goal forecast status as the parity ref
 | iOS Component | Android Status | Priority |
 |---------------|----------------|----------|
 | GoalPaymentScheduleSheet | ✅ Implemented | Done |
-| ImpactPreviewCard | Missing | P1 (for Flex UI) |
 | ExchangeRateWarningView | Missing | P2 |
 | AllocationPromptBanner | Missing | P2 |
 | SimplePieChart | Missing | P2 |
@@ -400,9 +371,9 @@ Use the Apple portfolio balance trend and goal forecast status as the parity ref
 3. Add settings UI for payment day, notifications, automation
 
 **Phase 3 - Medium Priority Gaps (Days 5-7)**
-1. Build `FlexAdjustmentScreen` and `FlexSlider` components
+1. Verify the inline flex adjustment on both planning screens
 2. Implement `EmojiPicker` composable
-3. Add missing chart types (Line, StackedBar, etc.)
+3. Verify balance trend and forecast parity on the portfolio and goal dashboards
 
 **Phase 4 - Polish (Days 8-10)**
 1. Add missing UI components (ImpactPreviewCard, etc.)
