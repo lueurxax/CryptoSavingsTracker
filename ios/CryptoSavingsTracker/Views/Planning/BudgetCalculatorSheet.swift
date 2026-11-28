@@ -184,6 +184,7 @@ struct BudgetCalculatorSheet: View {
         } message: {
             Text("Unsaved budget edits will be lost.")
         }
+        #if !os(visionOS)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -194,6 +195,7 @@ struct BudgetCalculatorSheet: View {
                 .accessibilityIdentifier("budgetKeyboardDoneButton")
             }
         }
+        #endif
     }
 
     @ViewBuilder
