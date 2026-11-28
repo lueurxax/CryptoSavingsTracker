@@ -10,17 +10,22 @@ struct FamilyShareScopePreviewSheet: View {
     let onContinue: (() -> Void)?
     let onCancel: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var expandedSections: Set<FamilyShareScopeDisclosureSection.Kind> = []
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
                     summaryCard
                     disclosureSections
                 }
-                .padding(16)
+                .frame(maxWidth: 640)
+                .padding(DesignSystemLayout.contentInset)
+                .frame(maxWidth: .infinity)
             }
-            .background(SystemBackgrounds.grouped)
+            .background(DesignSystemColors.canvas(colorScheme))
             .navigationTitle(onContinue == nil ? "Sharing Details" : "Share with Family")
             #if !os(macOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -28,6 +33,9 @@ struct FamilyShareScopePreviewSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(onContinue == nil ? "Done" : "Cancel", action: onCancel)
+                        #if os(macOS)
+                        .keyboardShortcut(.cancelAction)
+                        #endif
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -39,26 +47,28 @@ struct FamilyShareScopePreviewSheet: View {
     }
 
     private var summaryCard: some View {
-        FamilySharingCard(
-            title: model.ownerName,
-            systemImage: "person.2.fill",
-            tint: AccessibleColors.primaryInteractive
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Read-only family sharing will include all current goals and future goals created while access remains active.")
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 12) {
+            Label(model.ownerName, systemImage: "person.2.fill")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(Array(model.summaryPoints.enumerated()), id: \.offset) { _, point in
-                        Label(point, systemImage: "checkmark.circle.fill")
-                            .font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            Text("""
+                Read-only family sharing will include all current goals and future goals \
+                created while access remains active.
+                """)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(model.summaryPoints.enumerated()), id: \.offset) { _, point in
+                    Label(point, systemImage: "checkmark.circle.fill")
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
+        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+        .designSystemCard()
     }
 
     private var disclosureSections: some View {
@@ -71,7 +81,7 @@ struct FamilyShareScopePreviewSheet: View {
                             ForEach(section.rows, id: \.self) { row in
                                 Label(row, systemImage: "circle.fill")
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -85,22 +95,19 @@ struct FamilyShareScopePreviewSheet: View {
                         }
                     }
                 )
-                .tint(AccessibleColors.primaryInteractive)
-                .padding(16)
-                .background(
-                    RoundedRectangle(cornerRadius: VisualComponentTokens.dashboardCardCornerRadius)
-                        .fill(VisualComponentTokens.dashboardCardPrimaryFill)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: VisualComponentTokens.dashboardCardCornerRadius)
-                        .stroke(VisualComponentTokens.dashboardCardStroke, lineWidth: 1)
-                )
+                .tint(DesignSystemColors.link(colorScheme))
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                .designSystemCard(.groupedFields)
             }
         }
     }
 
     private func actionBar(onContinue: @escaping () -> Void) -> some View {
-        VStack(spacing: 10) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+
+        return VStack(spacing: 10) {
             Divider()
             #if DEBUG
             if UITestFlags.isEnabled {
@@ -110,16 +117,15 @@ struct FamilyShareScopePreviewSheet: View {
                     .accessibilityIdentifier("familyShareScopePreviewActionBar")
             }
             #endif
-            HStack(spacing: 12) {
+            layout {
                 Button("Cancel", action: onCancel)
-                    .buttonStyle(.bordered)
+                    .designSystemSecondaryButton()
                     .frame(maxWidth: .infinity)
 
                 Button("Continue", action: onContinue)
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(DesignSystemPrimaryButtonStyle())
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, DesignSystemLayout.contentInset)
             .padding(.bottom, 12)
             .padding(.top, 8)
             .background(actionBarBackground)
@@ -128,7 +134,7 @@ struct FamilyShareScopePreviewSheet: View {
     }
 
     private var actionBarBackground: some View {
-        SystemBackgrounds.secondary
+        DesignSystemColors.elevatedSurface(colorScheme)
             .overlay(alignment: .top) {
                 Divider()
             }

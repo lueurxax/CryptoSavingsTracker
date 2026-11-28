@@ -112,10 +112,11 @@ struct Wave1UXContractTests {
         #expect(!importReviewView.contains(".foregroundStyle(.orange)"))
         #expect(!importReviewView.contains(".foregroundStyle(.red)"))
 
-        #expect(importReviewView.contains("AccessibleColors.warning"))
-        #expect(importReviewView.contains("AccessibleColors.success"))
-        #expect(importReviewView.contains("AccessibleColors.error"))
-        #expect(importReviewView.contains("AccessibleColors.secondaryText"))
+        #expect(importReviewView.contains("DesignSystemColors.warning"))
+        #expect(importReviewView.contains("DesignSystemColors.success"))
+        #expect(importReviewView.contains("DesignSystemColors.error"))
+        #expect(importReviewView.contains("DesignSystemColors.secondaryText"))
+        #expect(importReviewView.contains(".designSystemCard(.groupedFields)"))
     }
 
     @Test("Local Bridge Sync uses accessible semantic status colors")
@@ -134,10 +135,11 @@ struct Wave1UXContractTests {
         #expect(!localBridgeSyncView.contains("return .secondary"))
         #expect(!localBridgeSyncView.contains(".foregroundStyle(.orange)"))
 
-        #expect(localBridgeSyncView.contains("AccessibleColors.success"))
-        #expect(localBridgeSyncView.contains("AccessibleColors.warning"))
-        #expect(localBridgeSyncView.contains("AccessibleColors.error"))
-        #expect(localBridgeSyncView.contains("AccessibleColors.secondaryText"))
+        #expect(localBridgeSyncView.contains("DesignSystemColors.success"))
+        #expect(localBridgeSyncView.contains("DesignSystemColors.warning"))
+        #expect(localBridgeSyncView.contains("DesignSystemColors.error"))
+        #expect(localBridgeSyncView.contains("DesignSystemColors.secondaryText"))
+        #expect(localBridgeSyncView.contains(".designSystemCard("))
     }
 
     @Test("Planning empty state uses the shared recovery component and opens Add Goal")

@@ -116,7 +116,10 @@ final class LocalBridgeSyncUITests: XCTestCase {
         XCTAssertTrue(waitForElement(app.buttons["localBridge.pairMac"], maxScrolls: 5))
         let pairingMethods = app.segmentedControls["localBridge.pairingMethod"]
         XCTAssertTrue(waitForElement(pairingMethods.buttons["Scan QR"], maxScrolls: 2))
-        XCTAssertTrue(pairingMethods.buttons["Paste Bootstrap Token"].exists)
+        XCTAssertTrue(
+            pairingMethods.buttons.matching(NSPredicate(format: "label IN %@", ["Paste Token", "Paste Bootstrap Token"]))
+                .firstMatch.exists
+        )
         XCTAssertEqual(accessibilityValue(for: "localBridge.manualBootstrap", timeout: 5), "Hidden")
         XCTAssertTrue(waitForElement(anyElement(withIdentifier: "localBridge.pairingCode"), maxScrolls: 2))
         XCTAssertTrue(waitForElement(app.buttons["localBridge.nearby.advertise"], maxScrolls: 6))
@@ -195,8 +198,8 @@ final class LocalBridgeSyncUITests: XCTestCase {
         XCTAssertTrue(waitForElement(app.buttons["localBridge.importReview.open"], maxScrolls: 6))
         app.buttons["localBridge.importReview.open"].tap()
 
-        XCTAssertTrue(waitForStaticText("Validation", timeout: 1, maxScrolls: 2))
-        XCTAssertTrue(waitForStaticText("Drift", timeout: 1, maxScrolls: 2))
+        XCTAssertEqual(accessibilityValue(for: "localBridge.importReview.validation"), "Failed")
+        XCTAssertEqual(accessibilityValue(for: "localBridge.importReview.drift"), "Conflicting Drift")
         let approveButton = app.buttons["localBridge.importReview.approve"]
         XCTAssertTrue(waitForElement(approveButton, maxScrolls: 5))
         XCTAssertFalse(approveButton.isEnabled, "Approve must be disabled when blocking issues are present")

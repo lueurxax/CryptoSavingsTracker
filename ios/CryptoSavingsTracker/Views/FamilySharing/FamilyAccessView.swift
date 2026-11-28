@@ -9,6 +9,9 @@ struct FamilyAccessView: View {
     let activeGoals: [Goal]
     @ObservedObject var coordinator: FamilyShareAcceptanceCoordinator
 
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var isShowingScopePreview = false
     @State private var isShowingParticipants = false
     @State private var isPerformingOwnerAction = false
@@ -23,24 +26,18 @@ struct FamilyAccessView: View {
         let model = coordinator.makeFamilyAccessModel(currentGoals: activeGoals)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
                 header(model: model)
-
-                FamilySharingStateBanner(
-                    title: model.state.displayTitle,
-                    subtitle: model.state.supportingCopy,
-                    systemImage: model.state.systemImage,
-                    tint: model.state.tint
-                )
-
+                stateBanner(model.state)
                 scopePreviewCard(model: model)
                 participantPreviewCard(model: model)
                 sharedGoalsPreviewCard(model: model)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 20)
+            .frame(maxWidth: 640, alignment: .leading)
+            .padding(DesignSystemLayout.contentInset)
+            .frame(maxWidth: .infinity)
         }
-        .background(SystemBackgrounds.grouped)
+        .background(DesignSystemColors.canvas(colorScheme))
         // NAV-MOD: MOD-01
         .sheet(isPresented: $isShowingScopePreview, onDismiss: finishScopePreview) {
             FamilyShareScopePreviewSheet(
@@ -134,28 +131,29 @@ struct FamilyAccessView: View {
     }
 
     private func header(model: FamilyAccessModel) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Family Access")
-                .font(.largeTitle.bold())
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
 
+        return VStack(alignment: .leading, spacing: 8) {
             Text(model.subtitle)
                 .font(.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
             #if !os(iOS)
             Text("Use Family Access on iPhone or iPad to invite family members or manage access.")
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             #endif
 
-            HStack(spacing: 10) {
+            layout {
                 #if os(iOS)
                 Button {
                     isShowingScopePreview = true
                 } label: {
                     Label("Share with Family", systemImage: "person.2.fill")
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
                 .disabled(isPerformingOwnerAction)
                 #endif
 
@@ -164,96 +162,106 @@ struct FamilyAccessView: View {
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.bordered)
+                .designSystemSecondaryButton()
                 .disabled(isPerformingOwnerAction)
             }
             .padding(.top, 4)
         }
     }
 
+    private func stateBanner(_ state: FamilyShareSurfaceState) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: state.systemImage)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(surfaceTint(for: state))
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(state.displayTitle)
+                    .font(.headline)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                Text(state.supportingCopy)
+                    .font(.subheadline)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            }
+        }
+        .designSystemCard(.groupedFields)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func card<Content: View>(
+        _ title: LocalizedStringKey,
+        systemImage: String,
+        tint: Color,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: systemImage)
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .font(.headline)
+            content()
+        }
+        .designSystemCard()
+    }
+
     private func scopePreviewCard(model: FamilyAccessModel) -> some View {
-        FamilySharingCard(
-            title: "Scope Preview",
-            systemImage: "eye",
-            tint: AccessibleColors.primaryInteractive
-        ) {
+        card("Scope Preview", systemImage: "eye", tint: DesignSystemColors.info(colorScheme)) {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(Array(model.scopePreview.summaryPoints.enumerated()), id: \.offset) { _, point in
                     Label(point, systemImage: "checkmark.circle.fill")
                         .font(.subheadline)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Button("Review details") {
                     isShowingScopePreview = true
                 }
-                .font(.subheadline.weight(.semibold))
+                .designSystemSecondaryButton()
                 .disabled(isPerformingOwnerAction)
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("familyAccess.scopePreview")
     }
 
     private func participantPreviewCard(model: FamilyAccessModel) -> some View {
-        FamilySharingCard(
-            title: "Participants",
-            systemImage: "person.3.fill",
-            tint: AccessibleColors.secondaryInteractive
-        ) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+
+        return card("Participants", systemImage: "person.3.fill", tint: DesignSystemColors.info(colorScheme)) {
             VStack(alignment: .leading, spacing: 12) {
                 if model.participants.isEmpty {
                     Text("No family members have been invited yet.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 } else {
-                    VStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 10) {
                         ForEach(model.participants.prefix(3)) { participant in
-                            HStack(spacing: 10) {
-                                Circle()
-                                    .fill(participant.state.tint.opacity(0.15))
-                                    .frame(width: 32, height: 32)
-                                    .overlay(
-                                        Text(participant.initials)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(participant.state.tint)
-                                    )
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(participant.displayName)
-                                        .font(.subheadline.weight(.semibold))
-                                        .lineLimit(2)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    Text(participant.emailOrAlias ?? participant.state.displayTitle)
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-
-                                Spacer(minLength: 0)
-
-                                FamilySharingStatusChip(
-                                    text: participant.state.displayTitle,
-                                    systemImage: participant.state.systemImage,
-                                    tint: participant.state.tint
-                                )
-                            }
+                            participantRow(participant, layout: layout)
                         }
                     }
                 }
 
-                HStack(spacing: 16) {
+                layout {
                     if !model.participants.isEmpty {
                         Button("View Participants") {
                             isShowingParticipants = true
                         }
-                        .font(.subheadline.weight(.semibold))
+                        .designSystemSecondaryButton()
                     }
 
                     #if os(iOS)
                     Button("Manage Participants") {
                         performOwnerAction { await coordinator.manageParticipants() }
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .designSystemSecondaryButton()
                     .disabled(isPerformingOwnerAction)
                     #endif
                 }
@@ -261,23 +269,54 @@ struct FamilyAccessView: View {
         }
     }
 
+    private func participantRow(_ participant: FamilyShareParticipant, layout: AnyLayout) -> some View {
+        let tint = participantTint(for: participant.state)
+
+        return layout {
+            HStack(spacing: 8) {
+                Text(participant.initials)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .padding(6)
+                    .background(badgeFill(tint), in: Circle())
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(participant.displayName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    if let alias = participant.emailOrAlias {
+                        Text(alias)
+                            .font(.footnote)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: 0)
+            }
+
+            statusBadge(participant.state.displayTitle, systemImage: participant.state.systemImage, tint: tint)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func sharedGoalsPreviewCard(model: FamilyAccessModel) -> some View {
-        FamilySharingCard(
-            title: "Shared Goals",
-            systemImage: "tray.full",
-            tint: AccessibleColors.success
-        ) {
+        card("Shared Goals", systemImage: "tray.full", tint: DesignSystemColors.success(colorScheme)) {
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(model.ownerSections.prefix(2)) { section in
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(section.ownerName)
                                 .font(.headline)
+                                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                             if section.isCurrentOwner {
-                                FamilySharingBadge(
-                                    text: "You",
+                                statusBadge(
+                                    "You",
                                     systemImage: "person.crop.circle",
-                                    tint: AccessibleColors.primaryInteractive
+                                    tint: DesignSystemColors.info(colorScheme)
                                 )
                             }
                             Spacer(minLength: 0)
@@ -285,11 +324,46 @@ struct FamilyAccessView: View {
 
                         Text("\(section.goals.count) goal\(section.goals.count == 1 ? "" : "s") shared")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                     .padding(.vertical, 2)
                 }
             }
+        }
+    }
+
+    private func statusBadge(_ text: String, systemImage: String, tint: Color) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(badgeFill(tint), in: Capsule())
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func badgeFill(_ tint: Color) -> Color {
+        reduceTransparency
+            ? DesignSystemColors.card(colorScheme)
+            : tint.opacity(colorScheme == .dark ? 0.18 : 0.10)
+    }
+
+    private func surfaceTint(for state: FamilyShareSurfaceState) -> Color {
+        switch state {
+        case .invitePendingAcceptance, .stale: DesignSystemColors.warning(colorScheme)
+        case .emptySharedDataset, .revoked: DesignSystemColors.info(colorScheme)
+        case .active: DesignSystemColors.success(colorScheme)
+        case .temporarilyUnavailable, .removedOrNoLongerShared: DesignSystemColors.error(colorScheme)
+        }
+    }
+
+    private func participantTint(for state: FamilyShareParticipantState) -> Color {
+        switch state {
+        case .pending: DesignSystemColors.warning(colorScheme)
+        case .active: DesignSystemColors.success(colorScheme)
+        case .revoked: DesignSystemColors.info(colorScheme)
+        case .failed: DesignSystemColors.error(colorScheme)
         }
     }
 }

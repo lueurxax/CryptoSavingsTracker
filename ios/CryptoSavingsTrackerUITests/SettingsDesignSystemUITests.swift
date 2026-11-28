@@ -48,7 +48,7 @@ final class SettingsDesignSystemUITests: XCTestCase {
         let family = element("settings.cloudkit.familyAccessRow", in: screen)
         reveal(family, in: screen)
         activate(family)
-        let scope = text("Scope Preview", in: screen)
+        let scope = element("familyAccess.scopePreview", in: screen)
         XCTAssertTrue(scope.waitForExistence(timeout: 8), "Family Access should open its existing scope preview.")
         returnToSettings(in: screen, from: "Family Access")
         XCTAssertTrue(scope.waitForNonExistence(timeout: 8))
