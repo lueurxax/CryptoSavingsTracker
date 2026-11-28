@@ -328,6 +328,7 @@ struct DashboardView: View {
     @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @State private var summary: DashboardSummarySnapshot?
     @State private var isLoadingSnapshots = false
     @State private var refreshGenerationGuard = DashboardRefreshGenerationGuard()
@@ -396,25 +397,19 @@ struct DashboardView: View {
 
     var body: some View {
         ScrollView {
-            #if os(macOS)
-            LazyVStack(alignment: .leading, spacing: VisualComponentTokens.desktopSectionSpacing) {
+            LazyVStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
                 dashboardContent(goals: activeGoals)
             }
-            .padding(VisualComponentTokens.desktopContentInset)
-            #else
-            VStack(alignment: .leading, spacing: 20) {
-                dashboardContent(goals: activeGoals)
-            }
-            .padding(16)
-            #endif
+            .frame(maxWidth: 1_120)
+            .padding(DesignSystemLayout.contentInset)
+            .frame(maxWidth: .infinity)
         }
-        #if os(macOS)
-        .background(SystemBackgrounds.base)
-        #endif
+        .background(DesignSystemColors.canvas(colorScheme))
         .navigationTitle("Dashboard")
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
 #endif
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mvpRootDashboard")
         .task(id: refreshRequestID) {
             await loadSnapshots()
@@ -439,24 +434,28 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func dashboardContent(goals: [Goal]) -> some View {
-        DashboardCashSpendingCard()
         if goals.isEmpty {
             DashboardEmptyState()
+            DashboardCashSpendingCard()
         } else {
             let assets = activeAssets(for: goals)
             let visibleSummary = compatibleSummary(for: goals)
             let goalSnapshots = summary?.goalSnapshots ?? [:]
-            PortfolioSummaryCard(
+            let overview = PortfolioSummaryCard(
                 portfolioTotal: visibleSummary?.portfolioTotal,
                 displayCurrency: displayCurrency,
                 goalCount: goals.count,
                 isLoading: isLoadingSnapshots
             )
+            let quickActions = DashboardActionStrip(primaryAction: primaryAction(for: goals, assets: assets))
+            dashboardColumns(overview, quickActions)
+            DashboardCashSpendingCard()
 
-            #if os(macOS)
             Text("Active Goals")
                 .font(.headline)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                 .accessibilityAddTraits(.isHeader)
+            #if os(macOS)
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 270), spacing: 12, alignment: .topLeading)],
                 alignment: .leading,
@@ -465,32 +464,34 @@ struct DashboardView: View {
                 ActiveGoalLinks(goals: goals, snapshots: goalSnapshots)
             }
             #else
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Active Goals")
-                    .font(.headline)
-                ActiveGoalLinks(goals: goals, snapshots: goalSnapshots)
-            }
+            ActiveGoalLinks(goals: goals, snapshots: goalSnapshots)
             #endif
 
             let trend = DashboardTrendCard(state: visibleTrend(in: visibleSummary))
             let activity = RecentActivityCard(transactions: Array(recentTransactions(for: assets).prefix(4)))
-            #if os(macOS)
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: VisualComponentTokens.desktopSectionSpacing) {
-                    trend.frame(minWidth: 280)
-                    activity.frame(minWidth: 280)
-                }
-                VStack(spacing: VisualComponentTokens.desktopSectionSpacing) {
-                    trend
-                    activity
-                }
-            }
-            #else
-            trend
-            activity
-            #endif
-            DashboardActionStrip(primaryAction: primaryAction(for: goals, assets: assets))
+            dashboardColumns(trend, activity)
         }
+    }
+
+    @ViewBuilder
+    private func dashboardColumns<Leading: View, Trailing: View>(
+        _ leading: Leading, _ trailing: Trailing
+    ) -> some View {
+        #if os(macOS)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: DesignSystemLayout.contentInset) {
+                leading.frame(minWidth: 280)
+                trailing.frame(minWidth: 280)
+            }
+            VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
+                leading
+                trailing
+            }
+        }
+        #else
+        leading
+        trailing
+        #endif
     }
 
     private func compatibleSummary(for goals: [Goal]) -> DashboardSummarySnapshot? {
@@ -594,447 +595,86 @@ struct DashboardView: View {
     }
 }
 
-private struct PortfolioSummaryCard: View {
-    let portfolioTotal: Double?
-    let displayCurrency: String
-    let goalCount: Int
-    let isLoading: Bool
-
-    private var balanceText: String {
-        if let portfolioTotal {
-            return portfolioTotal.formatted(.currency(code: displayCurrency))
-        }
-        return isLoading ? "Updating balances..." : "Balance unavailable"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Portfolio Overview")
-                .font(.headline)
-                #if os(macOS)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .trailing) {
-                    if isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .accessibilityLabel("Updating balances")
-                    }
-                }
-                #endif
-
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(balanceText)
-                        #if os(macOS)
-                        .font(.title2.weight(.semibold))
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        #else
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        #endif
-                        .foregroundStyle(.primary)
-                    Text("Saved balances across your active goals")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text("\(goalCount)")
-                        #if os(macOS)
-                        .font(.title3.weight(.semibold))
-                        .monospacedDigit()
-                        #else
-                        .font(.title2.weight(.bold))
-                        .foregroundStyle(AccessibleColors.primaryInteractive)
-                        #endif
-                    Text(goalCount == 1 ? "Active Goal" : "Active Goals")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .dashboardCardStyle()
-    }
-}
-
-private struct ActiveGoalLinks: View {
-    let goals: [Goal]
-    let snapshots: [UUID: DashboardGoalSnapshot]
-
-    var body: some View {
-        ForEach(goals) { goal in
-            NavigationLink(destination: GoalDetailView(goal: goal)) {
-                GoalOverviewRow(goal: goal, snapshot: snapshots[goal.id])
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}
-
-private struct GoalOverviewRow: View {
-    let goal: Goal
-    let snapshot: DashboardGoalSnapshot?
-
-    private var progress: Double? {
-        snapshot?.progress
-    }
-
-    private var currentTotal: Double? {
-        snapshot?.currentTotal
-    }
-
-    private var statusLabel: String {
-        guard let snapshot else {
-            return "Updating"
-        }
-        guard snapshot.calculationResult.isComplete else {
-            return "Balance unavailable"
-        }
-        if goal.allocatedAssets.isEmpty {
-            return "Needs asset"
-        }
-        if snapshot.calculationResult.total <= 0 {
-            return "Needs first contribution"
-        }
-        if goal.daysRemaining <= 14 {
-            return "Deadline soon"
-        }
-        return "Tracking"
-    }
-
-    private var statusTint: Color {
-        guard let snapshot else {
-            return dashboardAccentColor
-        }
-        guard snapshot.calculationResult.isComplete else {
-            return AccessibleColors.warning
-        }
-        if goal.allocatedAssets.isEmpty {
-            return AccessibleColors.warning
-        }
-        if snapshot.calculationResult.total <= 0 {
-            return dashboardAccentColor
-        }
-        if goal.daysRemaining <= 14 {
-            return AccessibleColors.error
-        }
-        return AccessibleColors.success
-    }
+private struct DashboardActionStrip: View {
+    let primaryAction: DashboardPrimaryAction
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(goal.name)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Text(goal.deadline, format: .dateTime.month().day().year())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-
-                statusIndicator
-            }
-
-            Group {
-                if let progress {
-                    ProgressView(value: progress)
-                        .tint(statusTint)
-                        #if os(macOS)
-                        .controlSize(.small)
-                        #endif
-                } else {
-                    Text(snapshot == nil ? "Updating progress..." : "Progress unavailable")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            #if os(macOS)
-            .frame(minHeight: 14)
-            #endif
-
-            HStack {
-                if let currentTotal {
-                    Text(currentTotal.formatted(.currency(code: goal.currency)))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                } else {
-                    Text(snapshot == nil ? "Updating balance..." : "Balance unavailable")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                }
-                Text("of \(goal.targetAmount.formatted(.currency(code: goal.currency)))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
-                Spacer()
-
-                Text("\(goal.daysRemaining)d left")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            #if os(macOS)
-            .monospacedDigit()
-            #endif
-        }
-        .dashboardCardStyle()
-    }
-
-    @ViewBuilder
-    private var statusIndicator: some View {
-        #if os(macOS)
-        HStack(spacing: 6) {
-            Circle()
-                .fill(statusTint)
-                .frame(width: 6, height: 6)
-                .accessibilityHidden(true)
-            Text(statusLabel)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-        }
-        #else
-        Text(statusLabel)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(statusTint)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(statusTint.opacity(0.12), in: Capsule())
-        #endif
-    }
-}
-
-private struct DashboardTrendCard: View {
-    let state: DashboardTrendState
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Recent Activity Trend")
+            Label("Next Step", systemImage: "arrow.right.circle")
                 .font(.headline)
-
-            switch state {
-            case .loading:
-                Text("Updating activity...")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            case .unavailable:
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Activity unavailable")
-                        .font(.subheadline.weight(.semibold))
-                    Text("Some activity could not be converted into your display currency. Retry when rates are available.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            case .loaded(let dataPoints):
-                if dataPoints.count > 1 && dataPoints.contains(where: { $0.balance != 0 }) {
-                    SimpleTrendChart(dataPoints: dataPoints)
-                        .frame(height: 72)
-
-                    Text("Last 7 days of recorded contribution activity.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("No recent activity yet")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Record a contribution to start building a balance trend on the dashboard.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-        .dashboardCardStyle()
-    }
-}
-
-struct SimpleTrendChart: View {
-    let dataPoints: [BalanceHistoryPoint]
-
-    var body: some View {
-        GeometryReader { geometry in
-            Path { path in
-                let maxBalance = dataPoints.map(\.balance).max() ?? 1
-                let minBalance = dataPoints.map(\.balance).min() ?? 0
-                let range = max(maxBalance - minBalance, 1)
-
-                for (index, point) in dataPoints.enumerated() {
-                    let horizontalPosition = geometry.size.width * CGFloat(index) / CGFloat(max(dataPoints.count - 1, 1))
-                    let normalizedY = (point.balance - minBalance) / range
-                    let verticalPosition = geometry.size.height * (1 - normalizedY)
-
-                    if index == 0 {
-                        path.move(to: CGPoint(x: horizontalPosition, y: verticalPosition))
-                    } else {
-                        path.addLine(to: CGPoint(x: horizontalPosition, y: verticalPosition))
-                    }
-                }
-            }
-            .stroke(dashboardAccentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-        }
-    }
-}
-
-private struct RecentActivityCard: View {
-    let transactions: [Transaction]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Recent Activity")
-                .font(.headline)
-
-            if transactions.isEmpty {
-                Text("No contributions recorded yet. Activity will appear here after your first transaction.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(transactions) { transaction in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(transaction.asset?.currency ?? "Asset")
-                                .font(.subheadline.weight(.semibold))
-                            Text(transaction.date, format: .dateTime.month().day())
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        Spacer()
-
-                        Text(transaction.amount.formatted(.currency(code: transaction.asset?.currency ?? "USD")))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.primary)
-                    }
-
-                    if transaction.id != transactions.last?.id {
-                        Divider()
-                    }
-                }
-            }
-        }
-        .dashboardCardStyle()
-    }
-}
-
-private struct DashboardActionStrip: View {
-    let primaryAction: DashboardPrimaryAction
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Next Step")
-                .font(.headline)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                .accessibilityAddTraits(.isHeader)
 
             Text(primaryAction.message)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                .accessibilityIdentifier("portfolioNextStep")
 
-            HStack(spacing: 12) {
-                primaryLink
-                NavigationLink(destination: AddGoalView()) {
-                    Label("Add Goal", systemImage: "plus")
-                        .dashboardActionWidth()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    actions
                 }
-                .buttonStyle(.bordered)
+                VStack(alignment: .leading, spacing: 8) {
+                    actions
+                }
             }
         }
-        .dashboardCardStyle()
+        .designSystemCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("portfolioQuickActions")
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        primaryLink
+            .buttonStyle(DesignSystemPrimaryButtonStyle())
+            .accessibilityIdentifier("portfolioPrimaryAction")
+
+        NavigationLink(destination: AddGoalView()) {
+            Label("Add Goal", systemImage: "plus")
+        }
+        .designSystemSecondaryButton()
+        .accessibilityIdentifier("portfolioAddGoal")
     }
 
     @ViewBuilder
     private var primaryLink: some View {
         switch primaryAction {
         case .createGoal:
-            NavigationLink(destination: AddGoalView()) {
-                actionLabel(title: primaryAction.title, systemImage: primaryAction.systemImage)
-            }
-            .buttonStyle(.borderedProminent)
+            NavigationLink(destination: AddGoalView()) { actionLabel() }
         case .addAsset(let goal):
-            NavigationLink(destination: AddAssetView(goal: goal)) {
-                actionLabel(title: primaryAction.title, systemImage: primaryAction.systemImage)
-            }
-            .buttonStyle(.borderedProminent)
+            NavigationLink(destination: AddAssetView(goal: goal)) { actionLabel() }
         case .recordContribution(let asset):
-            NavigationLink(destination: AddTransactionView(asset: asset)) {
-                actionLabel(title: primaryAction.title, systemImage: primaryAction.systemImage)
-            }
-            .buttonStyle(.borderedProminent)
+            NavigationLink(destination: AddTransactionView(asset: asset)) { actionLabel() }
         }
     }
 
-    private func actionLabel(title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .dashboardActionWidth()
+    private func actionLabel() -> some View {
+        Label(primaryAction.title, systemImage: primaryAction.systemImage)
     }
 }
 
 struct DashboardEmptyState: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: "flag.fill")
-                .font(.system(size: 36))
-                .foregroundStyle(dashboardAccentColor)
+    @Environment(\.colorScheme) private var colorScheme
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Track your first savings goal")
-                    .font(.title2.weight(.bold))
-                Text("Create a goal, add an asset, and watch progress update as balances change.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Text("You can add wallet addresses later for automatic crypto tracking.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Track your first savings goal", systemImage: "flag.fill")
+                .font(.title2.weight(.bold))
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                .accessibilityAddTraits(.isHeader)
+
+            Text("Create a goal, add an asset, and watch progress update as balances change.")
+                .font(.subheadline)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
             NavigationLink(destination: AddGoalView()) {
                 Label("Create Goal", systemImage: "plus.circle.fill")
-                    .dashboardActionWidth()
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+            .accessibilityIdentifier("portfolioPrimaryAction")
         }
-        .dashboardCardStyle()
-    }
-}
-
-private var dashboardAccentColor: Color {
-    #if os(macOS)
-    .accentColor
-    #else
-    AccessibleColors.primaryInteractive
-    #endif
-}
-
-private extension View {
-    func dashboardCardStyle() -> some View {
-        #if os(macOS)
-        let shape = RoundedRectangle(cornerRadius: VisualComponentTokens.dashboardSummaryCornerRadius)
-        return self
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AccessibleColors.surfaceSubtle, in: shape)
-            .overlay { shape.strokeBorder(VisualComponentTokens.financeSurfaceStroke) }
-        #else
-        self
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(Color.primary.opacity(0.03))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(Color.primary.opacity(0.06), lineWidth: 1)
-            )
-        #endif
-    }
-
-    func dashboardActionWidth() -> some View {
-        #if os(macOS)
-        self
-        #else
-        self.frame(maxWidth: .infinity)
-        #endif
+        .designSystemCard(.featured)
     }
 }

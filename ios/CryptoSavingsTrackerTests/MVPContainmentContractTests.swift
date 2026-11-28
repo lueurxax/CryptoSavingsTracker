@@ -30,13 +30,14 @@ struct MVPContainmentContractTests {
     func dashboardUsesSelectedCurrencyForPortfolioAggregation() throws {
         let root = repositoryRoot()
         let dashboardView = try readSource(root, "ios/CryptoSavingsTracker/Views/DashboardView.swift")
+        let overviewCards = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/PortfolioOverviewCards.swift")
         let normalizedDashboardView = dashboardView
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
 
         #expect(normalizedDashboardView.contains("@AppStorage(\"mvp.settings.displayCurrency\")"))
         #expect(normalizedDashboardView.contains("DashboardPortfolioTotalCalculator.total("))
-        #expect(normalizedDashboardView.contains(".currency(code: displayCurrency)"))
+        #expect(overviewCards.contains(".currency(code: displayCurrency)"))
         #expect(normalizedDashboardView.contains(".receive(on: RunLoop.main)"))
         #expect(normalizedDashboardView.contains("Notification.Name.NSCalendarDayChanged"))
         #expect(normalizedDashboardView.contains("@Environment(\\.scenePhase)"))
@@ -127,20 +128,25 @@ struct MVPContainmentContractTests {
     func rootDashboardUsesFixedMVPContract() throws {
         let root = repositoryRoot()
         let dashboardView = try readSource(root, "ios/CryptoSavingsTracker/Views/DashboardView.swift")
+        let overviewCards = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/PortfolioOverviewCards.swift")
+        let activityCards = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/PortfolioActivityCards.swift")
 
-        #expect(dashboardView.contains("Portfolio Overview"))
+        #expect(dashboardView.contains("PortfolioSummaryCard("))
+        #expect(overviewCards.contains("Portfolio Overview"))
         #expect(dashboardView.contains("Active Goals"))
-        #expect(dashboardView.contains("Recent Activity"))
+        #expect(dashboardView.contains("RecentActivityCard("))
+        #expect(activityCards.contains("Recent Activity"))
         #expect(dashboardView.contains("Next Step"))
 
-        #expect(!dashboardView.contains("dashboard_widgets"))
-        #expect(!dashboardView.contains("DashboardCustomizationView"))
-        #expect(!dashboardView.contains("LegacyDashboardFallbackView"))
-        #expect(!dashboardView.contains("VisualSystemRollout"))
-        #expect(!dashboardView.contains("CustomWidgetsGrid"))
-        #expect(!dashboardView.contains("MobileForecastSection"))
-        #expect(!dashboardView.contains("showingCustomize"))
-        #expect(!dashboardView.contains("Customize"))
+        let dashboardSource = [dashboardView, overviewCards, activityCards].joined(separator: "\n")
+        #expect(!dashboardSource.contains("dashboard_widgets"))
+        #expect(!dashboardSource.contains("DashboardCustomizationView"))
+        #expect(!dashboardSource.contains("LegacyDashboardFallbackView"))
+        #expect(!dashboardSource.contains("VisualSystemRollout"))
+        #expect(!dashboardSource.contains("CustomWidgetsGrid"))
+        #expect(!dashboardSource.contains("MobileForecastSection"))
+        #expect(!dashboardSource.contains("showingCustomize"))
+        #expect(!dashboardSource.contains("Customize"))
     }
 
     @Test("UI test seed harness keeps only MVP seed scenarios")

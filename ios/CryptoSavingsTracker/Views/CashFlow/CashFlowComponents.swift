@@ -11,6 +11,20 @@ struct CashFlowHero: View {
     var icon: CashFlowAssetKind?
     var detail: String?
 
+    var body: some View {
+        CashFlowValue(title: title, amount: amount, icon: icon, detail: detail)
+            .designSystemCard(.featured)
+            .accessibilityElement(children: .combine)
+    }
+}
+
+struct CashFlowValue: View {
+    let title: String
+    let amount: String
+    var icon: CashFlowAssetKind?
+    var detail: String?
+    var amountFont: Font = .largeTitle.bold()
+
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -25,8 +39,6 @@ struct CashFlowHero: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .designSystemCard(.featured)
-        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var assetIcon: some View {
@@ -41,7 +53,7 @@ struct CashFlowHero: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(DesignSystemColors.secondaryText(scheme))
             Text(amount)
-                .designSystemAmount()
+                .designSystemAmount(amountFont)
             if let detail {
                 Text(detail).font(.footnote).foregroundStyle(DesignSystemColors.secondaryText(scheme))
             }
