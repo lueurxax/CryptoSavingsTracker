@@ -23,9 +23,7 @@ struct AddTransactionView: View {
     @State private var goalDepositSuggestion: TransactionGoalDepositSuggestion?
     @State private var accessErrorMessage: String?
     @State private var saveError: UserFacingError?
-#if os(iOS) || os(macOS)
     @FocusState private var amountFieldFocused: Bool
-#endif
 
     init(
         asset: Asset,
