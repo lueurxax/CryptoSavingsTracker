@@ -1,7 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
-#if os(iOS)
+#if canImport(UIKit)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 struct LocalBridgeSyncView: View {
@@ -134,10 +136,10 @@ struct LocalBridgeSyncView: View {
                         .accessibilityValue(manualPairingCode(for: token))
 
                         Button("Copy Pairing Code") {
-                            #if os(iOS)
-                                UIPasteboard.general.string = manualPairingCode(for: token)
-                            #endif
-                            bridgeNotice = "Pairing code copied. Share it only during the current bridge session."
+                            copyToClipboard(
+                                manualPairingCode(for: token),
+                                notice: "Pairing code copied. Share it only during the current bridge session."
+                            )
                         }
                         .accessibilityIdentifier("localBridge.pairingCode.copy")
 
@@ -165,10 +167,10 @@ struct LocalBridgeSyncView: View {
                             .accessibilityIdentifier("localBridge.bootstrapToken.toggle")
 
                             Button("Copy Token") {
-                                #if os(iOS)
-                                    UIPasteboard.general.string = fullBootstrapToken(for: token)
-                                #endif
-                                bridgeNotice = "Bootstrap token copied. Treat it as short-lived session material."
+                                copyToClipboard(
+                                    fullBootstrapToken(for: token),
+                                    notice: "Bootstrap token copied. Treat it as short-lived session material."
+                                )
                             }
                             .accessibilityIdentifier("localBridge.bootstrapToken.copy")
                         }
@@ -977,6 +979,20 @@ struct LocalBridgeSyncView: View {
         }
     }
     #endif
+
+    private func copyToClipboard(_ value: String, notice: String) {
+        #if os(macOS)
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        guard pasteboard.setString(value, forType: .string) else {
+            bridgeNotice = "Could not copy to the clipboard."
+            return
+        }
+        #else
+        UIPasteboard.general.string = value
+        #endif
+        bridgeNotice = notice
+    }
 
     private func consumeNearbyBootstrapToken() {
         guard let token = nearbyTransport.consumeReceivedBootstrapToken() else { return }
