@@ -110,9 +110,9 @@ final class LocalBridgeSyncUITests: XCTestCase {
         XCTAssertTrue(waitForStaticText("Pairing Required"))
         XCTAssertTrue(app.buttons["localBridge.pairMac"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["localBridge.pairMac"].label, "Pair Mac")
+        XCTAssertTrue(waitForElement(anyElement(withIdentifier: "localBridge.manualBootstrap"), maxScrolls: 2))
         XCTAssertTrue(waitForElement(anyElement(withIdentifier: "localBridge.trustedDevices"), maxScrolls: 5))
         XCTAssertTrue(waitForStaticText("No trusted devices stored yet.", timeout: 1, maxScrolls: 5))
-        XCTAssertTrue(anyElement(withIdentifier: "localBridge.manualBootstrap").exists)
     }
 
     func testPairingRequiredScenarioKeepsBootstrapTokenHiddenAndShowsTransportFallbacks() {

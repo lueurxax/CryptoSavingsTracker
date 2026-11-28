@@ -90,6 +90,13 @@ struct LocalBridgeSyncView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Trusted Pairing")
                         .font(.subheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("localBridge.manualBootstrap")
+                        .accessibilityValue(
+                            bridgeSnapshot.sessionState.bootstrapToken == nil
+                                ? "Unavailable"
+                                : (revealBootstrapToken ? "Visible" : "Hidden")
+                        )
                     Text("Signed bridge pairing is foreground-only. Select a pairing method, scan a QR code, or use a nearby token. Camera permission is requested only when the QR scanner opens.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -167,13 +174,6 @@ struct LocalBridgeSyncView: View {
                         }
                     }
                 }
-                .accessibilityIdentifier("localBridge.manualBootstrap")
-                .accessibilityValue(
-                    bridgeSnapshot.sessionState.bootstrapToken == nil
-                        ? "Unavailable"
-                        : (revealBootstrapToken ? "Visible" : "Hidden")
-                )
-
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Nearby Pairing")
                         .font(.subheadline.weight(.semibold))
