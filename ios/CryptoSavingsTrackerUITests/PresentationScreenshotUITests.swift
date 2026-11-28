@@ -12,6 +12,7 @@ final class PresentationScreenshotUITests: XCTestCase {
             "UITEST_RESET_DATA",
             "UITEST_SEED_MANY_GOALS",
             "UITEST_UI_FLOW",
+            "UITEST_START_ON_GOALS",
             "-ApplePersistenceIgnoreState",
             "YES"
         ]
@@ -32,6 +33,7 @@ final class PresentationScreenshotUITests: XCTestCase {
         captureScreen(named: "02-goal-detail")
 
         openDashboardTab()
+        // Preserve the historical capture filename.
         captureScreen(named: "03-goal-dashboard")
 
         launchAtHome()
@@ -53,14 +55,7 @@ final class PresentationScreenshotUITests: XCTestCase {
         let goalButton = app.buttons["goalRow-\(goalName)"]
         XCTAssertTrue(goalButton.waitForExistence(timeout: 8), "Goal row missing: \(goalName)")
         tapForce(goalButton)
-        let detailsTab = app.tabBars.buttons["Details"]
-        if detailsTab.waitForExistence(timeout: 3) {
-            tapForce(detailsTab)
-        }
-        XCTAssertTrue(
-            app.buttons["addAssetButton"].waitForExistence(timeout: 8) || app.tabBars.buttons["Dashboard"].waitForExistence(timeout: 8),
-            "Goal detail did not load"
-        )
+        XCTAssertTrue(app.buttons["addAssetButton"].waitForExistence(timeout: 8), "Goal detail did not load")
         waitForSettledUI()
     }
 
@@ -69,16 +64,7 @@ final class PresentationScreenshotUITests: XCTestCase {
         XCTAssertTrue(dashboardTab.waitForExistence(timeout: 6), "Dashboard tab missing")
         tapForce(dashboardTab)
 
-        let dashboardMarkers = [
-            app.otherElements["dashboard.summary_card"],
-            app.otherElements["goal_snapshot"],
-            app.navigationBars["Dashboard"],
-            app.staticTexts["PORTFOLIO"]
-        ]
-        XCTAssertTrue(
-            dashboardMarkers.contains(where: { $0.waitForExistence(timeout: 6) || $0.exists }),
-            "Dashboard view did not load"
-        )
+        XCTAssertTrue(app.staticTexts["Portfolio Overview"].waitForExistence(timeout: 8), "Portfolio dashboard did not load")
         waitForSettledUI(timeout: 10)
     }
 

@@ -15,28 +15,29 @@ struct Wave1UXContractTests {
             root,
             "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift"
         )
-        let dashboardComponents = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Dashboard/DashboardComponents.swift"
-        )
+        let dashboardView = try readSource(root, "ios/CryptoSavingsTracker/Views/DashboardView.swift")
         let recoverySheet = try readSource(
             root,
             "ios/CryptoSavingsTracker/Views/Dashboard/DashboardTransactionRecoverySheet.swift"
         )
 
         #expect(!goalDashboardScreen.contains("EmptyView()"))
-        #expect(!dashboardComponents.contains("EmptyView()"))
+        #expect(!dashboardView.contains("EmptyView()"))
         #expect(goalDashboardScreen.contains("DashboardTransactionRecoverySheet"))
-        #expect(dashboardComponents.contains("DashboardTransactionRecoverySheet"))
-        #expect(dashboardComponents.contains("if goalAssets.isEmpty"))
-        #expect(!dashboardComponents.contains(".disabled(goalAssets.isEmpty)"))
+        #expect(goalDashboardScreen.contains(#"primaryActionTitle: goalAssets.isEmpty ? "Add Asset" : "Choose Asset""#))
+        #expect(goalDashboardScreen.contains("if goalAssets.isEmpty"))
+        #expect(goalDashboardScreen.contains("if goalAssets.count == 1"))
+        #expect(goalDashboardScreen.contains("showingAddAsset = true"))
+        #expect(goalDashboardScreen.contains("showingAddTransaction = selectedAsset != nil"))
+        #expect(goalDashboardScreen.contains("showingAssetPicker = true"))
+        #expect(!goalDashboardScreen.contains(".disabled(goalAssets.isEmpty)"))
+        #expect(dashboardView.contains("NavigationLink(destination: AddAssetView(goal: goal))"))
+        #expect(dashboardView.contains("NavigationLink(destination: AddTransactionView(asset: asset))"))
         #expect(recoverySheet.contains("DashboardAccessibilityCopy.transactionRecoveryFooter"))
         #expect(recoverySheet.contains("DashboardAccessibilityCopy.transactionRecoveryDismissHint"))
         #expect(recoverySheet.contains("dashboard.transaction_recovery.dismiss"))
         #expect(goalDashboardScreen.contains("dashboard.asset_picker.dismiss"))
         #expect(goalDashboardScreen.contains("DashboardAccessibilityCopy.assetPickerDismissHint"))
-        #expect(dashboardComponents.contains("dashboard.asset_picker.dismiss"))
-        #expect(dashboardComponents.contains("DashboardAccessibilityCopy.assetPickerDismissHint"))
     }
 
     @Test("Planning compact surfaces avoid forced single-line truncation")
@@ -338,10 +339,6 @@ struct Wave1UXContractTests {
             root,
             "ios/CryptoSavingsTracker/Views/Components/GoalsSidebarView.swift"
         )
-        let chartErrorView = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Components/ChartErrorView.swift"
-        )
         let staleDraftPreview = try readSource(
             root,
             "ios/CryptoSavingsTracker/Views/Planning/StaleDraftBannerPreview.swift"
@@ -354,33 +351,27 @@ struct Wave1UXContractTests {
         #expect(goalsSidebar.contains("AccessibleColors.primaryInteractiveBackground"))
         #expect(goalsSidebar.contains("goals.sidebar.portfolio_overview"))
 
-        #expect(!chartErrorView.contains("print("))
-        #expect(chartErrorView.contains("AppLog.info("))
-        #expect(chartErrorView.contains("category: .ui"))
-        #expect(chartErrorView.contains("Logs the related help topic until in-app help navigation is available."))
-
         #expect(!staleDraftPreview.contains("print("))
         #expect(staleDraftPreview.contains("AppLog.debug("))
         #expect(staleDraftPreview.contains("category: .monthlyPlanning"))
     }
 
-    @Test("What-if sliders expose explicit accessibility guidance")
-    func whatIfSlidersExposeExplicitAccessibilityGuidance() throws {
+    @Test("Dashboard forecasts explain status and provide recovery when data is unavailable")
+    func dashboardForecastsExplainStatusAndProvideRecovery() throws {
         let root = repositoryRoot()
-        let whatIfView = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Dashboard/WhatIfView.swift"
-        )
+        let goalDashboardScreen = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift")
+        let dashboardView = try readSource(root, "ios/CryptoSavingsTracker/Views/DashboardView.swift")
 
-        #expect(whatIfView.contains(".accessibilityLabel(\"Monthly contribution adjustment\")"))
-        #expect(whatIfView.contains(".accessibilityHint(\"Adjusts the recurring monthly contribution used in the projection.\")"))
-        #expect(whatIfView.contains(".accessibilityIdentifier(\"dashboard.what_if.monthly_slider\")"))
-        #expect(whatIfView.contains(".accessibilityValue(CurrencyFormatter.accessibilityFormat(amount: settings.monthly, currency: goal.currency))"))
-
-        #expect(whatIfView.contains(".accessibilityLabel(\"One-time investment adjustment\")"))
-        #expect(whatIfView.contains(".accessibilityHint(\"Adjusts the one-time contribution used in the projection.\")"))
-        #expect(whatIfView.contains(".accessibilityIdentifier(\"dashboard.what_if.one_time_slider\")"))
-        #expect(whatIfView.contains(".accessibilityValue(CurrencyFormatter.accessibilityFormat(amount: settings.oneTime, currency: goal.currency))"))
+        #expect(!goalDashboardScreen.contains("print("))
+        #expect(goalDashboardScreen.contains("Forecast data is unavailable right now."))
+        #expect(goalDashboardScreen.contains(#"Button("Why this status?")"#))
+        #expect(goalDashboardScreen.contains(#"moduleRecoveryButton(title: "Retry Forecast", actionID: "refresh_data")"#))
+        #expect(goalDashboardScreen.contains(#"moduleRecoveryButton(title: "Refresh Forecast", actionID: "refresh_data")"#))
+        #expect(goalDashboardScreen.contains(#"case "retry_data_sync", "refresh_data":"#))
+        #expect(goalDashboardScreen.contains("forecastExplainabilityRows"))
+        #expect(dashboardView.contains("Activity unavailable"))
+        #expect(dashboardView.contains("Retry when rates are available."))
+        #expect(dashboardView.contains(".refreshable"))
     }
 
     @Test("Wave 1 planning logs avoid raw error interpolation")
@@ -419,18 +410,8 @@ struct Wave1UXContractTests {
     @Test("Wave 1 surfaces use semantic neutral color tokens")
     func wave1SurfacesUseSemanticNeutralColorTokens() throws {
         let root = repositoryRoot()
-        let dashboardComponents = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Dashboard/DashboardComponents.swift"
-        )
-        let enhancedComponents = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Dashboard/EnhancedDashboardComponents.swift"
-        )
-        let whatIfView = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Views/Dashboard/WhatIfView.swift"
-        )
+        let dashboardView = try readSource(root, "ios/CryptoSavingsTracker/Views/DashboardView.swift")
+        let goalDashboardScreen = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift")
         let monthlySettings = try readSource(
             root,
             "ios/CryptoSavingsTracker/Views/Settings/MonthlyPlanningSettingsView.swift"
@@ -444,19 +425,15 @@ struct Wave1UXContractTests {
             "ios/CryptoSavingsTracker/Views/Planning/GoalRequirementRow.swift"
         )
 
-        #expect(!dashboardComponents.contains("Color.gray.opacity(0.1)"))
-        #expect(!dashboardComponents.contains("Color.gray.opacity(0.4)"))
-        #expect(dashboardComponents.contains("VisualComponentTokens.dashboardCardStroke"))
-        #expect(dashboardComponents.contains("AccessibleColors.primaryInteractive"))
-        #expect(!dashboardComponents.contains(".background(goalAssets.isEmpty ? AccessibleColors.disabled : AccessibleColors.success)"))
+        #expect(!dashboardView.contains("Color.gray.opacity("))
+        #expect(dashboardView.contains("AccessibleColors.surfaceSubtle"))
+        #expect(dashboardView.contains("AccessibleColors.primaryInteractive"))
+        #expect(dashboardView.contains("VisualComponentTokens.financeSurfaceStroke"))
 
-        #expect(!enhancedComponents.contains("Color.gray.opacity(0.04)"))
-        #expect(!enhancedComponents.contains("Color.gray.opacity(0.06)"))
-        #expect(enhancedComponents.contains("AccessibleColors.surfaceSubtle"))
-        #expect(enhancedComponents.contains("AccessibleColors.surfaceBase"))
-
-        #expect(!whatIfView.contains("Color.gray.opacity(0.1)"))
-        #expect(whatIfView.contains("VisualComponentTokens.dashboardCardStroke"))
+        #expect(!goalDashboardScreen.contains("Color.gray.opacity("))
+        #expect(goalDashboardScreen.contains("VisualComponentTokens.dashboardCardStroke"))
+        #expect(goalDashboardScreen.contains("VisualComponentTokens.dashboardCardPrimaryFill"))
+        #expect(goalDashboardScreen.contains("VisualComponentTokens.dashboardCardSecondaryFill"))
 
         #expect(!monthlySettings.contains("Color.gray.opacity(0.1)"))
         #expect(monthlySettings.contains("Color.accessibleSurfaceSubtle"))

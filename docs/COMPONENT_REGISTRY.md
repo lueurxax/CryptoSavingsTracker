@@ -21,29 +21,10 @@ This document provides a registry of all reusable UI components in the CryptoSav
 *   **Purpose**: A summary row component that adaptively switches from a horizontal to a vertical layout on small (320pt) screens to preserve readability.
 *   **Dependencies**: `AccessibleColors`
 
-### ChartErrorView
+### Dashboards
 
-*   **File**: `/Views/Components/ChartErrorView.swift`
-*   **Purpose**: A view that displays an error message for a chart.
-*   **Dependencies**: `ChartError`, `AccessibleColors`
-
-### CompactChartErrorView
-
-*   **File**: `/Views/Components/ChartErrorView.swift`
-*   **Purpose**: A compact version of the `ChartErrorView` for smaller spaces.
-*   **Dependencies**: `ChartError`, `AccessibleColors`
-
-### DashboardMetricsGrid
-
-*   **File**: `/Views/Components/DashboardMetricsGrid.swift`
-*   **Purpose**: A grid of metric cards that displays key information about a goal.
-*   **Dependencies**: `Goal`, `GoalCalculationService`, `AccessibleColors`
-
-### MetricCard
-
-*   **File**: `/Views/Components/DashboardMetricsGrid.swift`
-*   **Purpose**: A card that displays a single metric.
-*   **Dependencies**: `AccessibleColors`
+- The portfolio dashboard shows goal progress, activity, and the balance trend. [DashboardView](../ios/CryptoSavingsTracker/Views/DashboardView.swift)
+- The goal dashboard shows funding, forecast status, and the next action. [GoalDashboardScreen](../ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift)
 
 ### EmojiPickerView
 
@@ -122,12 +103,6 @@ This document provides a registry of all reusable UI components in the CryptoSav
 *   **File**: `/Views/Components/HelpTooltip.swift`
 *   **Purpose**: A struct that provides predefined tooltip content for common metrics.
 *   **Dependencies**: `HelpTooltip`
-
-### HoverTooltipView
-
-*   **File**: `/Views/Components/HoverTooltipView.swift`
-*   **Purpose**: A view that displays a tooltip when the user hovers over it.
-*   **Dependencies**: `AccessibleColors`
 
 ### ImpactPreviewCard
 

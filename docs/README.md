@@ -171,12 +171,9 @@ CryptoSavingsTracker/
 │   ├── Planning/            # Monthly planning feature
 │   │   ├── PlanningView.swift
 │   │   └── MonthlyExecutionView.swift
-│   ├── Dashboard/           # Portfolio dashboard
-│   │   ├── DashboardView.swift
-│   │   └── WhatIfView.swift
-│   ├── Charts/              # Data visualization
-│   │   ├── EnhancedLineChartView.swift
-│   │   └── ForecastChartView.swift
+│   ├── DashboardView.swift  # Portfolio dashboard and trend chart
+│   ├── Dashboard/           # Goal dashboard
+│   │   └── GoalDashboardScreen.swift
 │   └── Goals/               # Goal management
 │       └── GoalDetailView.swift
 │

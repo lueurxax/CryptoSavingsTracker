@@ -8,43 +8,16 @@ import Testing
 @testable import CryptoSavingsTracker
 
 struct DashboardAccessibilityContractTests {
-    @Test("Dashboard accessibility copy explains what-if status and quick action prerequisites")
+    @Test("Dashboard accessibility copy explains asset selection and transaction recovery")
     func dashboardAccessibilityCopy() {
+        #expect(DashboardAccessibilityCopy.assetSelectionLabel(currency: "USD", address: nil) == "USD asset")
         #expect(
-            DashboardAccessibilityCopy.whatIfStatusValue(onTrack: true)
-                == "On track. Projected contributions reach the goal by the deadline."
+            DashboardAccessibilityCopy.assetSelectionLabel(currency: "BTC", address: "wallet")
+                == "BTC asset, address wallet"
         )
         #expect(
-            DashboardAccessibilityCopy.whatIfStatusValue(onTrack: false)
-                == "Behind. Projected contributions still fall short of the goal by the deadline."
-        )
-        #expect(
-            DashboardAccessibilityCopy.overlayToggleHint(isEnabled: false)
-                == "Double tap to show the what-if projection on the forecast chart."
-        )
-        #expect(
-            DashboardAccessibilityCopy.overlayToggleHint(isEnabled: true)
-                == "Double tap to hide the what-if projection on the forecast chart."
-        )
-        #expect(
-            DashboardAccessibilityCopy.contributionValue(amount: 250, currency: "USD", kind: "Monthly contribution")
-                == "Monthly contribution 250 US dollars"
-        )
-        #expect(
-            DashboardAccessibilityCopy.remainingDaysValue(1)
-                == "1 day remaining"
-        )
-        #expect(
-            DashboardAccessibilityCopy.remainingDaysValue(42)
-                == "42 days remaining"
-        )
-        #expect(
-            DashboardAccessibilityCopy.quickActionHint(action: .addTransaction, hasAssets: false)
-                == "Add an asset to this goal before logging a transaction."
-        )
-        #expect(
-            DashboardAccessibilityCopy.quickActionHint(action: .addTransaction, hasAssets: true)
-                == "Double tap to choose an asset and log a transaction for this goal."
+            DashboardAccessibilityCopy.assetSelectionHint(currency: "BTC")
+                == "Double tap to continue with the BTC asset."
         )
         #expect(
             DashboardAccessibilityCopy.transactionRecoveryPrimaryActionHint(hasAssets: false)
@@ -76,36 +49,24 @@ struct DashboardAccessibilityContractTests {
         )
     }
 
-    @Test("Legacy dashboard views remove single-line truncation and use accessibility helpers")
+    @Test("Dashboard forecasts and asset choices expose readable labels and recovery guidance")
     func dashboardViewContracts() throws {
         let root = repositoryRoot()
-        let metricsGrid = try readSource(root, "ios/CryptoSavingsTracker/Views/Components/DashboardMetricsGrid.swift")
-        let enhancedComponents = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/EnhancedDashboardComponents.swift")
-        let dashboardComponents = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/DashboardComponents.swift")
-        let whatIfView = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/WhatIfView.swift")
         let goalDashboardScreen = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift")
+        let recoverySheet = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/DashboardTransactionRecoverySheet.swift")
 
-        #expect(!metricsGrid.contains(".lineLimit(1)"))
-        #expect(!enhancedComponents.contains(".lineLimit(1)"))
         #expect(!goalDashboardScreen.contains(".lineLimit(1)"))
-
-        #expect(metricsGrid.contains("DashboardAccessibilityCopy.metricSummary"))
-        #expect(enhancedComponents.contains("DashboardAccessibilityCopy.metricSummary"))
-        #expect(dashboardComponents.contains("DashboardAccessibilityCopy.quickActionHint"))
-        #expect(whatIfView.contains("DashboardAccessibilityCopy.whatIfStatusValue"))
-        #expect(whatIfView.contains("DashboardAccessibilityCopy.overlayToggleHint"))
-        #expect(whatIfView.contains("DashboardAccessibilityCopy.contributionValue"))
-        #expect(whatIfView.contains("DashboardAccessibilityCopy.remainingDaysValue"))
-        #expect(whatIfView.contains(".accessibilityLabel(\"Monthly contribution amount\")"))
-        #expect(whatIfView.contains(".accessibilityLabel(\"One-time investment amount\")"))
-        #expect(whatIfView.contains(".accessibilityLabel(\"Days remaining\")"))
+        #expect(goalDashboardScreen.contains(".accessibilityLabel(accessibilityStatusLabel(for: status))"))
+        #expect(goalDashboardScreen.contains("On track: current pace can reach deadline"))
+        #expect(goalDashboardScreen.contains("At risk: current pace may miss deadline"))
+        #expect(goalDashboardScreen.contains("Off track: current pace will miss deadline"))
         #expect(goalDashboardScreen.contains("DashboardAccessibilityCopy.assetSelectionLabel"))
+        #expect(goalDashboardScreen.contains("DashboardAccessibilityCopy.assetSelectionHint"))
         #expect(goalDashboardScreen.contains("DashboardAccessibilityCopy.assetPickerDismissHint"))
         #expect(goalDashboardScreen.contains("dashboard.asset_picker.dismiss"))
-        #expect(dashboardComponents.contains("DashboardAccessibilityCopy.assetPickerDismissHint"))
-        #expect(dashboardComponents.contains("dashboard.asset_picker.dismiss"))
-        #expect(dashboardComponents.contains("goalAssets.isEmpty ? AccessibleColors.primaryInteractive : AccessibleColors.success"))
-        #expect(!dashboardComponents.contains("AccessibleColors.disabled"))
+        #expect(recoverySheet.contains(".multilineTextAlignment(.center)"))
+        #expect(recoverySheet.contains("DashboardAccessibilityCopy.transactionRecoveryPrimaryActionHint"))
+        #expect(recoverySheet.contains("DashboardAccessibilityCopy.transactionRecoveryDismissHint"))
     }
 
     private func repositoryRoot() -> URL {

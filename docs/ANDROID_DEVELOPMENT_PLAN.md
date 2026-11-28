@@ -353,23 +353,9 @@ fun EmojiPicker(
 
 ---
 
-#### Gap 5: Missing Chart Types (MEDIUM PRIORITY)
+#### Gap 5: Dashboard Visualization Parity (MEDIUM PRIORITY)
 
-**iOS Has** (10 charts):
-- EnhancedLineChartView ❌
-- ForecastChartView ✅
-- HeatmapCalendarView ✅
-- ProgressRingView ✅
-- SimpleLineChartView ❌
-- SimpleStackedBarView ❌
-- SparklineChartView ✅
-- StackedBarChartView ❌
-- LineChartView ❌
-- ChartSkeletonView ❌
-
-**Android Has** (4 charts): ForecastChart, HeatmapCalendar, ProgressRingChart, SparklineChart
-
-**Fix Required**: Add 6 missing chart types for feature parity
+Use the Apple portfolio balance trend and goal forecast status as the parity reference. Compare them with the Android screens users can reach. [Apple portfolio dashboard](../ios/CryptoSavingsTracker/Views/DashboardView.swift) · [Apple goal dashboard](../ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift)
 
 ---
 
@@ -382,7 +368,6 @@ fun EmojiPicker(
 | ExchangeRateWarningView | Missing | P2 |
 | AllocationPromptBanner | Missing | P2 |
 | SimplePieChart | Missing | P2 |
-| DashboardMetricsGrid | Missing | P2 |
 | GoalSwitcherBar | Missing | P3 |
 | HeroProgressView | Missing | P3 |
 | SharedAssetIndicator | Missing | P3 |

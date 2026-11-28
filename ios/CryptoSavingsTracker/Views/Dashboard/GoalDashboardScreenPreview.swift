@@ -1,10 +1,10 @@
 // Extracted preview-only declarations for NAV003 policy compliance.
-// Source: DashboardComponents.swift
+// Source: GoalDashboardScreen.swift
 
 import SwiftUI
 import SwiftData
 
-#Preview {
+#Preview("Goal Dashboard") {
     let config = ModelConfiguration(isStoredInMemoryOnly: true)
     let container = (try? ModelContainer(for: Goal.self, Asset.self, Transaction.self, AssetAllocation.self, configurations: config))
         ?? CryptoSavingsTrackerApp.previewModelContainer
@@ -23,6 +23,8 @@ import SwiftData
     deposits.forEach { container.mainContext.insert($0) }
     container.mainContext.insert(allocation)
 
-    return GoalDashboardView(goal: goal)
-        .modelContainer(container)
+    return NavigationStack {
+        DashboardViewForGoal(goal: goal)
+    }
+    .modelContainer(container)
 }
