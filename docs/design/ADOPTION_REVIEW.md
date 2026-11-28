@@ -50,3 +50,8 @@ The browser check covered both appearances, goal navigation by keyboard, the con
 
 - iPhone 18 Pro simulator on iOS 27.0. The budget summary, first goal's actions, and Start Tracking dock were visible together. The native tests opened the budget calculator and tracking confirmation, checked the dock on scroll, and exercised the custom amount editor and stale draft banner.
 - macOS 27.2.1. The native test opened Monthly Planning, checked the summary and goal row in dark appearance, and opened and canceled the budget editor and Start Tracking confirmation. The layout test resized the planning pane between the split and stacked layouts.
+
+### Monthly Execution and Plan History
+
+- On iPhone 18 Pro simulator (iOS 27.0) and macOS 27.2.1, the native flow started tracking, recorded a EUR 25 contribution, closed the month, and checked the amount in the saved summary.
+- History tests cover totals in separate currencies, missing saved contributions, legacy closed months, and events retained after Undo.
