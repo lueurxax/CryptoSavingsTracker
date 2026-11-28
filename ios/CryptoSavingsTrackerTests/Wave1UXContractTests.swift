@@ -214,9 +214,9 @@ struct Wave1UXContractTests {
         #expect(!executionView.contains(".background(Color.blue.opacity(0.1))"))
         #expect(!executionView.contains(".foregroundStyle(.blue)"))
         #expect(!executionView.contains(".fill(Color.blue.opacity(colorScheme == .dark ? 0.18 : 0.10))"))
-        #expect(executionView.contains(".background(AccessibleColors.primaryInteractiveBackground)"))
-        #expect(executionView.contains(".foregroundStyle(AccessibleColors.primaryInteractive)"))
-        #expect(executionView.contains(".fill(AccessibleColors.primaryInteractive.opacity(colorScheme == .dark ? 0.18 : 0.10))"))
+        #expect(executionView.contains(".designSystemCard(.featured)"))
+        #expect(executionView.contains("DesignSystemLinearProgress("))
+        #expect(executionView.contains(".designSystemSecondaryButton()"))
 
         #expect(!staleDraftBanner.contains("Color.accentColor"))
         #expect(staleDraftBanner.contains("DesignSystemColors.link(colorScheme)"))

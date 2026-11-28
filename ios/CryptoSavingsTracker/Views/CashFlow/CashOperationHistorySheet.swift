@@ -79,28 +79,23 @@ struct CashOperationHistorySheet: View {
                 .foregroundStyle(.secondary)
             if let settings = entry.planSettings {
                 AdaptiveSummaryRow(label: "Plan through", value: settings.through.formatted(date: .abbreviated, time: .omitted))
-                AdaptiveSummaryRow(label: "Planned spending", value: CashSpendingData.euros(settings.spending))
+                AdaptiveSummaryRow(label: "Planned spending", value: CashFlowText.format(settings.spending, currencyCode: settings.currency, locale: locale))
             }
             if let protection = entry.protection {
-                AdaptiveSummaryRow(label: "Payment amount", value: CashSpendingData.euros(protection.paymentAmount ?? protection.amount))
-                AdaptiveSummaryRow(label: "Cash set aside", value: CashSpendingData.euros(protection.amount))
+                AdaptiveSummaryRow(label: "Payment amount", value: amountText(protection.paymentAmount ?? protection.amount, assetID: protection.assetID))
+                AdaptiveSummaryRow(label: "Cash set aside", value: amountText(protection.amount, assetID: protection.assetID))
             }
             if let movement = entry.movementAmount {
-                if entry.kind == .replacement {
-                    AdaptiveSummaryRow(label: "Crypto allocated", value: replacementAmount(movement, assetID: entry.subjectAssetID))
-                } else {
-                    AdaptiveSummaryRow(label: entry.kind == .salary ? "Deposit" : "USDT",
-                                       value: CashSpendingData.usdt(movement))
-                }
+                AdaptiveSummaryRow(label: movementTitle(for: entry.kind),
+                                   value: amountText(movement, assetID: entry.subjectAssetID))
             }
+            let cashAssetID = entry.kind == .cashCount ? entry.subjectAssetID : entry.cashAssetID
             if let receipt = entry.cashAmount, entry.status == .recorded {
                 let label = entry.kind == .exchange ? "Cash received"
                     : entry.kind == .cashCount ? "Cash counted" : "Cash freed up"
-                let value = entry.kind == .replacement
-                    ? replacementAmount(receipt, assetID: entry.cashAssetID) : CashSpendingData.euros(receipt)
-                AdaptiveSummaryRow(label: label, value: value)
+                AdaptiveSummaryRow(label: label, value: amountText(receipt, assetID: cashAssetID))
             } else if let expected = entry.expectedCash, entry.status == .awaitingCash {
-                AdaptiveSummaryRow(label: "Expected cash", value: CashSpendingData.euros(expected))
+                AdaptiveSummaryRow(label: "Expected cash", value: amountText(expected, assetID: cashAssetID))
             }
             if editable && entry.kind == .exchange {
                 Button(entry.status == .awaitingCash ? "Enter cash received" : "Edit entry") {
@@ -113,7 +108,15 @@ struct CashOperationHistorySheet: View {
         .designSystemCard(.groupedFields)
     }
 
-    private func replacementAmount(_ amount: Decimal, assetID: UUID?) -> String {
+    private func movementTitle(for kind: CashFlowKind) -> String {
+        switch kind {
+        case .salary: "Deposit"
+        case .replacement: "Crypto allocated"
+        default: "Crypto sent"
+        }
+    }
+
+    private func amountText(_ amount: Decimal, assetID: UUID?) -> String {
         guard let assetID, let asset = assets.first(where: { $0.id == assetID }) else {
             return "\(amount.formatted(.number.locale(locale))) · Currency unknown"
         }

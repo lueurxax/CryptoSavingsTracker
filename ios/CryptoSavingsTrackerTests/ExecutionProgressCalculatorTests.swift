@@ -6,9 +6,15 @@ import XCTest
 @MainActor
 final class ExecutionProgressCalculatorTests: XCTestCase {
     private final class MockExchangeRateService: ExchangeRateServiceProtocol {
+        let quotedRate: Double
+
+        init(quotedRate: Double = 10_000) {
+            self.quotedRate = quotedRate
+        }
+
         func fetchRate(from: String, to: String) async throws -> Double {
             if from.uppercased() == to.uppercased() { return 1 }
-            return 10_000
+            return quotedRate
         }
 
         func hasValidConfiguration() -> Bool { true }
@@ -28,7 +34,8 @@ final class ExecutionProgressCalculatorTests: XCTestCase {
             MonthlyExecutionRecord.self,
             CompletedExecution.self,
             CompletionEvent.self,
-            ExecutionSnapshot.self
+            ExecutionSnapshot.self,
+            CashFlowRevisionRecord.self
         ])
         let config = ModelConfiguration(
             "testStore",
@@ -39,6 +46,33 @@ final class ExecutionProgressCalculatorTests: XCTestCase {
             cloudKitDatabase: .none
         )
         return try ModelContainer(for: schema, configurations: [config])
+    }
+
+    func testBitcoinSalaryBelowLegacyCutoffCountsInYen() async throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let now = Date()
+        let goal = Goal(name: "Repairs", currency: "JPY", targetAmount: 50_000, deadline: now + 86_400)
+        let bitcoin = Asset(currency: "BTC")
+        let deposit = Transaction(amount: 0.000_000_08, asset: bitcoin, date: now - 60)
+        let month = MonthlyExecutionRecord.monthLabel(from: now)
+        let record = MonthlyExecutionRecord(monthLabel: month, goalIds: [goal.id])
+        record.startTracking(at: now - 120)
+        context.insert(goal)
+        context.insert(bitcoin)
+        context.insert(deposit)
+        context.insert(record)
+        try context.save()
+
+        let rates = MockExchangeRateService(quotedRate: 20_000_000)
+        let service = CashFlowService(context: context, rates: rates)
+        try await service.allocateSalary(
+            movement: deposit, allocations: [goal.id: Decimal(8) / 100_000_000], reserve: 0, month: month
+        )
+
+        let calculator = ExecutionProgressCalculator(modelContext: context, exchangeRateService: rates)
+        let totals = try await calculator.contributionTotalsInGoalCurrency(for: record, end: Date())
+        XCTAssertEqual(totals[goal.id] ?? 0, 1.6, accuracy: 1e-6)
     }
 
     func testTransactionsBeforeStartedAtDoNotCount() async throws {

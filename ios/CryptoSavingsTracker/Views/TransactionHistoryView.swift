@@ -15,6 +15,7 @@ struct TransactionHistoryView: View {
 
     let asset: Asset
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.locale) private var locale
     
     @State private var searchText = ""
     @State private var sortOrder: SortOrder = .dateDescending
@@ -43,7 +44,7 @@ struct TransactionHistoryView: View {
 
     private var filteredTransactions: [Transaction] {
         var transactions = manualTransactions
-        if asset.currency.uppercased() == "USDT" {
+        if asset.isCrypto {
             transactions += (asset.transactions ?? []).filter(\.isVerifiedOnChainMovement)
         }
         
@@ -63,7 +64,7 @@ struct TransactionHistoryView: View {
                 if let comment = transaction.comment {
                     return comment.localizedCaseInsensitiveContains(searchText)
                 }
-                return String(format: "%.6f", transaction.amount).contains(searchText)
+                return formatAmount(transaction.amount).contains(searchText)
             }
         }
         
@@ -82,10 +83,11 @@ struct TransactionHistoryView: View {
         return transactions
     }
     
-    private var isUSDT: Bool { asset.currency.uppercased() == "USDT" }
-    private var totalBalance: Double { isUSDT ? asset.currentAmount : asset.manualBalance }
-    private var trackedUSDTBalanceIsKnown: Bool {
-        guard let chain = asset.chainId, let address = asset.address else { return true }
+    private var totalBalance: Double { asset.isCrypto ? asset.currentAmount : asset.manualBalance }
+    private var trackedBalanceIsKnown: Bool {
+        guard let chain = asset.chainId, !chain.isEmpty, let address = asset.address, !address.isEmpty else {
+            return asset.isManuallyTracked
+        }
         return BalanceCacheManager.shared.getCachedBalance(
             for: BalanceCacheManager.balanceCacheKey(chainId: chain, address: address, symbol: asset.currency)
         ) != nil
@@ -117,7 +119,7 @@ struct TransactionHistoryView: View {
         .sheet(item: $cashRoute) { CashFlowSheet(route: $0) }
         .sheet(item: $transferSource) { OwnCashTransferSheet(outgoing: $0) }
         .toolbar {
-            if asset.currency.uppercased() == "USDT" {
+            if asset.isCrypto {
                 ToolbarItem {
                     Button("Record exchange") { cashRoute = .exchange(assetID: asset.id) }
                 }
@@ -152,6 +154,10 @@ struct TransactionHistoryView: View {
         }
     }
     
+    private func formatAmount(_ amount: Double) -> String {
+        CurrencyFormatter.assetNumber(CashFlowMath.decimal(amount), currency: asset.currency, locale: locale)
+    }
+
     private var summaryHeader: some View {
         VStack(spacing: 12) {
             VStack(spacing: 4) {
@@ -160,7 +166,7 @@ struct TransactionHistoryView: View {
                     .foregroundColor(.secondary)
                 
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(isUSDT && !trackedUSDTBalanceIsKnown ? "Balance unknown" : String(format: "%.6f", totalBalance))
+                    Text(!trackedBalanceIsKnown ? "Balance unknown" : formatAmount(totalBalance))
                         .font(.title)
                         .fontWeight(.bold)
                     
@@ -172,11 +178,11 @@ struct TransactionHistoryView: View {
             
             HStack(spacing: 20) {
                 VStack(spacing: 4) {
-                    Text(isUSDT ? "Manual deposits" : "Deposits")
+                    Text(asset.isCrypto ? "Manual deposits" : "Deposits")
                         .font(.caption)
                         .foregroundColor(.secondary)
                     
-                    Text(String(format: "%.4f", manualTransactions.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }))
+                    Text(formatAmount(manualTransactions.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }))
                         .font(.callout)
                         .fontWeight(.medium)
                         .foregroundColor(VisualComponentTokens.statusSuccess)
@@ -186,11 +192,11 @@ struct TransactionHistoryView: View {
                     .frame(height: 30)
                 
                 VStack(spacing: 4) {
-                    Text(isUSDT ? "Manual withdrawals" : "Withdrawals")
+                    Text(asset.isCrypto ? "Manual withdrawals" : "Withdrawals")
                         .font(.caption)
                         .foregroundColor(.secondary)
                     
-                    Text(String(format: "%.4f", abs(manualTransactions.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount })))
+                    Text(formatAmount(abs(manualTransactions.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount })))
                         .font(.callout)
                         .fontWeight(.medium)
                         .foregroundColor(VisualComponentTokens.statusError)
@@ -200,7 +206,7 @@ struct TransactionHistoryView: View {
                     .frame(height: 30)
                 
                 VStack(spacing: 4) {
-                    Text(isUSDT ? "Manual count" : "Count")
+                    Text(asset.isCrypto ? "Manual count" : "Count")
                         .font(.caption)
                         .foregroundColor(.secondary)
                     
@@ -330,6 +336,7 @@ struct TransactionHistoryView: View {
 }
 
 struct TransactionRow: View {
+    @Environment(\.locale) private var locale
     let transaction: Transaction
     let currency: String
     
@@ -348,7 +355,9 @@ struct TransactionRow: View {
                         .foregroundColor(transaction.amount > 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError)
                         .font(.caption)
                     
-                    Text(String(format: "%.6f", abs(transaction.amount)))
+                    Text(CurrencyFormatter.assetNumber(
+                        CashFlowMath.decimal(abs(transaction.amount)), currency: currency, locale: locale
+                    ))
                         .font(.callout)
                         .fontWeight(.medium)
                     
@@ -373,7 +382,9 @@ struct TransactionRow: View {
             
             Text(transaction.amount > 0 ? "+" : "")
                 .foregroundColor(transaction.amount > 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError) +
-            Text(String(format: "%.4f", transaction.amount))
+            Text(CurrencyFormatter.assetNumber(
+                CashFlowMath.decimal(transaction.amount), currency: currency, locale: locale
+            ))
                 .foregroundColor(transaction.amount > 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError)
                 .fontWeight(.medium)
         }

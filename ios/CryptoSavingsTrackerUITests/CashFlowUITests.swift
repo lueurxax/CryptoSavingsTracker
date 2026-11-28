@@ -82,6 +82,64 @@ final class CashFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["assetRow-ETH"].exists)
     }
 
+
+    @MainActor
+    func testRecordBitcoinToPoundsFromCashPlan() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA", "UITEST_SEED_CASH_REPLACEMENT_PAIRS", "UITEST_UI_FLOW",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"
+        ]
+        app.launch()
+        #if os(macOS)
+        _ = app.openMainTestWindow()
+        #endif
+
+        let cashPlan = app.buttons["dashboardCashPlan"]
+        XCTAssertTrue(cashPlan.waitForExistence(timeout: 15))
+        activate(cashPlan)
+
+        let options = app.descendants(matching: .any)["cashPlanOptions"].firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 8))
+        activate(options)
+        tapMenuItem("Record exchange", in: app)
+
+        let source = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", "source")).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        activate(source)
+        let bitcoin = assetOption("BTC", in: app)
+        XCTAssertTrue(bitcoin.waitForExistence(timeout: 8), "The exchange should accept tracked BTC.")
+        activate(bitcoin)
+
+        let cash = app.buttons["cashFlowExchangeCashAsset"].firstMatch
+        XCTAssertTrue(cash.waitForExistence(timeout: 8))
+        activate(cash)
+        let pounds = assetOption("GBP", in: app)
+        XCTAssertTrue(pounds.waitForExistence(timeout: 8), "The exchange should accept manually tracked GBP.")
+        activate(pounds)
+
+        fill("Crypto sent, BTC", with: "0.00123456", in: app)
+        fill("Cash received, GBP", with: "79.31", in: app)
+        let record = app.buttons["cashFlowRecordExchange"]
+        waitUntilEnabled(record)
+        let preview = XCTAttachment(screenshot: app.screenshot())
+        preview.name = "Record exchange from BTC to GBP"
+        preview.lifetime = .keepAlways
+        add(preview)
+        activate(record)
+        XCTAssertTrue(record.waitForNonExistence(timeout: 10))
+
+        activate(options)
+        tapMenuItem("Cash operation history", in: app)
+        XCTAssertTrue(app.staticTexts["Exchange recorded"].firstMatch.waitForExistence(timeout: 8))
+        for amount in ["0.00123456 BTC", "79.31 GBP"] {
+            let entry = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", amount, amount)).firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 8), amount)
+        }
+    }
+
     #if os(iOS)
     @MainActor
     func testGoalCashAssetsFitInDarkMode() {
@@ -201,7 +259,7 @@ final class CashFlowUITests: XCTestCase {
         let exchange = app.buttons["Record exchange"]
         XCTAssertTrue(exchange.waitForExistence(timeout: 12))
         exchange.tap()
-        fill("USDT sent, USDT", with: "100", in: app)
+        fill("Crypto sent, USDT", with: "100", in: app)
         fill("Cash received, EUR", with: "90", in: app)
 
         let record = app.buttons["cashFlowRecordExchange"]
@@ -296,7 +354,17 @@ final class CashFlowUITests: XCTestCase {
     private func fill(_ label: String, with value: String, in app: XCUIApplication) {
         let field = app.textFields[label].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 8), label)
-        field.tap()
+        #if os(macOS)
+        if let scrollView = app.scrollViews.containing(.textField, identifier: label).allElementsBoundByIndex.last {
+            for _ in 0..<4 {
+                let viewport = scrollView.frame
+                let position = field.frame
+                if viewport.contains(position) { break }
+                scrollView.scroll(byDeltaX: 0, deltaY: position.midY > viewport.midY ? -300 : 300)
+            }
+        }
+        #endif
+        activate(field)
         field.typeText(value)
         #if os(iOS)
         let done = app.toolbars.buttons["Done"].firstMatch

@@ -3,10 +3,11 @@ import SwiftData
 
 extension CashFlowService {
     func exchangeParts(source: Asset, outgoing: Transaction?, amount: Decimal) throws -> [CashFlowExchangePart] {
-        try requireUSDT(source)
-        guard CashFlowMath.valid(amount, currency: "USDT") else { throw CashFlowServiceError.invalidAmount }
+        guard source.isCrypto else { throw CashFlowServiceError.wrongExchangeAssetPair }
+        let currency = source.currency
+        guard CashFlowMath.valid(amount, currency: currency) else { throw CashFlowServiceError.invalidAmount }
         let state = try ledger.read()
-        guard source.address == nil, source.chainId == nil else {
+        guard source.isManuallyTracked else {
             // The importer has a rolling window. An apparent chain balance before the
             // withdrawal cannot prove every historical allocation was funded.
             throw CashFlowServiceError.uncertainHistory
@@ -24,23 +25,26 @@ extension CashFlowService {
         guard capacities.reduce(0, { $0 + $1.amount }) >= amount else {
             throw CashFlowServiceError.insufficientFunds
         }
-        return try CashFlowMath.apportion(amount, scale: 6, weights: capacities).filter { $0.amount > 0 }
+        return try CashFlowMath.apportion(amount, scale: MoneyQuantizer.minorUnits(for: currency), weights: capacities)
+            .filter { $0.amount > 0 }
     }
 
-    func exchangePreview(parts: [CashFlowExchangePart], received: Decimal) throws -> [CashFlowExchangePart] {
-        guard CashFlowMath.valid(received, currency: "EUR"),
-              parts.allSatisfy({ CashFlowMath.valid($0.amount, currency: "USDT", zero: true) }) else {
+    func exchangePreview(
+        parts: [CashFlowExchangePart], received: Decimal, sourceCurrency: String, cashCurrency: String
+    ) throws -> [CashFlowExchangePart] {
+        guard CashFlowMath.valid(received, currency: cashCurrency),
+              parts.allSatisfy({ CashFlowMath.valid($0.amount, currency: sourceCurrency, zero: true) }) else {
             throw CashFlowServiceError.invalidAmount
         }
-        return try CashFlowMath.apportion(received, scale: 2, weights: parts)
+        return try CashFlowMath.apportion(received, scale: MoneyQuantizer.minorUnits(for: cashCurrency), weights: parts)
     }
 
     func matchingLegacyDebits(outgoing: Transaction) throws -> [Transaction] {
         guard outgoing.isVerifiedOnChainMovement, Self.isEligibleMovement(outgoing, positive: false),
               let source = outgoing.asset else { return [] }
-        let exact = quantize(CashFlowMath.decimal(outgoing.amount), currency: "USDT")
+        let exact = quantize(CashFlowMath.decimal(outgoing.amount), currency: source.currency)
         return (source.transactions ?? [])
-            .filter { $0.source == .manual && quantize(CashFlowMath.decimal($0.amount), currency: "USDT") == exact }
+            .filter { $0.source == .manual && quantize(CashFlowMath.decimal($0.amount), currency: source.currency) == exact }
             .sorted { $0.date > $1.date }
     }
 
@@ -60,12 +64,13 @@ extension CashFlowService {
         fee: CashFlowFee? = nil,
         legacyDuplicateDebit: Transaction? = nil
     ) async throws -> CashFlowRevision {
-        try requireUSDT(source)
-        try requireEURCash(cash)
+        guard source.isCrypto, cash.isManualFiatCash else { throw CashFlowServiceError.wrongExchangeAssetPair }
         try checkDuplicateAsset(source)
-        guard CashFlowMath.valid(sent, currency: "USDT"),
-              expectedCash.map({ CashFlowMath.valid($0, currency: "EUR") }) ?? true,
-              received.map({ CashFlowMath.valid($0, currency: "EUR") }) ?? true else {
+        let sourceCurrency = source.currency.uppercased()
+        let cashCurrency = cash.currency.uppercased()
+        guard CashFlowMath.valid(sent, currency: sourceCurrency),
+              expectedCash.map({ CashFlowMath.valid($0, currency: cashCurrency) }) ?? true,
+              received.map({ CashFlowMath.valid($0, currency: cashCurrency) }) ?? true else {
             throw CashFlowServiceError.invalidAmount
         }
         let debitDate = outgoing?.date ?? sentAt
@@ -75,12 +80,25 @@ extension CashFlowService {
             throw CashFlowServiceError.invalidDate
         }
         let status: CashFlowStatus = draft ? .draft : (received == nil ? .awaitingCash : .recorded)
-        if status.affectsBalances, outgoing == nil, source.address != nil || source.chainId != nil {
+        if status.affectsBalances, outgoing == nil, !source.isManuallyTracked {
             throw CashFlowServiceError.invalidMovement
         }
         let initialState = try ledger.read()
         try ensureEditable(existing, state: initialState)
-        if let existing, existing.kind != .exchange { throw CashFlowServiceError.changedEntry }
+        if let existing {
+            guard existing.kind == .exchange else { throw CashFlowServiceError.changedEntry }
+            if existing.status.affectsBalances {
+                guard !draft, existing.subjectAssetID == source.id, existing.linkedMovementID == outgoing?.id,
+                      existing.movementDate == debitDate, outgoing != nil || existing.movementAmount == sent else {
+                    throw CashFlowServiceError.changedEntry
+                }
+            }
+            if existing.status == .recorded {
+                guard status == .recorded, existing.cashAssetID == cash.id else {
+                    throw CashFlowServiceError.changedEntry
+                }
+            }
+        }
 
         // A linked debit is present in currentAmount already. Add it back for
         // validating the split, but never write it to the balance effects.
@@ -94,14 +112,22 @@ extension CashFlowService {
 
         let state = try ledger.read()
         try ensureEditable(existing, state: state)
-        guard !state.blockedAssetIDs.contains(cash.id) else { throw CashFlowServiceError.changedEntry }
+        guard !state.blockedAssetIDs.contains(cash.id), source.currency.uppercased() == sourceCurrency,
+              cash.currency.uppercased() == cashCurrency, cash.isManualFiatCash else {
+            throw CashFlowServiceError.changedEntry
+        }
+        if status.affectsBalances, outgoing == nil, !source.isManuallyTracked {
+            throw CashFlowServiceError.invalidMovement
+        }
         let operationID = existing?.operationID
-        let key = outgoing.map(Self.movementKey) ?? existing?.entryKey
+        let key = outgoing.map(Self.movementKey)
+            ?? (existing?.status.affectsBalances == true ? existing?.entryKey : nil)
         let matching = state.entries.first {
             $0.operationID != operationID && key != nil && $0.entryKey == key && $0.status != .cancelled
         }
         if let matching {
-            if matching.kind == .exchange, matching.status == status, matching.cashAssetID == cash.id,
+            if matching.kind == .exchange, matching.status == status, matching.subjectAssetID == source.id,
+               matching.cashAssetID == cash.id,
                matching.movementAmount == sent, matching.cashAmount == received, matching.cashDate == creditDate,
                Set(matching.exchangeParts) == Set(parts), matching.feeAmount == fee?.amount,
                matching.feeAssetID == fee?.asset.id, matching.feeDestination == fee?.destination,
@@ -135,7 +161,7 @@ extension CashFlowService {
                 let otherIDs = [outgoing?.id, receipt?.id].compactMap { $0 }
                 guard !otherIDs.contains(movement.id) else { throw CashFlowServiceError.duplicateMovement }
                 try validateLinked(movement, asset: fee.asset, amount: -fee.amount, state: state, operationID: operationID)
-            } else if fee.asset.id != source.id, fee.asset.address != nil || fee.asset.chainId != nil {
+            } else if fee.asset.id != source.id, !fee.asset.isManuallyTracked {
                 throw CashFlowServiceError.invalidMovement
             }
             if fee.asset.id == source.id {
@@ -174,7 +200,7 @@ extension CashFlowService {
             return revision
         }
 
-        try validateParts(parts, amount: sent)
+        try validateParts(parts, amount: sent, currency: sourceCurrency)
         let linkedSource = try legacyAutoDeltas(outgoing, asset: source)
             .merging(legacyAutoDeltas(legacyDuplicateDebit, asset: source), uniquingKeysWith: +)
         let linkedFee = try legacyAutoDeltas(fee?.transaction, asset: fee?.asset ?? source)
@@ -186,10 +212,12 @@ extension CashFlowService {
             source: source, balance: before, state: state, excluding: operationID, undoLinkedAllocation: sourceLegacy
         )
         if let existing, existing.status.affectsBalances,
-           existing.linkedMovementID == outgoing?.id, existing.movementAmount == sent,
-           Set(existing.exchangeParts) == Set(parts), existing.feeAmount == fee?.amount, existing.feeDestination == fee?.destination,
+           existing.subjectAssetID == source.id, existing.linkedMovementID == outgoing?.id,
+           existing.movementDate == debitDate, existing.movementAmount == sent, Set(existing.exchangeParts) == Set(parts),
+           existing.feeAmount == fee?.amount, existing.feeAssetID == fee?.asset.id,
+           existing.feeDestination == fee?.destination, existing.feeTransactionID == fee?.transaction?.id,
            existing.legacyDuplicateDebitID == legacyDuplicateDebit?.id {
-            // A receipt correction doesn't spend USDT again. It can be filed long
+            // A receipt correction doesn't spend crypto again. It can be filed long
             // after the originally verified debit, even if the source is now empty.
         } else {
             try validateCapacity(debitParts, against: sourceCapacity)
@@ -218,7 +246,9 @@ extension CashFlowService {
             }
         }
         if let received, let creditDate {
-            let apportioned = try exchangePreview(parts: parts, received: received)
+            let apportioned = try exchangePreview(
+                parts: parts, received: received, sourceCurrency: sourceCurrency, cashCurrency: cashCurrency
+            )
             let history = try legacyAutoDeltas(receipt, asset: cash)
             stageAllocations(apportioned, asset: cash, date: creditDate, sign: 1, legacyDeltas: history, revision: &revision)
             if receipt == nil {
@@ -237,18 +267,26 @@ extension CashFlowService {
     ) async throws -> CashFlowRevision {
         guard Self.isEligibleMovement(outgoing, positive: false), Self.isEligibleMovement(incoming, positive: true),
               let source = outgoing.asset, let destination = incoming.asset, source.id != destination.id,
+              source.currency.caseInsensitiveCompare(destination.currency) == .orderedSame,
               outgoing.date <= incoming.date, incoming.date <= Date() else {
             throw CashFlowServiceError.sameWallet
         }
         try checkDuplicateAsset(source)
         try checkDuplicateAsset(destination)
-        let amount = quantize(CashFlowMath.decimal(incoming.amount), currency: "USDT")
-        let debit = quantize(CashFlowMath.decimal(-outgoing.amount), currency: "USDT")
-        guard amount == debit else { throw CashFlowServiceError.invalidMovement }
-        try validateParts(parts, amount: amount)
+        let currency = source.currency
+        let amount = quantize(CashFlowMath.decimal(incoming.amount), currency: currency)
+        let debit = quantize(CashFlowMath.decimal(-outgoing.amount), currency: currency)
+        guard CashFlowMath.valid(amount, currency: currency), amount == debit else {
+            throw CashFlowServiceError.invalidMovement
+        }
+        try validateParts(parts, amount: amount, currency: currency)
         let balance = try await currentBalance(asset: source)
         _ = try await currentBalance(asset: destination)
         let state = try ledger.read()
+        guard source.currency.caseInsensitiveCompare(currency) == .orderedSame,
+              destination.currency.caseInsensitiveCompare(currency) == .orderedSame else {
+            throw CashFlowServiceError.changedEntry
+        }
         try validateLinked(outgoing, asset: source, amount: -amount, state: state, operationID: nil)
         try validateLinked(incoming, asset: destination, amount: amount, state: state, operationID: nil)
         let linkedOutgoing = try legacyAutoDeltas(outgoing, asset: source)
@@ -342,9 +380,9 @@ extension CashFlowService {
             .filter { $0.amount > 0 }
     }
 
-    private func validateParts(_ parts: [CashFlowExchangePart], amount: Decimal) throws {
+    private func validateParts(_ parts: [CashFlowExchangePart], amount: Decimal, currency: String) throws {
         guard Set(parts.map(\.destination)).count == parts.count,
-              parts.allSatisfy({ CashFlowMath.valid($0.amount, currency: "USDT", zero: true) }),
+              parts.allSatisfy({ CashFlowMath.valid($0.amount, currency: currency, zero: true) }),
               parts.reduce(Decimal.zero, { $0 + $1.amount }) == amount else {
             throw CashFlowServiceError.invalidSplit
         }

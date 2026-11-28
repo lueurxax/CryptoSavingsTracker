@@ -44,6 +44,7 @@ private struct MonthlyPlanningContainerContent: View {
     @State private var actionErrorMessage = ""
     @State private var showingSettings = false
     @State private var showingCashPlan = false
+    @State private var showingPlanHistory = false
     @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @State private var showingAddGoal = false
     @State private var hasInitiallyLoaded = false
@@ -105,7 +106,7 @@ private struct MonthlyPlanningContainerContent: View {
         }
         #endif
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     showingCashPlan = true
                 } label: {
@@ -113,10 +114,22 @@ private struct MonthlyPlanningContainerContent: View {
                 }
                 .accessibilityIdentifier("monthlyCashPlan")
                 .platformTouchTarget()
+
+                Button {
+                    showingPlanHistory = true
+                } label: {
+                    Label("Plan History", systemImage: "clock.arrow.circlepath")
+                }
+                .accessibilityIdentifier("openPlanHistory")
+                .platformTouchTarget()
             }
         }
         .sheet(isPresented: $showingCashPlan) {
             CashSpendingSheet()
+        }
+        // NAV-MOD: MOD-01
+        .sheet(isPresented: $showingPlanHistory) {
+            PlanHistoryView()
         }
         .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
             Task { await planningViewModel.loadMonthlyRequirements() }
@@ -277,36 +290,12 @@ private struct MonthlyPlanningContainerContent: View {
             }
 
             if case .executing(let month, _, let canUndoStart) = cycleState {
-                VStack(spacing: 8) {
-                    Button {
-                        #if DEBUG
-                        if UITestFlags.isEnabled {
-                            Task {
-                                await finishMonth()
-                            }
-                        } else {
-                            showFinishMonthConfirmation = true
-                        }
-                        #else
-                        showFinishMonthConfirmation = true
-                        #endif
-                    } label: {
-                        Label("Finish \(formatMonthLabel(month))", systemImage: "checkmark.circle.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(DesignSystemPrimaryButtonStyle())
-                    .accessibilityIdentifier("finishMonthButton")
-
-                    Button {
-                        showReturnToPlanningConfirmation = true
-                    } label: {
-                        Label("Back to Planning \(formatMonthLabel(month))", systemImage: "arrow.uturn.backward")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .designSystemSecondaryButton()
-                    .disabled(!canUndoStart)
-                    .accessibilityIdentifier("returnToPlanningButton")
-                }
+                ExecutionStateActions(
+                    monthTitle: formatMonthLabel(month),
+                    canUndoStart: canUndoStart,
+                    onFinish: requestFinishMonth,
+                    onReturnToPlanning: { showReturnToPlanningConfirmation = true }
+                )
             } else if case .closed(let month, let canUndoCompletion) = cycleState, canUndoCompletion {
                 Button {
                     Task {
@@ -322,6 +311,16 @@ private struct MonthlyPlanningContainerContent: View {
         }
         .padding()
         .background(backgroundColor(for: cycleState))
+    }
+
+    private func requestFinishMonth() {
+        #if DEBUG
+        if UITestFlags.isEnabled {
+            Task { await finishMonth() }
+            return
+        }
+        #endif
+        showFinishMonthConfirmation = true
     }
 
     private func formatMonthLabel(_ label: String) -> String {
