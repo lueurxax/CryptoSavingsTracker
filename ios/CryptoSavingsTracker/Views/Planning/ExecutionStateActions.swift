@@ -6,16 +6,22 @@ struct ExecutionStateActions: View {
     let onFinish: () -> Void
     let onReturnToPlanning: () -> Void
 
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
     var body: some View {
-        #if os(macOS)
         ViewThatFits(in: .horizontal) {
             HStack(spacing: DesignSystemLayout.contentInset) {
                 actions
             }
             stackedActions
         }
+    }
+
+    private var usesShortLabels: Bool {
+        #if os(iOS)
+        horizontalSizeClass == .compact
         #else
-        stackedActions
+        false
         #endif
     }
 
@@ -28,17 +34,19 @@ struct ExecutionStateActions: View {
     @ViewBuilder
     private var actions: some View {
         Button(action: onFinish) {
-            Label("Finish \(monthTitle)", systemImage: "checkmark.circle.fill")
+            Label(usesShortLabels ? "Finish Month" : "Finish \(monthTitle)", systemImage: "checkmark.circle.fill")
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(DesignSystemPrimaryButtonStyle())
+        .accessibilityLabel("Finish \(monthTitle)")
         .accessibilityIdentifier("finishMonthButton")
 
         Button(action: onReturnToPlanning) {
-            Label("Back to Planning \(monthTitle)", systemImage: "arrow.uturn.backward")
+            Label(usesShortLabels ? "Back to Planning" : "Back to Planning \(monthTitle)", systemImage: "arrow.uturn.backward")
                 .frame(maxWidth: .infinity)
         }
         .designSystemSecondaryButton()
+        .accessibilityLabel("Back to Planning \(monthTitle)")
         .disabled(!canUndoStart)
         .accessibilityIdentifier("returnToPlanningButton")
     }

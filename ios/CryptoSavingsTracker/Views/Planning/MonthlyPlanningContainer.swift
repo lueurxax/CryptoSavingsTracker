@@ -35,6 +35,7 @@ class ExecutionStateCoordinator: ObservableObject {
 private struct MonthlyPlanningContainerContent: View {
     let modelContext: ModelContext
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var executionRecord: MonthlyExecutionRecord?
     @State private var isLoading = true
     @State private var showStartTrackingConfirmation = false
@@ -85,23 +86,19 @@ private struct MonthlyPlanningContainerContent: View {
         .toolbarColorScheme(colorScheme == .dark ? .dark : .light, for: .navigationBar)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button {
-                    showingSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
+                if isExecuting && horizontalSizeClass == .compact {
+                    Menu {
+                        planningSettingsButton
+                        addGoalButton
+                    } label: {
+                        Label("Planning Actions", systemImage: "ellipsis.circle")
+                    }
+                    .accessibilityIdentifier("planningExecutionMenu")
+                    .platformTouchTarget()
+                } else {
+                    planningSettingsButton.labelStyle(.iconOnly)
+                    addGoalButton.labelStyle(.iconOnly)
                 }
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("openSettingsButton")
-                .platformTouchTarget()
-
-                Button {
-                    showingAddGoal = true
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("Add goal")
-                .accessibilityIdentifier("addGoalButton")
-                .platformTouchTarget()
             }
         }
         #endif
@@ -222,6 +219,28 @@ private struct MonthlyPlanningContainerContent: View {
             SettingsView()
         }
     }
+
+    #if os(iOS)
+    private var planningSettingsButton: some View {
+        Button {
+            showingSettings = true
+        } label: {
+            Label("Settings", systemImage: "gearshape")
+        }
+        .accessibilityIdentifier("openSettingsButton")
+        .platformTouchTarget()
+    }
+
+    private var addGoalButton: some View {
+        Button {
+            showingAddGoal = true
+        } label: {
+            Label("Add goal", systemImage: "plus")
+        }
+        .accessibilityIdentifier("addGoalButton")
+        .platformTouchTarget()
+    }
+    #endif
 
     private var actionUnavailableAlertMessage: some View {
         Text(actionErrorMessage)
