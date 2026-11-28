@@ -131,7 +131,6 @@ struct GoalLifecycleService {
         )
 
         do {
-            clearReminderState(for: goal)
             if removesAllocations {
                 allocationService.stageRemovalOfAllAllocations(for: goal)
             }
@@ -197,9 +196,6 @@ struct GoalLifecycleService {
         )
     }
 
-    private func clearReminderState(for goal: Goal) {
-        goal.clearRetiredReminderState()
-    }
 }
 
 private struct GoalExecutionMembershipSnapshot {

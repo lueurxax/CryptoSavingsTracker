@@ -32,49 +32,11 @@ struct FamilySharingCopyContractTests {
         )
     }
 
-    @Test("public mvp settings excludes family access and local bridge sync rows")
+    @Test("Settings exposes family access before local bridge sync")
     @MainActor
-    func settingsExcludesFamilyAccessAndLocalBridgeSync() throws {
-        let root = repositoryRoot()
-        let source = try readSource(root, "ios/CryptoSavingsTracker/Views/Settings/SettingsView.swift")
-        let gatewaySource = try readSource(root, "ios/CryptoSavingsTracker/Services/SettingsSyncSharingGateway.swift")
-        var familyDestinationBuilt = false
-        var bridgeDestinationBuilt = false
-        let gateway = RuntimeSettingsSyncSharingGateway(
-            runtimeMode: .publicMVP,
-            familyAccessDestinationFactory: { _ in
-                familyDestinationBuilt = true
-                return AnyView(Text("Family Access"))
-            },
-            localBridgeDestinationFactory: {
-                bridgeDestinationBuilt = true
-                return AnyView(Text("Local Bridge Sync"))
-            }
-        )
-
-        let familyAccessRow = source.range(of: "settings.cloudkit.familyAccessRow")
-        let localBridgeRow = source.range(of: "settings.cloudkit.localBridgeSyncRow")
-
-        #expect(familyAccessRow == nil)
-        #expect(localBridgeRow == nil)
-        #expect(!source.contains("DIContainer.shared.familyShareAcceptanceCoordinator"))
-        #expect(!source.contains("PersistenceController.shared.snapshot"))
-        #expect(gatewaySource.contains("guard isSyncSharingSectionEnabled else"))
-        #expect(gateway.isSyncSharingSectionEnabled == false)
-        #expect(gateway.rows.isEmpty)
-
-        _ = gateway.makeDestination(for: .familyAccess, activeGoals: [makeGoal()])
-        _ = gateway.makeDestination(for: .localBridgeSync, activeGoals: [makeGoal()])
-        #expect(familyDestinationBuilt == false)
-        #expect(bridgeDestinationBuilt == false)
-    }
-
-    @Test("debug internal settings exposes family access before local bridge sync")
-    @MainActor
-    func debugInternalSettingsExposesFamilyAccessBeforeLocalBridgeSync() {
+    func settingsExposesFamilyAccessBeforeLocalBridgeSync() {
         var builtDestinations: [SettingsSyncSharingDestination] = []
         let gateway = RuntimeSettingsSyncSharingGateway(
-            runtimeMode: .debugInternal,
             familyAccessDestinationFactory: { _ in
                 builtDestinations.append(.familyAccess)
                 return AnyView(Text("Family Access"))
@@ -85,7 +47,6 @@ struct FamilySharingCopyContractTests {
             }
         )
 
-        #expect(gateway.isSyncSharingSectionEnabled)
         #expect(gateway.rows.map(\.destination) == [.familyAccess, .localBridgeSync])
         #expect(gateway.rows.map(\.accessibilityIdentifier) == [
             "settings.cloudkit.familyAccessRow",
@@ -99,48 +60,12 @@ struct FamilySharingCopyContractTests {
         #expect(builtDestinations == [.familyAccess, .localBridgeSync])
     }
 
-    @Test("preview features opt-in exposes sync sharing rows through the runtime gateway")
+    @Test("Family access destination receives active goals")
     @MainActor
-    func previewFeaturesOptInExposesSyncSharingRows() {
-        let suiteName = "FamilySharingCopyContractTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        var builtDestinations: [SettingsSyncSharingDestination] = []
-        let gateway = RuntimeSettingsSyncSharingGateway(
-            runtimeModeProvider: {
-                HiddenRuntimeMode.resolved(environment: [:], arguments: [], userDefaults: defaults)
-            },
-            familyAccessDestinationFactory: { _ in
-                builtDestinations.append(.familyAccess)
-                return AnyView(Text("Family Access"))
-            },
-            localBridgeDestinationFactory: {
-                builtDestinations.append(.localBridgeSync)
-                return AnyView(Text("Local Bridge Sync"))
-            }
-        )
-
-        #expect(gateway.isSyncSharingSectionEnabled == false)
-        #expect(gateway.rows.isEmpty)
-
-        PreviewFeaturesRuntime.setEnabled(true, userDefaults: defaults)
-
-        #expect(gateway.isSyncSharingSectionEnabled)
-        #expect(gateway.rows.map(\.destination) == [.familyAccess, .localBridgeSync])
-
-        _ = gateway.makeDestination(for: .familyAccess, activeGoals: [makeGoal()])
-        _ = gateway.makeDestination(for: .localBridgeSync, activeGoals: [makeGoal()])
-        #expect(builtDestinations == [.familyAccess, .localBridgeSync])
-    }
-
-    @Test("enabled family access destination receives active goals")
-    @MainActor
-    func enabledFamilyAccessDestinationReceivesActiveGoals() {
+    func familyAccessDestinationReceivesActiveGoals() {
         let activeGoal = makeGoal()
         var receivedGoals: [Goal] = []
         let gateway = RuntimeSettingsSyncSharingGateway(
-            runtimeMode: .debugInternal,
             familyAccessDestinationFactory: { goals in
                 receivedGoals = goals
                 return AnyView(Text("Family Access"))
@@ -222,12 +147,11 @@ struct FamilySharingCopyContractTests {
         #expect(evidenceOwner == "iOS Release Captain")
         #expect(missingTestEscalationThreshold == 1)
         #expect(missingTestCount < missingTestEscalationThreshold)
-        #expect(familySharingUITests.contains("app.launchEnvironment[\"CST_RUNTIME_MODE\"] = \"debug_internal\""))
         #expect(uiTestBootstrap.contains("UITestFlags.familyShareScenario"))
         #expect(uiTestBootstrap.contains("seedUITestScenario(familyShareScenario)"))
         #expect(contentView.contains("UITestFlags.familyShareScenario"))
         #expect(contentView.contains("return .goals"))
-        #expect(goalsListContainer.contains("HiddenRuntimeMode.current.allowsFamilySharing"))
+        #expect(!goalsListContainer.contains("HiddenRuntimeMode"))
         #expect(goalsListContainer.contains("SharedGoalsSectionView("))
         #expect(goalsListContainer.contains("SharedGoalDetailView(goal: goal)"))
         #expect(goalsListContainer.contains(".accessibilityIdentifier(\"sharedGoalsSection\")"))

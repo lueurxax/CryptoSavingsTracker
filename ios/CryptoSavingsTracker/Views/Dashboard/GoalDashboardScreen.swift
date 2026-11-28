@@ -17,7 +17,6 @@ struct GoalDashboardScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @AppStorage("dashboard_widgets") private var legacyWidgetsJSON: String = ""
-    @AppStorage(PreviewFeaturesRuntime.userDefaultsKey) private var previewFeaturesEnabled = false
 
     let goal: Goal
 
@@ -48,10 +47,6 @@ struct GoalDashboardScreen: View {
         accessibilityReduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.22)
     }
 
-    private var shouldShowForecastModules: Bool {
-        HiddenRuntimeMode.current.showsForecastModules
-    }
-
     var body: some View {
         let observed = dashboardContent
             .task(id: goal.id) {
@@ -65,7 +60,6 @@ struct GoalDashboardScreen: View {
             .onChange(of: goal.lifecycleStatus) { _, _ in reloadScene() }
             .onChange(of: goal.targetAmount) { _, _ in reloadScene() }
             .onChange(of: goal.deadline) { _, _ in reloadScene() }
-            .onChange(of: previewFeaturesEnabled) { _, _ in reloadScene() }
             .onChange(of: sceneModel?.goalId) { _, newGoalID in
                 guard !dashboardOpenedTracked, newGoalID != nil else { return }
                 telemetryTracker.goalDashboardOpened(goalID: goal.id.uuidString.lowercased(), entryPoint: "goal_detail")
@@ -123,9 +117,7 @@ struct GoalDashboardScreen: View {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
                     snapshotCard
                     nextActionCard
-                    if shouldShowForecastModules {
-                        forecastRiskCard
-                    }
+                    forecastRiskCard
                     contributionActivityCard
                     allocationHealthCard
                     utilitiesCard
@@ -135,9 +127,7 @@ struct GoalDashboardScreen: View {
                 VStack(spacing: 16) {
                     snapshotCard
                     nextActionCard
-                    if shouldShowForecastModules {
-                        forecastRiskCard
-                    }
+                    forecastRiskCard
                     contributionActivityCard
                     allocationHealthCard
                     utilitiesCard

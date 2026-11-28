@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -78,6 +79,8 @@ class VisualRuntimeAccessibilityTest {
         waitForTag("planning.goal_row")
         val goalRows = composeRule.onAllNodesWithTag("planning.goal_row").fetchSemanticsNodes()
         assertTrue("Expected at least one planning.goal_row node.", goalRows.isNotEmpty())
+        composeRule.onNode(hasContentDescription("Start Tracking", substring = true) and hasClickAction())
+            .assertIsDisplayed()
 
         assertScreenReaderLabels("Monthly Total")
         assertFocusOrderByTag("planning.header_card", "planning.goal_row")

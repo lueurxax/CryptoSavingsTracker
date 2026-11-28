@@ -7,8 +7,6 @@ import SwiftUI
 
 struct FamilyShareParticipantsView: View {
     let participants: [FamilyShareParticipant]
-    let onRevokeParticipant: (FamilyShareParticipant) -> Void
-    let onRetryParticipant: (FamilyShareParticipant) -> Void
     let onDismiss: () -> Void
 
     var body: some View {
@@ -86,22 +84,6 @@ struct FamilyShareParticipantsView: View {
                         systemImage: participant.state.systemImage,
                         tint: participant.state.tint
                     )
-                }
-
-                HStack(spacing: 10) {
-                    if participant.state == .active {
-                        Button("Revoke Access") {
-                            onRevokeParticipant(participant)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-
-                    if participant.state == .pending || participant.state == .failed {
-                        Button("Retry") {
-                            onRetryParticipant(participant)
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
                 }
             }
         }

@@ -178,6 +178,24 @@ struct CommitDock: View {
     // MARK: - Expanded content
 
     private var expandedContent: some View {
+        #if os(macOS)
+        HStack(spacing: 16) {
+            Text("You can undo within \(undoCopy).")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+
+            Spacer(minLength: 4)
+
+            expandedButton
+                .layoutPriority(1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(SystemBackgrounds.base)
+        .overlay(alignment: .top) { Divider() }
+        #else
         VStack(spacing: 8) {
             Divider()
 
@@ -203,26 +221,7 @@ struct CommitDock: View {
                 .minimumScaleFactor(0.9)
                 .accessibilityHidden(true)
 
-            Button {
-                showConfirmation = true
-                CommitDockAnalytics.log(.fullButtonTap)
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "play.circle.fill")
-                    ViewThatFits(in: .horizontal) {
-                        Text(startLabelFull)
-                        Text(startLabelCompact)
-                        Text(startLabelTight)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.regular)
-            .accessibilityIdentifier("startTrackingButton")
-            .accessibilityLabel(startLabelFull)
-            .accessibilityHint("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
-            .accessibilityFocused($focusTarget, equals: .expandedButton)
+            expandedButton
         }
         .padding(.horizontal)
         .padding(.vertical, 12)
@@ -232,6 +231,32 @@ struct CommitDock: View {
                 .fill(baselineStroke)
                 .frame(height: 1)
         }
+        #endif
+    }
+
+    private var expandedButton: some View {
+        Button {
+            showConfirmation = true
+            CommitDockAnalytics.log(.fullButtonTap)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "play.circle.fill")
+                ViewThatFits(in: .horizontal) {
+                    Text(startLabelFull)
+                    Text(startLabelCompact)
+                    Text(startLabelTight)
+                }
+            }
+            #if !os(macOS)
+            .frame(maxWidth: .infinity)
+            #endif
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.regular)
+        .accessibilityIdentifier("startTrackingButton")
+        .accessibilityLabel(startLabelFull)
+        .accessibilityHint("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
+        .accessibilityFocused($focusTarget, equals: .expandedButton)
     }
 
     // MARK: - Collapsed content (FAB pill)

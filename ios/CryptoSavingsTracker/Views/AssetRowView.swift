@@ -150,6 +150,55 @@ struct AssetRowView: View {
     private var unallocatedAmountForAllocationUI: Double {
         asset.unallocatedAmount
     }
+
+    private var allocationTint: Color {
+        #if os(macOS)
+        .secondary
+        #else
+        .purple
+        #endif
+    }
+
+    private var assetHeaderFill: Color {
+        #if os(macOS)
+        AccessibleColors.surfaceSubtle
+        #else
+        Color.gray.opacity(0.05)
+        #endif
+    }
+
+    @ViewBuilder
+    private var balanceLabels: some View {
+        if goal != nil {
+            Text("\(allocatedBalance, specifier: "%.6f") \(safeAssetCurrency)")
+                .font(.system(.body, design: .monospaced))
+                .fontWeight(.medium)
+                #if !os(macOS)
+                .foregroundColor(.purple)
+                #endif
+            Text("of \(totalBalance, specifier: "%.4f") total")
+                .font(.caption2)
+                .foregroundColor(.secondary)
+        } else {
+            Text("\(totalBalance, specifier: "%.6f") \(safeAssetCurrency)")
+                .font(.system(.body, design: .monospaced))
+                .fontWeight(.medium)
+
+            if hasOnChainAddress && manualBalance != 0 {
+                HStack(spacing: 4) {
+                    Text("Chain: \(onChainBalance, specifier: "%.4f")")
+                        .font(.caption2)
+                        .foregroundColor(.blue)
+                    Text("•")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                    Text("Manual: \(manualBalance, specifier: "%.4f")")
+                        .font(.caption2)
+                        .foregroundColor(.green)
+                }
+            }
+        }
+    }
     
     init(asset: Asset, goal: Goal? = nil, isExpanded: Bool, onToggleExpanded: @escaping () -> Void, onDelete: (() -> Void)? = nil) {
         self.asset = asset
@@ -178,7 +227,7 @@ struct AssetRowView: View {
                             if hasMultipleGoalAllocations {
                                 Image(systemName: "chart.pie.fill")
                                     .font(.caption)
-                                    .foregroundColor(.purple)
+                                    .foregroundColor(allocationTint)
                             }
                         }
                         
@@ -199,17 +248,17 @@ struct AssetRowView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "chart.pie.fill")
                                     .font(.caption2)
-                                    .foregroundColor(.purple)
+                                    .foregroundColor(allocationTint)
                                 Text("\(Int(goalAllocationPercentage * 100))%")
                                     .font(.caption2)
                                     .fontWeight(.medium)
-                                    .foregroundColor(.purple)
+                                    .foregroundColor(allocationTint)
                                 Text("•")
                                     .font(.caption2)
                                     .foregroundColor(.secondary)
                                 Text("\(allocatedBalance, specifier: "%.4f") \(safeAssetCurrency)")
                                     .font(.caption2)
-                                    .foregroundColor(.purple)
+                                    .foregroundColor(allocationTint)
                             }
                         }
                     }
@@ -224,49 +273,52 @@ struct AssetRowView: View {
                                     await refreshBalances()
                                 }
                             }) {
+                                #if os(macOS)
+                                Group {
+                                    if isRefreshing || isLoadingBalance {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        Image(systemName: "arrow.clockwise")
+                                            .foregroundStyle(Color.accentColor)
+                                    }
+                                }
+                                .frame(width: 20, height: 20)
+                                #else
                                 Image(systemName: isRefreshing ? "arrow.clockwise.circle.fill" : "arrow.clockwise.circle")
                                     .foregroundColor(isRefreshing ? .gray : .blue)
                                     .imageScale(.medium)
+                                #endif
                             }
                             .buttonStyle(PlainButtonStyle())
+                            #if os(macOS)
+                            .accessibilityLabel("Refresh asset balance")
+                            .disabled(isRefreshing || isLoadingBalance)
+                            #else
                             .disabled(isRefreshing)
+                            #endif
                         }
                         
                         VStack(alignment: .trailing, spacing: 2) {
+                            #if os(macOS)
+                            if isLoadingBalance && lastBalanceUpdate == nil {
+                                Text("—")
+                                    .font(.system(.body, design: .monospaced))
+                                if goal != nil {
+                                    Text("Updating total")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
+                            } else {
+                                balanceLabels
+                            }
+                            #else
                             if isLoadingBalance {
                                 ProgressView()
                                     .scaleEffect(0.6)
                             } else {
-                                // Show allocated amount when in a goal context
-                                if goal != nil {
-                                    Text("\(allocatedBalance, specifier: "%.6f") \(safeAssetCurrency)")
-                                        .font(.system(.body, design: .monospaced))
-                                        .fontWeight(.medium)
-                                        .foregroundColor(.purple)
-                                    
-                                    Text("of \(totalBalance, specifier: "%.4f") total")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                } else {
-                                    Text("\(totalBalance, specifier: "%.6f") \(safeAssetCurrency)")
-                                        .font(.system(.body, design: .monospaced))
-                                        .fontWeight(.medium)
-                                    
-                                    if hasOnChainAddress && manualBalance != 0 {
-                                        HStack(spacing: 4) {
-                                            Text("Chain: \(onChainBalance, specifier: "%.4f")")
-                                                .font(.caption2)
-                                                .foregroundColor(.blue)
-                                            Text("•")
-                                                .font(.caption2)
-                                                .foregroundColor(.secondary)
-                                            Text("Manual: \(manualBalance, specifier: "%.4f")")
-                                                .font(.caption2)
-                                                .foregroundColor(.green)
-                                        }
-                                    }
-                                }
+                                balanceLabels
                             }
+                            #endif
                         }
                         
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
@@ -282,7 +334,7 @@ struct AssetRowView: View {
             .accessibilityIdentifier("assetRow-\(safeAssetCurrency)")
             .buttonStyle(PlainButtonStyle())
             .padding()
-            .background(Color.gray.opacity(0.05))
+            .background(assetHeaderFill)
             .cornerRadius(12)
         }
             
@@ -290,6 +342,9 @@ struct AssetRowView: View {
             if isExpanded {
                 VStack(alignment: .leading, spacing: 12) {
                     // Action Buttons
+                    #if os(macOS)
+                    desktopAssetActions
+                    #else
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             // Add Transaction Button
@@ -399,6 +454,7 @@ struct AssetRowView: View {
                     }
                     .padding(.horizontal)
                     .padding(.top, 8)
+                    #endif
                     
                     Divider()
                     
@@ -585,6 +641,53 @@ struct AssetRowView: View {
             Text(mutationRetryState.errorMessage ?? "Please try again.")
         }
     }
+
+    #if os(macOS)
+    private var desktopAssetActions: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Button { showingAddTransaction = true } label: {
+                    Label("Add Transaction", systemImage: "plus")
+                }
+                .accessibilityIdentifier("addTransactionButton")
+
+                Button { showingAllocationView = true } label: {
+                    Label("Allocate", systemImage: "chart.pie")
+                }
+                .accessibilityIdentifier("manageAllocationButton")
+
+                if let goal, unallocatedAmountForAllocationUI > 0.0000001 {
+                    Button { allocateAllUnallocated(to: goal) } label: {
+                        Label("Allocate All", systemImage: "arrow.down.right")
+                    }
+                    .accessibilityIdentifier("allocateAllUnallocatedButton")
+                }
+
+                if let address = safeAssetAddress, let chainID = safeAssetChainId {
+                    Button {
+                        Task {
+                            await fetchOnChainTransactions(address: address, chainId: chainID, forceRefresh: true)
+                        }
+                    } label: {
+                        Label("Refresh History", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(isLoadingTransactions || isRefreshing)
+                }
+
+                if let onDelete {
+                    Button(role: .destructive, action: onDelete) {
+                        Label("Delete", systemImage: "trash")
+                    }
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .padding(.vertical, 2)
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
+    }
+    #endif
 
     private func allocateAllUnallocated(to goal: Goal) {
         performMutation(.allocateAll(goal))

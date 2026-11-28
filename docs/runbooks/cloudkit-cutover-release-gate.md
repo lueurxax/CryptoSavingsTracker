@@ -77,7 +77,7 @@ Repository-truth rule:
 
 ## Phase 1.5 Readiness Gate
 
-Phase 1.5 is considered complete only when the production runtime is CloudKit-only for authoritative data, legacy local-primary residue is removed on launch, and the normal Settings surface no longer exposes transitional migration controls.
+Phase 1.5 requires a CloudKit-only authoritative runtime and a Settings surface without transitional migration controls. At launch, the app must back up the retired local-primary store and its SQLite sidecars before removing any of them. Verify that a backup failure preserves the original files.
 
 ## Phase 2 Opening Gate (Post-Cutover)
 

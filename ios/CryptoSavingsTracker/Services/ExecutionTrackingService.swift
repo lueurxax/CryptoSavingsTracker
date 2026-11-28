@@ -15,6 +15,7 @@ final class ExecutionTrackingService {
     private let exchangeRateService: ExchangeRateServiceProtocol
     private let saveChanges: () throws -> Void
     private let now: () -> Date
+    private let undoWindowHours: @MainActor () -> Int
     private let makeCompletionEvent: (
         MonthlyExecutionRecord,
         Int,
@@ -27,6 +28,7 @@ final class ExecutionTrackingService {
         exchangeRateService: ExchangeRateServiceProtocol? = nil,
         saveChanges: (() throws -> Void)? = nil,
         now: @escaping () -> Date = Date.init,
+        undoWindowHours: @escaping @MainActor () -> Int = { MonthlyPlanningSettings.shared.undoGracePeriodHours },
         makeCompletionEvent: ((
             MonthlyExecutionRecord,
             Int,
@@ -40,6 +42,7 @@ final class ExecutionTrackingService {
             try modelContext.save()
         }
         self.now = now
+        self.undoWindowHours = undoWindowHours
         self.makeCompletionEvent = makeCompletionEvent ?? {
             record,
             sequence,
@@ -273,7 +276,7 @@ final class ExecutionTrackingService {
             } else if record.status == .executing && record.startedAt == nil {
                 record.startedAt = startedAt
                 record.canUndoUntil = startedAt.addingTimeInterval(
-                    TimeInterval(self.undoWindowHours() * 3_600)
+                    TimeInterval(max(0, self.undoWindowHours()) * 3_600)
                 )
             }
 
@@ -810,10 +813,6 @@ final class ExecutionTrackingService {
             throw ExecutionError.recordNotFound
         }
         return goal
-    }
-
-    private func undoWindowHours() -> Int {
-        max(0, MonthlyPlanningSettings.shared.undoGracePeriodHours)
     }
 
     private func nextCompletionSequence(for record: MonthlyExecutionRecord) -> Int {

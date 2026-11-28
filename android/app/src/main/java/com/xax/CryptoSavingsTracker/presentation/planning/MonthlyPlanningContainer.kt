@@ -1,12 +1,10 @@
 package com.xax.CryptoSavingsTracker.presentation.planning
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,7 +21,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,12 +73,11 @@ fun MonthlyPlanningContainer(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        MonthlyPlanningScreen(
-            navController = navController,
-            viewModel = planningViewModel
-        )
-
+    MonthlyPlanningScreen(
+        navController = navController,
+        snackbarHostState = snackbarHostState,
+        viewModel = planningViewModel
+    ) {
         MonthlyCycleActionStrip(
             cycleState = cycleState,
             isBusy = executionState.isBusy,
@@ -125,16 +121,7 @@ fun MonthlyPlanningContainer(
                     }
                 }
             },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(12.dp)
-        )
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 100.dp, start = 12.dp, end = 12.dp)
+            modifier = Modifier.padding(12.dp)
         )
     }
 }

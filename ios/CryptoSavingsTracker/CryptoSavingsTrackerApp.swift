@@ -10,7 +10,7 @@ import SwiftData
 #if os(macOS)
 import AppKit
 #endif
-#if os(iOS)
+#if canImport(UIKit)
 import UIKit
 #endif
 
@@ -26,27 +26,24 @@ struct CryptoSavingsTrackerApp: App {
     static let previewModelContainer: ModelContainer = PersistenceStackFactory.makePreviewContainer()
 
     private let bootstrapPlan: AppBootstrapPlan
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var persistenceController: PersistenceController
+    @State private var automationTask: Task<Void, Never>?
+    #if canImport(UIKit)
+    @UIApplicationDelegateAdaptor(FamilyShareAppDelegate.self) private var familyShareAppDelegate
+    #elseif os(macOS)
+    @NSApplicationDelegateAdaptor(FamilyShareAppDelegate.self) private var familyShareAppDelegate
+    #endif
 
     init() {
         let bootstrapPlan = BootstrapPolicyResolver.resolve()
         self.bootstrapPlan = bootstrapPlan
         bootstrapPlan.testHarnessPlan.applyLaunchDefaults()
         bootstrapPlan.persistenceBootstrap.run()
-        assert(
-            !bootstrapPlan.platformBridgePlan.shouldEnableAppDelegateBridge,
-            "BootstrapPolicyResolver must stay aligned with the removed app-root delegate bridge seam."
-        )
-        _persistenceController = StateObject(wrappedValue: PersistenceController.shared)
-
-        // Suppress haptic feedback warnings in iOS Simulator
-        #if targetEnvironment(simulator) && os(iOS)
-        // Disable haptic feedback system in simulator to prevent CHHapticPattern warnings
-        // These warnings are harmless but create console noise during development
-        if ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] != nil {
-            // Running in iOS Simulator - haptics don't work anyway
+        if bootstrapPlan.launchContext.runsProductionFeatures {
+            FamilyShareReconciliationBarrier.startObservingImports()
         }
-        #endif
+        _persistenceController = StateObject(wrappedValue: PersistenceController.shared)
 
         Task {
             await bootstrapPlan.monitoringPlan.startIfNeeded(throttler: StartupThrottler.shared) {
@@ -322,6 +319,9 @@ struct CryptoSavingsTrackerApp: App {
             #endif
         }
         .modelContainer(persistenceController.activeContainer)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            handleScenePhaseChange(phase)
+        }
         #if os(macOS)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1100, height: 700)
@@ -330,12 +330,42 @@ struct CryptoSavingsTrackerApp: App {
         #if os(macOS)
         // Settings window
         WindowGroup("Settings", id: "settings") {
-            SettingsView()
+            AppAppearanceHost {
+                SettingsView()
+            }
         }
         .modelContainer(persistenceController.activeContainer)
         .windowResizability(.contentSize)
         .defaultSize(width: 600, height: 400)
         #endif
+    }
+
+    @MainActor
+    private func handleScenePhaseChange(_ phase: ScenePhase) {
+        guard bootstrapPlan.launchContext.runsProductionFeatures else { return }
+        DIContainer.shared.familyShareAcceptanceCoordinator.handleScenePhaseChange(phase)
+        guard phase == .active, automationTask == nil else { return }
+        automationTask = Task {
+            defer { automationTask = nil }
+            await StartupThrottler.shared.waitForStartup()
+            guard scenePhase == .active else { return }
+            let context = persistenceController.activeMainContext
+            let scheduler = AutomationScheduler(modelContext: context)
+            do {
+                try await scheduler.checkAndExecuteAutomation()
+                try await scheduler.scheduleAutomationNotifications()
+            } catch {
+                AppLog.warning("Unable to refresh monthly automation: \(error)", category: .executionTracking)
+            }
+            let settings = MonthlyPlanningSettings.shared
+            let notifications = NotificationManager.shared
+            await notifications.refreshMonthlyPaymentReminders(
+                enabled: settings.notificationsEnabled,
+                paymentDay: settings.paymentDay,
+                daysBefore: settings.notificationDays
+            )
+            await notifications.restoreConfiguredGoalReminders(in: context)
+        }
     }
 
     @ViewBuilder

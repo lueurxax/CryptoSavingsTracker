@@ -10,12 +10,6 @@ final class VisualRuntimeAccessibilityUITests: XCTestCase {
             "UITEST_RESET_DATA",
             "UITEST_SEED_GOALS",
             "UITEST_UI_FLOW",
-            "-visual_system.debug_override.visual_system.wave1_planning",
-            "YES",
-            "-visual_system.debug_override.visual_system.wave2_dashboard",
-            "YES",
-            "-visual_system.debug_override.visual_system.wave3_settings",
-            "YES",
             "-ApplePersistenceIgnoreState",
             "YES"
         ]
@@ -35,7 +29,10 @@ final class VisualRuntimeAccessibilityUITests: XCTestCase {
         let startButton = app.buttons["startTrackingButton"]
         let budgetCard = app.otherElements["budgetSummaryCard"]
 
-        assertFlowSurfaceAvailable([planningNavBar, statusLabel, monthLabel, startButton, budgetCard])
+        XCTAssertTrue(planningNavBar.waitForExistence(timeout: 8))
+        XCTAssertTrue(statusLabel.waitForExistence(timeout: 8))
+        XCTAssertTrue(monthLabel.exists)
+        assertFlowSurfaceAvailable([startButton, budgetCard])
 
         assertScreenReaderLabels()
         assertFocusOrder(first: planningNavBar, second: startButton.exists ? startButton : monthLabel)
@@ -85,18 +82,9 @@ final class VisualRuntimeAccessibilityUITests: XCTestCase {
     }
 
     private func openPlanningFlow() {
-        if app.navigationBars["Monthly Planning"].exists {
-            return
-        }
-        let expandButton = app.buttons["planningWidgetExpandButton"]
-        if expandButton.waitForExistence(timeout: 3) {
-            expandButton.tap()
-        }
-        let viewPlanLink = app.buttons["viewMonthlyPlanLink"]
-        if viewPlanLink.waitForExistence(timeout: 3) {
-            viewPlanLink.tap()
-        }
-        _ = app.navigationBars["Monthly Planning"].waitForExistence(timeout: 2)
+        let planningTab = app.tabBars.buttons["Planning"]
+        XCTAssertTrue(planningTab.waitForExistence(timeout: 8))
+        planningTab.tap()
     }
 
     private func openDashboardFlow() {

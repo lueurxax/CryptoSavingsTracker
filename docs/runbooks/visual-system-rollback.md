@@ -2,7 +2,7 @@
 
 ## Scope
 
-Rollback procedure for `visual_system.wave1_planning`, `visual_system.wave2_dashboard`, `visual_system.wave3_settings`.
+Incident response for the unified Planning, Dashboard, and Settings interfaces.
 
 ## Trigger Conditions
 
@@ -13,8 +13,8 @@ Rollback procedure for `visual_system.wave1_planning`, `visual_system.wave2_dash
 ## Steps
 
 1. Confirm incident severity (`sev3`, `sev2`, `sev1`) and assign incident owner.
-2. Disable affected wave flag(s) through remote config.
-3. Verify fallback rendering on release-blocking flows:
+2. Prepare a build that reverts or fixes the affected UI.
+3. Verify rendering on release-blocking flows:
    - Planning,
    - Dashboard,
    - Settings critical rows.
@@ -22,11 +22,11 @@ Rollback procedure for `visual_system.wave1_planning`, `visual_system.wave2_dash
    - warning/error distinction preserved,
    - non-color cue still present,
    - explanatory copy remains visible.
-5. Publish incident update with ETA for fix-forward.
+5. Release the verified build and publish the incident update.
 
 ## SLA
 
-- Flag disable target: <= 1 business day after confirmed regression.
+- Recovery build target: within 1 business day after a confirmed regression.
 - `sev1` response target: <= 30 minutes.
 
 ## Communication Ownership
@@ -63,7 +63,7 @@ Template:
 
 1. Before/after screenshots.
 2. Gate failure links.
-3. Telemetry marker `vsu_wave_rollback_completed`.
+3. Recovery build version and verification results.
 
 ## Exit Criteria
 

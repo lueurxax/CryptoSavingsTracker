@@ -21,7 +21,7 @@ class StartupThrottler {
     }
 
     private var shouldBypassStartupThrottle: Bool {
-        launchContext.skipsStartupThrottle
+        !launchContext.runsProductionFeatures
     }
 
     func markStartupComplete() {

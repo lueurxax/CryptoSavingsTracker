@@ -19,51 +19,49 @@ final class AutomationScheduler {
     private let settings: MonthlyPlanningSettings
     private let notificationManager: NotificationManager
     private let executionTrackingService: ExecutionTrackingService
+    private let now: () -> Date
 
     // MARK: - Initialization
 
     init(settings: MonthlyPlanningSettings? = nil,
          notificationManager: NotificationManager? = nil,
-         modelContext: ModelContext) {
-        self.settings = settings ?? .shared
+         modelContext: ModelContext,
+         now: @escaping () -> Date = Date.init) {
+        let resolvedSettings = settings ?? .shared
+        self.settings = resolvedSettings
         self.notificationManager = notificationManager ?? .shared
-        self.executionTrackingService = ExecutionTrackingService(modelContext: modelContext)
+        self.now = now
+        self.executionTrackingService = ExecutionTrackingService(
+            modelContext: modelContext,
+            now: now,
+            undoWindowHours: { resolvedSettings.undoGracePeriodHours }
+        )
     }
 
     // MARK: - Public Methods
 
     /// Check if any automated transitions should occur and execute them
     func checkAndExecuteAutomation() async throws {
-        guard notificationManager.isAutomationSchedulerEnabled else { return }
-
-        let calendar = Calendar.current
-        let now = Date()
-        let components = calendar.dateComponents([.year, .month, .day], from: now)
-
-        guard let day = components.day else { return }
-
-        // Check for auto-start on 1st of month
+        let timestamp = now()
+        let calendar = PlanningMonthContract.storageCalendar
+        let monthLabel = MonthlyExecutionRecord.monthLabel(from: timestamp)
+        let day = calendar.component(.day, from: timestamp)
         if day == 1 && settings.autoStartEnabled {
-            try await attemptAutoStart()
+            try attemptAutoStart(monthLabel: monthLabel)
         }
-
-        // Check for auto-complete on last day of month
-        if isLastDayOfMonth(now) && settings.autoCompleteEnabled {
-            try await attemptAutoComplete()
+        if day == calendar.range(of: .day, in: .month, for: timestamp)?.last,
+           settings.autoCompleteEnabled {
+            try await attemptAutoComplete(monthLabel: monthLabel)
         }
     }
 
     /// Schedule notifications for upcoming automated transitions
     func scheduleAutomationNotifications() async throws {
-        guard notificationManager.isAutomationSchedulerEnabled else { return }
-        guard await notificationManager.requestPermission() else {
-            print("Notification permission not granted, skipping automation notifications")
-            return
-        }
-
-        // Cancel existing automation notifications
-        let identifiers = ["monthly-auto-start", "monthly-auto-complete"]
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+        notificationManager.removePendingNotificationRequests(
+            withIdentifiers: ["monthly-auto-start", "monthly-auto-complete"]
+        )
+        guard settings.autoStartEnabled || settings.autoCompleteEnabled else { return }
+        guard await notificationManager.notificationsAreAuthorized() else { return }
 
         // Schedule auto-start notification (if enabled)
         if settings.autoStartEnabled {
@@ -78,8 +76,8 @@ final class AutomationScheduler {
 
     // MARK: - Private Methods - Auto Start
 
-    private func attemptAutoStart() async throws {
-        let monthLabel = currentMonthLabel()
+    private func attemptAutoStart(monthLabel: String) throws {
+        guard try executionTrackingService.getActiveRecord() == nil else { return }
 
         // Check if already started
         let existingRecord = try executionTrackingService.getRecord(for: monthLabel)
@@ -88,8 +86,9 @@ final class AutomationScheduler {
             return
         }
 
-        // Fetch all plans and active goals
-        let planDescriptor = FetchDescriptor<MonthlyPlan>()
+        let planDescriptor = FetchDescriptor<MonthlyPlan>(
+            predicate: #Predicate { $0.monthLabel == monthLabel }
+        )
         let plans = try executionTrackingService.modelContext.fetch(planDescriptor)
 
         if plans.isEmpty {
@@ -97,9 +96,9 @@ final class AutomationScheduler {
             return
         }
 
-        // Fetch all goals
-        let goalDescriptor = FetchDescriptor<Goal>()
-        let goals = try executionTrackingService.modelContext.fetch(goalDescriptor)
+        let goals = try executionTrackingService.modelContext.fetch(GoalListQuery.activeDescriptor())
+        let goalIDs = Set(goals.map(\.id))
+        guard plans.contains(where: { goalIDs.contains($0.goalId) }) else { return }
 
         // Start tracking
         let record = try executionTrackingService.startTracking(
@@ -107,12 +106,6 @@ final class AutomationScheduler {
             from: plans,
             goals: goals
         )
-
-        // Set grace period
-        if settings.undoGracePeriodHours > 0 {
-            let gracePeriod = TimeInterval(settings.undoGracePeriodHours * 3600)
-            record.canUndoUntil = Date().addingTimeInterval(gracePeriod)
-        }
 
         print("Auto-started tracking for \(monthLabel) with \(settings.undoGracePeriodHours)h grace period")
 
@@ -124,8 +117,8 @@ final class AutomationScheduler {
     }
 
     private func scheduleAutoStartNotification() async throws {
-        let calendar = Calendar.current
-        let now = Date()
+        let calendar = PlanningMonthContract.storageCalendar
+        let now = now()
 
         // Get first day of next month
         guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: now),
@@ -134,13 +127,13 @@ final class AutomationScheduler {
         }
 
         // Schedule notification for 8:00 AM on first of month
-        var components = calendar.dateComponents([.year, .month, .day], from: firstOfNextMonth)
+        var components = calendar.dateComponents([.year, .month, .day, .timeZone], from: firstOfNextMonth)
         components.hour = 8
         components.minute = 0
 
         let content = UNMutableNotificationContent()
-        content.title = "Monthly Planning Started"
-        content.body = "Your monthly savings plan has been automatically started. Open the app to review."
+        content.title = "Start Monthly Tracking"
+        content.body = "Open the app to start tracking your monthly savings plan."
         content.sound = .default
         content.categoryIdentifier = "MONTHLY_AUTO_START"
 
@@ -151,15 +144,13 @@ final class AutomationScheduler {
             trigger: trigger
         )
 
-        try await UNUserNotificationCenter.current().add(request)
+        try await notificationManager.addPendingNotificationRequest(request)
         print("Scheduled auto-start notification for \(components)")
     }
 
     // MARK: - Private Methods - Auto Complete
 
-    private func attemptAutoComplete() async throws {
-        let monthLabel = currentMonthLabel()
-
+    private func attemptAutoComplete(monthLabel: String) async throws {
         // Check if there's an active execution
         let existingRecord = try executionTrackingService.getRecord(for: monthLabel)
         guard let record = existingRecord, record.status == .executing else {
@@ -170,24 +161,13 @@ final class AutomationScheduler {
         // Mark month as complete
         try await executionTrackingService.markComplete(record)
 
-        // Set grace period
-        if settings.undoGracePeriodHours > 0 {
-            let gracePeriod = TimeInterval(settings.undoGracePeriodHours * 3600)
-            record.canUndoUntil = Date().addingTimeInterval(gracePeriod)
-        }
-
         print("Auto-completed month \(monthLabel) with \(settings.undoGracePeriodHours)h grace period")
 
-        // Post notification for UI updates
-        NotificationCenter.default.post(
-            name: .monthlyExecutionAutoCompleted,
-            object: record
-        )
     }
 
     private func scheduleAutoCompleteNotification() async throws {
-        let calendar = Calendar.current
-        let now = Date()
+        let calendar = PlanningMonthContract.storageCalendar
+        let now = now()
 
         // Get last day of current month
         guard let endOfMonth = calendar.date(byAdding: .month, value: 1, to: now),
@@ -197,13 +177,14 @@ final class AutomationScheduler {
         }
 
         // Schedule notification for 8:00 PM on last day of month
-        var components = calendar.dateComponents([.year, .month, .day], from: lastOfCurrentMonth)
+        var components = calendar.dateComponents([.year, .month, .day, .timeZone], from: lastOfCurrentMonth)
         components.hour = 20
         components.minute = 0
+        guard let scheduledDate = calendar.date(from: components), scheduledDate > now else { return }
 
         let content = UNMutableNotificationContent()
-        content.title = "Monthly Planning Completed"
-        content.body = "Your monthly savings plan has been automatically completed. Open the app to review your progress."
+        content.title = "Complete Monthly Tracking"
+        content.body = "Open the app to complete tracking and review your progress."
         content.sound = .default
         content.categoryIdentifier = "MONTHLY_AUTO_COMPLETE"
 
@@ -214,35 +195,16 @@ final class AutomationScheduler {
             trigger: trigger
         )
 
-        try await UNUserNotificationCenter.current().add(request)
+        try await notificationManager.addPendingNotificationRequest(request)
         print("Scheduled auto-complete notification for \(components)")
     }
 
-    // MARK: - Helper Methods
 
-    private func currentMonthLabel() -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM"
-        return formatter.string(from: Date())
-    }
-
-    private func isLastDayOfMonth(_ date: Date) -> Bool {
-        let calendar = Calendar.current
-        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: date) else {
-            return false
-        }
-
-        let todayMonth = calendar.component(.month, from: date)
-        let tomorrowMonth = calendar.component(.month, from: tomorrow)
-
-        return todayMonth != tomorrowMonth
-    }
 }
 
 // MARK: - Notification Names
 
 extension Notification.Name {
     static let monthlyExecutionAutoStarted = Notification.Name("monthlyExecutionAutoStarted")
-    static let monthlyExecutionAutoCompleted = Notification.Name("monthlyExecutionAutoCompleted")
     static let monthlyExecutionCompleted = Notification.Name("monthlyExecutionCompleted")
 }

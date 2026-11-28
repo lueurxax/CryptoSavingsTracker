@@ -5,7 +5,7 @@
 | Metadata | Value |
 |----------|-------|
 | Status | ✅ Current |
-| Last Updated | 2026-04-18 |
+| Last Updated | 2026-11-28 |
 | Platform | iOS |
 | Audience | All |
 
@@ -13,7 +13,7 @@
 
 Operational release gate for `CloudKit Read-Only Family Sharing` on iPhone/iPad.
 
-This runbook also gates the `Shared Goals Freshness Sync` rollout. Treat freshness regressions as trust regressions, not cosmetic issues.
+This runbook also covers Shared Goals Freshness Sync. Treat freshness regressions as trust regressions.
 
 ## Rollout thresholds
 
@@ -203,20 +203,6 @@ Response:
 4. If rebuild succeeds, verify the namespace returns to `active` or the correct empty state.
 5. If rebuild fails again, keep the namespace fail-closed and escalate with the redacted namespace identifier.
 
-## Rollback teardown verification
-
-Symptoms:
-
-1. Rollout flag is disabled but freshness timers or observer-driven publishes continue.
-2. Invitee UI flashes into a new error state immediately after disablement.
-
-Response:
-
-1. Verify one and only one `family_share_freshness_rollback` event for the disable transition.
-2. Confirm the rollback payload contains discarded dirty-event and active-timer counts.
-3. Confirm cached invitee UI remains stable after disablement; it must not flash or clear.
-4. If new auto-publishes or refresh timers still fire after disablement, treat it as release-blocking.
-
 ## Revoked share still visible locally
 
 Symptoms:
@@ -234,7 +220,6 @@ Response:
 
 ## Rollback posture
 
-1. Kill-switch semantics are unchanged in this release train; disabling the entry point only blocks new entry.
-2. Existing accepted shares must be evaluated against the current release behavior before deciding on rollback.
-3. If thresholds remain breached after entry-point disablement, prepare and ship a hotfix.
-4. Capture only redacted namespace identifiers, lifecycle states, and coarse reason codes in incident notes.
+1. Verify the current behavior for existing shares and new invitations.
+2. If thresholds remain breached, prepare and verify a recovery build.
+3. Capture redacted namespace identifiers, lifecycle states, and coarse reason codes in incident notes.

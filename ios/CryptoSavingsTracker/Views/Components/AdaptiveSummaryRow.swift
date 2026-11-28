@@ -52,7 +52,13 @@ struct AdaptiveSummaryRow: View {
     private var valueText: some View {
         Text(value)
             .font(.callout)
+            #if os(macOS)
+            .fontWeight(.medium)
+            .monospacedDigit()
+            .foregroundStyle(AccessibleColors.primaryText)
+            #else
             .foregroundStyle(AccessibleColors.secondaryText)
+            #endif
             .lineLimit(valueLineLimit)
             .truncationMode(valueTruncationMode)
             .fixedSize(horizontal: false, vertical: true)

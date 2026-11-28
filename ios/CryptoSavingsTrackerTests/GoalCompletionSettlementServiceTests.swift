@@ -9,7 +9,7 @@ struct GoalCompletionSettlementServiceTests {
         var cancelledGoalIDs: [UUID] = []
 
         init() {
-            super.init(runtimeMode: .publicMVP, isUITestRunProvider: { false })
+            super.init(suppressNotifications: { true })
         }
 
         override func cancelNotifications(for goal: Goal) async {

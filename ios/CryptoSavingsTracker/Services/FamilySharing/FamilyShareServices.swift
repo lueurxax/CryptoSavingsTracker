@@ -48,14 +48,6 @@ protocol FamilyShareNamespaceManaging {
     func stateSnapshot() async -> FamilyShareNamespaceActorSnapshot
 }
 
-protocol FamilyShareSceneAccepting: AnyObject {
-    func acceptInvitation(_ metadata: CKShare.Metadata)
-
-#if canImport(UIKit)
-    func acceptPendingInvitation(from connectionOptions: UIScene.ConnectionOptions)
-#endif
-}
-
 struct FamilySharePublicationResult: Codable, Equatable, Sendable {
     let namespaceID: FamilyShareNamespaceID
     let projectionVersion: Int
@@ -897,12 +889,6 @@ final class FamilyShareProjectionPublishCoordinator {
 }
 
 @MainActor
-final class FamilyShareSceneBridgeHub {
-    static let shared = FamilyShareSceneBridgeHub()
-    weak var acceptanceSink: (any FamilyShareSceneAccepting)?
-}
-
-@MainActor
 final class FamilyShareOwnerIdentityStore {
     private enum Keys {
         static let ownerID = "familyShare.ownerID"
@@ -974,7 +960,7 @@ final class FamilyShareOwnerIdentityStore {
 }
 
 @MainActor
-final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareSceneAccepting {
+final class FamilyShareAcceptanceCoordinator: ObservableObject {
     @Published private(set) var latestAcceptanceSnapshot: FamilyShareInvitationMetadataSnapshot?
     @Published private(set) var latestConnectionOptionsSnapshot: FamilyShareInvitationMetadataSnapshot?
     @Published private(set) var lastSeededScenario: FamilyShareTestScenario?
@@ -996,7 +982,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
     private let seeder: FamilyShareTestSeeder
     private let identityStore: FamilyShareOwnerIdentityStore
     private let cloudSync: FamilyShareCloudSyncing?
-    private let rollout: FamilyShareRollout
     private let telemetry: FamilyShareTelemetryTracking
     private let namespaceExecutionHub: FamilyShareNamespaceExecutionHub
     private let activeGoalsProvider: () throws -> [Goal]
@@ -1020,7 +1005,7 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
     private let autoRepublishCoordinator: FamilyShareProjectionAutoRepublishCoordinator
     private let mutationObserver: FamilyShareProjectionMutationObserver
     private let inviteeRefreshScheduler: FamilyShareInviteeRefreshScheduler
-    private let rateRefreshDriver: FamilyShareForegroundRateRefreshDriver?
+    private let rateRefreshDriver: FamilyShareForegroundRateRefreshDriver
     private let rateDriftEvaluator: FamilyShareRateDriftEvaluator
     private var freshnessPipelineActive = false
     private var ownerFreshnessPipelineActive = false
@@ -1085,7 +1070,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
         seeder: FamilyShareTestSeeder? = nil,
         identityStore: FamilyShareOwnerIdentityStore? = nil,
         cloudSync: FamilyShareCloudSyncing? = nil,
-        rollout: FamilyShareRollout = .shared,
         telemetry: FamilyShareTelemetryTracking = FamilyShareTelemetryTracker(),
         activeGoalsProvider: (() throws -> [Goal])? = nil,
         exchangeRateService: ExchangeRateServiceProtocol? = nil,
@@ -1122,7 +1106,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
         self.seeder = seeder ?? FamilyShareTestSeeder(registry: resolvedRegistry)
         self.identityStore = resolvedIdentityStore
         self.cloudSync = cloudSync
-        self.rollout = rollout
         self.telemetry = telemetry
         self.namespaceExecutionHub = FamilyShareNamespaceExecutionHub()
         self.exchangeRateService = resolvedExchangeRateService
@@ -1150,24 +1133,15 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
         self.autoRepublishCoordinator = FamilyShareProjectionAutoRepublishCoordinator(
             namespaceKey: nsKey,
             scheduler: autoRepublishScheduler,
-            dirtyStateStore: autoRepublishDirtyStateStore,
-            rollout: rollout
+            dirtyStateStore: autoRepublishDirtyStateStore
         )
-        self.mutationObserver = FamilyShareProjectionMutationObserver(rollout: rollout)
-        self.inviteeRefreshScheduler = FamilyShareInviteeRefreshScheduler(rollout: rollout)
-        self.rateDriftEvaluator = FamilyShareRateDriftEvaluator(rollout: rollout)
+        self.mutationObserver = FamilyShareProjectionMutationObserver()
+        self.inviteeRefreshScheduler = FamilyShareInviteeRefreshScheduler()
+        self.rateDriftEvaluator = FamilyShareRateDriftEvaluator()
 
-        // Rate refresh driver needs ExchangeRateService — use DIContainer if available
-        if rollout.isFreshnessPipelineEnabled() {
-            self.rateRefreshDriver = FamilyShareForegroundRateRefreshDriver(
-                exchangeRateService: resolvedExchangeRateService,
-                rollout: rollout
-            )
-        } else {
-            self.rateRefreshDriver = nil
-        }
-
-        FamilyShareSceneBridgeHub.shared.acceptanceSink = self
+        self.rateRefreshDriver = FamilyShareForegroundRateRefreshDriver(
+            exchangeRateService: resolvedExchangeRateService
+        )
 
         if startsInitialRefreshTask {
             initialRefreshTask = Task { [weak self] in
@@ -1179,8 +1153,7 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
     }
 
     /// Wire the freshness pipeline into production lifecycle.
-    private func startFreshnessPipeline() async {
-        guard rollout.isFreshnessPipelineEnabled() else { return }
+    private func startFreshnessPipeline() {
         guard freshnessPipelineActive == false else { return }
         freshnessPipelineActive = true
 
@@ -1198,14 +1171,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
     private func reconcileOwnerFreshnessPipeline(
         for ownerState: FamilyShareOwnerViewState
     ) async {
-        guard rollout.isFreshnessPipelineEnabled() else {
-            await teardownOwnerFreshnessPipelineIfNeeded(
-                preservingAutomaticDirtyState: false,
-                forceCoordinatorTeardown: true,
-                cause: "rolloutDisabled"
-            )
-            return
-        }
         guard explicitShareInProgress == false else {
             return
         }
@@ -1246,7 +1211,7 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
 
     private func startOwnerFreshnessPipelineIfNeeded() async {
         guard ownerFreshnessPipelineActive == false else {
-            rateRefreshDriver?.start()
+            rateRefreshDriver.start()
             return
         }
         let startEpoch = ownerPublicationEpoch
@@ -1326,9 +1291,9 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
         }
 
         if shouldRunOwnerRateRefreshDriver(for: ownerState) {
-            rateRefreshDriver?.start()
+            rateRefreshDriver.start()
         } else {
-            rateRefreshDriver?.suspend()
+            rateRefreshDriver.suspend()
         }
     }
 
@@ -1451,17 +1416,11 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
     private func performRefreshPass(
         lifecycleAuthorityGeneration: Int
     ) async {
-        guard rollout.isEnabled() else {
-            await teardownFreshnessPipelineIfNeeded()
-            return
-        }
         guard revocationTombstoneStore.isPending(namespaceKey: ownerNamespaceID.namespaceKey) == false else {
             await holdOwnerLifecycleInactiveWhileRevocationIsPending()
             return
         }
-        if rollout.isFreshnessPipelineEnabled(), freshnessPipelineActive == false {
-            await startFreshnessPipeline()
-        }
+        startFreshnessPipeline()
         do {
             let namespaceIDs = registry.allNamespaceIDs()
             for namespaceID in namespaceIDs {
@@ -1990,10 +1949,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
         guard revocationGeneration == explicitShareRevocationGeneration else {
             return false
         }
-        guard rollout.isEnabled() else {
-            latestErrorMessage = FamilyShareCloudKitError.rolloutDisabled.localizedDescription
-            return false
-        }
         guard goalSnapshots.isEmpty == false else {
             latestErrorMessage = "Add at least one goal before sharing with family."
             return false
@@ -2156,10 +2111,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
     }
 
     func manageParticipants() async {
-        guard rollout.isEnabled() else {
-            latestErrorMessage = FamilyShareCloudKitError.rolloutDisabled.localizedDescription
-            return
-        }
         guard ownerState.lifecycleState != .notShared else {
             latestErrorMessage = "Share your goals first before managing participants."
             return
@@ -2190,16 +2141,11 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
     }
 
     func refreshFamilyAccessOwnerData(currentGoals: [Goal]) async {
-        guard rollout.isEnabled() else {
-            latestErrorMessage = FamilyShareCloudKitError.rolloutDisabled.localizedDescription
-            return
-        }
 
         updateSharedGoalsCache(currentGoals)
         await refreshAllState()
 
-        if rollout.isFreshnessPipelineEnabled(),
-           currentGoals.isEmpty == false,
+        if currentGoals.isEmpty == false,
            shouldRunOwnerRateRefreshDriver(for: ownerState) {
             do {
                 await configureAutoRepublishCoordinator()
@@ -2213,10 +2159,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
     }
 
     func noteOwnerParticipantsDidChange() async {
-        guard rollout.isFreshnessPipelineEnabled() else {
-            await refreshAllState()
-            return
-        }
         await refreshAllState()
         guard shouldRunOwnerRateRefreshDriver(for: ownerState) else {
             return
@@ -2394,12 +2336,11 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
             return
         }
 
-        guard rollout.isFreshnessPipelineEnabled() else { return }
 
         switch scenePhase {
         case .active:
             if shouldRunOwnerRateRefreshDriver(for: ownerState) {
-                rateRefreshDriver?.start()
+                rateRefreshDriver.start()
             }
             #if DEBUG
             let isSeededUITestScenario = UITestFlags.familyShareScenario != nil
@@ -2419,7 +2360,7 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
                 inviteeRefreshScheduler.onForegroundEntry(namespaceKeys: inviteeNamespaceKeys)
             }
         case .background:
-            rateRefreshDriver?.suspend()
+            rateRefreshDriver.suspend()
         case .inactive:
             break
         @unknown default:
@@ -2489,7 +2430,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
     }
 
     func acceptInvitation(_ metadata: CKShare.Metadata) {
-        guard rollout.isEnabled() else { return }
         let snapshot = FamilyShareInvitationMetadataSnapshot(metadata: metadata)
         latestAcceptanceSnapshot = snapshot
         Task { [weak self] in
@@ -2924,20 +2864,9 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject, FamilyShareScene
         )
         mutationObserver.teardown()
         await rateDriftEvaluator.teardown()
-        rateRefreshDriver?.teardown()
+        rateRefreshDriver.teardown()
         ownerFreshnessPipelineActive = false
         ownerAutoRepublishConfigured = false
-    }
-
-    private func teardownFreshnessPipelineIfNeeded() async {
-        await teardownOwnerFreshnessPipelineIfNeeded(
-            preservingAutomaticDirtyState: false,
-            forceCoordinatorTeardown: true,
-            cause: "fullPipelineTeardown"
-        )
-        guard freshnessPipelineActive else { return }
-        inviteeRefreshScheduler.teardown()
-        freshnessPipelineActive = false
     }
 
     private func refreshNamespace(_ namespaceID: FamilyShareNamespaceID) async -> FamilyShareRefreshResult {
@@ -3670,20 +3599,6 @@ extension FamilyShareInvitationMetadataSnapshot {
             hierarchicalRootZoneName: metadata.hierarchicalRootRecordID?.zoneID.zoneName,
             hierarchicalRootZoneOwnerName: metadata.hierarchicalRootRecordID?.zoneID.ownerName
         )
-    }
-}
-#endif
-
-#if canImport(UIKit)
-@MainActor
-final class FamilyShareSceneDelegateBridge: NSObject, UIWindowSceneDelegate {
-    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        guard connectionOptions.cloudKitShareMetadata != nil else { return }
-        FamilyShareSceneBridgeHub.shared.acceptanceSink?.acceptPendingInvitation(from: connectionOptions)
-    }
-
-    func windowScene(_ windowScene: UIWindowScene, userDidAcceptCloudKitShareWith cloudKitShareMetadata: CKShare.Metadata) {
-        FamilyShareSceneBridgeHub.shared.acceptanceSink?.acceptInvitation(cloudKitShareMetadata)
     }
 }
 #endif

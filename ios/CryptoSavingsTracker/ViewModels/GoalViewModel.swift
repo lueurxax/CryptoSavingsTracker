@@ -73,10 +73,12 @@ class GoalViewModel: ObservableObject, ErrorAwareViewModel {
         isLoading = true
         viewState = .loading
 
-        // Add small delay to show loading state properly
+        #if !os(macOS)
+        // Add small delay to show loading state properly.
         if currentTotal == 0 && progress == 0 {
             try? await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
         }
+        #endif
 
         let result = await calculateCurrentTotal(for: refreshGoal)
         let total = result.total

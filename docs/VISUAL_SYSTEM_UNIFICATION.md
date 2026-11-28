@@ -306,27 +306,11 @@ Failure on any budget blocks wave promotion.
 2. Co-approver: Design Lead.
 3. Delegates: iOS Lead, Android Lead.
 
-### Feature flags
+### Runtime and rollback
 
-1. `visual_system.wave1_planning`
-2. `visual_system.wave2_dashboard`
-3. `visual_system.wave3_settings`
+Planning, Dashboard, and Settings use the unified visual system by default. Recover from a regression with a verified build that reverts or fixes the affected surface. See the [rollback runbook](runbooks/visual-system-rollback.md).
 
-Provider chain: `release default -> remote config -> debug override`.
-
-### Rollback
-
-- Rollback SLA: disable affected wave in <= 1 business day after confirmed regression.
-- Sev1 emergency: <= 30 minutes.
-- Runbook: `docs/runbooks/visual-system-rollback.md`.
-- Rollback drill cadence: monthly while migration active.
-- Telemetry schema: `docs/testing/visual-system-rollout-telemetry-schema.v1.json`.
-
-### Observability events
-
-- `vsu_flag_evaluated`
-- `vsu_wave_rollback_triggered`
-- `vsu_wave_rollback_completed`
+The existing wave bundles preserve the rollout drill evidence and telemetry schema used during the migration.
 
 ### Escalation ladder
 
@@ -401,7 +385,6 @@ python3 scripts/validate_visual_wave_bundle.py --wave ${VISUAL_SYSTEM_WAVE}
 |-----------|------|
 | Visual component tokens | `ios/CryptoSavingsTracker/Utilities/VisualComponentTokens.swift` |
 | Accessible colors | `ios/CryptoSavingsTracker/Utilities/AccessibleColors.swift` |
-| Visual system rollout flags | `ios/CryptoSavingsTracker/Utilities/VisualSystemRollout.swift` |
 | SwiftLint config | `ios/.swiftlint.yml` |
 
 ### Android implementation

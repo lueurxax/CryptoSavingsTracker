@@ -28,58 +28,32 @@ struct ReminderConfigurationView: View {
         }
     }
     
-    private var defaultReminderTime: Date {
+    static var defaultReminderTime: Date {
         let calendar = Calendar.current
         return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
     }
     
-    private var nextReminderPreview: String? {
-        guard isEnabled, let time = reminderTime else { return nil }
-        
-        // Use first reminder date if set, otherwise use start date
-        let baseDate = firstReminderDate ?? startDate
-        let calendar = Calendar.current
-        let timeComponents = calendar.dateComponents([.hour, .minute], from: time)
-        let hour = timeComponents.hour ?? 9
-        let minute = timeComponents.minute ?? 0
-        
-        if let nextDate = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: baseDate) {
-            let formatter = DateFormatter()
-            formatter.dateStyle = .medium
-            formatter.timeStyle = .short
-            return formatter.string(from: nextDate)
-        }
-        
-        return "No upcoming reminders"
+    private var upcomingDates: [Date] {
+        guard isEnabled, let reminderTime else { return [] }
+        return frequency.upcomingDates(
+            startingOn: max(firstReminderDate ?? startDate, startDate),
+            at: reminderTime,
+            through: deadline
+        )
     }
-    
-    private func calculateTotalReminders() -> Int {
-        guard isEnabled, let _ = reminderTime else { return 0 }
-        
-        let calendar = Calendar.current
-        var count = 0
-        var currentDate = firstReminderDate ?? startDate
-        
-        while currentDate <= deadline {
-            count += 1
-            guard let nextDate = calendar.date(byAdding: frequency.dateComponents, to: currentDate) else { break }
-            currentDate = nextDate
-        }
-        
-        return count
-    }
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             // Enable/Disable Toggle
             Toggle("Enable Reminders", isOn: $isEnabled)
                 .toggleStyle(SwitchToggleStyle())
                 .accessibilityHint("Turn on to receive periodic reminders about your savings goal")
-                .onChange(of: isEnabled) { _, newValue in
-                    if newValue && reminderTime == nil {
-                        reminderTime = defaultReminderTime
-                    } else if !newValue {
+                .onChange(of: isEnabled) { _, enabled in
+                    if enabled {
+                        reminderTime = reminderTime ?? Self.defaultReminderTime
+                    } else {
                         reminderTime = nil
+                        firstReminderDate = nil
                     }
                 }
             
@@ -109,7 +83,7 @@ struct ReminderConfigurationView: View {
                         DatePicker(
                             "Time",
                             selection: Binding(
-                                get: { reminderTime ?? defaultReminderTime },
+                                get: { reminderTime ?? Self.defaultReminderTime },
                                 set: { newTime in
                                     reminderTime = newTime
                                 }
@@ -129,7 +103,10 @@ struct ReminderConfigurationView: View {
                         DatePicker(
                             "First Reminder Date",
                             selection: Binding(
-                                get: { firstReminderDate ?? startDate },
+                                get: {
+                                    min(max(firstReminderDate ?? startDate, safeDateRange.lowerBound),
+                                        safeDateRange.upperBound)
+                                },
                                 set: { newDate in
                                     firstReminderDate = newDate
                                 }
@@ -179,12 +156,13 @@ struct ReminderConfigurationView: View {
                                 Spacer()
                             }
                             
-                            if let preview = nextReminderPreview {
+                            let upcomingDates = self.upcomingDates
+                            if let nextDate = upcomingDates.first {
                                 HStack {
                                     Text("Next:")
                                         .font(.caption)
                                         .foregroundColor(.secondary)
-                                    Text(preview)
+                                    Text(nextDate.formatted(date: .abbreviated, time: .shortened))
                                         .font(.caption)
                                         .fontWeight(.medium)
                                         .foregroundColor(.accessiblePrimary)
@@ -192,10 +170,10 @@ struct ReminderConfigurationView: View {
                                 }
                             }
                             
-                            let totalReminders = calculateTotalReminders()
+                            let totalReminders = upcomingDates.count
                             if totalReminders > 0 {
                                 HStack {
-                                    Text("Total:")
+                                    Text("Upcoming:")
                                         .font(.caption)
                                         .foregroundColor(.secondary)
                                     Text("\(totalReminders) reminder\(totalReminders == 1 ? "" : "s")")

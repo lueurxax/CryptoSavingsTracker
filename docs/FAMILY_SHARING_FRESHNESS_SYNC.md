@@ -117,14 +117,9 @@ Invitee freshness state is driven by [`FamilyShareInviteeRefreshScheduler`](../i
 
 On successful refresh, the coordinator rehydrates the namespace cache and the UI recomputes the freshness label from the new projection metadata.
 
-### Rollout and Teardown
+### Runtime Lifecycle
 
-The freshness pipeline is controlled by both the rollout flag and the runtime boundary:
-
-- [`FamilyShareRollout.flagEnabled`](../ios/CryptoSavingsTracker/Utilities/FamilySharing/FamilyShareRollout.swift)
-- [`HiddenRuntimeMode.current.allowsFamilySharing`](../ios/CryptoSavingsTracker/Utilities/MVPContainmentRuntime.swift)
-
-If the rollout is disabled or the runtime mode is `publicMVP`, the coordinator does not start owner mutation observation, foreground rate refresh, rate-drift evaluation, or invitee refresh scheduling. Rollback behavior and validation live in [runbooks/family-sharing-release-gate.md](runbooks/family-sharing-release-gate.md).
+The coordinator starts mutation observation, foreground rate refresh, rate-drift evaluation, and invitee refresh scheduling as part of Family Sharing. CloudKit availability, share permissions, and foreground state govern the corresponding work. See the [release and incident runbook](runbooks/family-sharing-release-gate.md).
 
 ## Data Contract
 
@@ -192,7 +187,6 @@ For production wiring, start here:
 
 - [`FamilyShareServices.swift`](../ios/CryptoSavingsTracker/Services/FamilySharing/FamilyShareServices.swift)
 - [`CryptoSavingsTrackerApp.swift`](../ios/CryptoSavingsTracker/CryptoSavingsTrackerApp.swift)
-- [`FamilyShareRollout.swift`](../ios/CryptoSavingsTracker/Utilities/FamilySharing/FamilyShareRollout.swift)
 
 For storage and transport:
 

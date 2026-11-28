@@ -42,6 +42,8 @@ class CoinGeckoService: CoinGeckoServiceProtocol {
     }
     
     private static func loadAPIKey() -> String {
+        guard KeychainManager.usesProviderCredentials else { return "YOUR_COINGECKO_API_KEY" }
+
         guard let path = Bundle.main.path(forResource: "Config", ofType: "plist"),
               let plist = NSDictionary(contentsOfFile: path),
               let key = plist["CoinGeckoAPIKey"] as? String else {

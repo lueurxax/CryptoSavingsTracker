@@ -66,37 +66,33 @@ struct MVPContainmentContractTests {
         #expect(!emptyDetailView.contains("MonthlyPlanningWidget"))
     }
 
-    @Test("App startup omits retired startup hooks and goal comparison scene")
-    func appStartupExcludesRetiredHooks() throws {
+    @Test("App startup restores feature lifecycle without prompting for notifications")
+    func appStartupRestoresFeatureLifecycle() throws {
         let root = repositoryRoot()
         let appSource = try readSource(root, "ios/CryptoSavingsTracker/CryptoSavingsTrackerApp.swift")
 
         #expect(!appSource.contains("NotificationManager.shared.requestPermission"))
         #expect(!appSource.contains("backfillCompletionEventsIfNeeded"))
-        #expect(!appSource.contains("AutomationScheduler"))
-        #expect(!appSource.contains("checkAutomation()"))
-        #expect(!appSource.contains("FamilyShareReconciliationBarrier.startObservingImports"))
-        #expect(!appSource.contains("handleScenePhaseChange"))
+        #expect(appSource.contains("AutomationScheduler"))
+        #expect(appSource.contains("FamilyShareReconciliationBarrier.startObservingImports"))
+        #expect(appSource.contains("handleScenePhaseChange"))
         #expect(!appSource.contains("WindowGroup(\"Goal Comparison\""))
-        #expect(!appSource.contains("@UIApplicationDelegateAdaptor(FamilyShareAppDelegate.self)"))
+        #expect(appSource.contains("@UIApplicationDelegateAdaptor(FamilyShareAppDelegate.self)"))
     }
 
-    @Test("Retained MVP routes exclude migration chrome and hidden settings destinations")
-    @MainActor
-    func retainedRoutesExcludeMigrationChromeAndHiddenDestinations() throws {
+    @Test("Current routes expose Sync & Sharing and exclude retired migration routes")
+    func currentRoutesExposeSyncAndSharing() throws {
         let root = repositoryRoot()
         let contentView = try readSource(root, "ios/CryptoSavingsTracker/Views/ContentView.swift")
         let settingsView = try readSource(root, "ios/CryptoSavingsTracker/Views/Settings/SettingsView.swift")
         let dashboardView = try readSource(root, "ios/CryptoSavingsTracker/Views/DashboardView.swift")
-        let publicGateway = RuntimeSettingsSyncSharingGateway(runtimeMode: .publicMVP)
 
         #expect(!contentView.contains("refreshAllState"))
         #expect(!settingsView.contains("refreshAllState"))
         #expect(!settingsView.contains("FamilyAccessView"))
         #expect(!settingsView.contains("LocalBridgeSyncView"))
-        #expect(publicGateway.isSyncSharingSectionEnabled == false)
-        #expect(!publicGateway.rows.contains { $0.accessibilityIdentifier == "settings.cloudkit.familyAccessRow" })
-        #expect(!publicGateway.rows.contains { $0.accessibilityIdentifier == "settings.cloudkit.localBridgeSyncRow" })
+        #expect(settingsView.contains("settingsSection(\"Sync & Sharing\""))
+        #expect(!settingsView.contains("isSyncSharingSectionEnabled"))
         #expect(!settingsView.contains("CSVExportService"))
         #expect(!settingsView.contains("MonthlyPlanningSettingsView"))
         #expect(!dashboardView.contains("RetiredFeatureTransitionCoordinator"))
@@ -113,7 +109,8 @@ struct MVPContainmentContractTests {
         #expect(goalsListView.contains("Getting Started"))
         #expect(!goalsListView.contains("Focused MVP"))
         #expect(!settingsView.contains("support.cryptosavingstracker.app/mvp"))
-        #expect(settingsView.contains("https://support.cryptosavingstracker.app"))
+        #expect(settingsView.contains("https://lueurxax.github.io/CryptoSavingsTracker/support/"))
+        #expect(settingsView.contains("https://lueurxax.github.io/CryptoSavingsTracker/privacy/"))
     }
 
     @Test("Root dashboard uses the fixed MVP contract and excludes legacy customization paths")
@@ -233,8 +230,8 @@ struct MVPContainmentContractTests {
         #expect(assetDetailView.contains("publicCryptoTrackingStatus"))
     }
 
-    @Test("Goal edit flow delegates retired reminder cleanup to its mutation boundary")
-    func goalEditFlowExcludesPlannerAndReminderRevival() throws {
+    @Test("Goal edits restore reminder configuration on discard and schedule after saving")
+    func goalEditFlowSupportsReminderConfiguration() throws {
         let root = repositoryRoot()
         let goalEditViewModel = try readSource(root, "ios/CryptoSavingsTracker/ViewModels/GoalEditViewModel.swift")
         let editGoalView = try readSource(root, "ios/CryptoSavingsTracker/Views/EditGoalView.swift")
@@ -246,12 +243,12 @@ struct MVPContainmentContractTests {
         #expect(!goalEditViewModel.contains("recalculateMonthlyPlan"))
         #expect(!goalEditViewModel.contains("makeMonthlyPlanService"))
         #expect(!goalEditViewModel.contains("planNeedsRecalculation"))
-        #expect(!goalEditViewModel.contains("originalSnapshot.reminderFrequency"))
-        #expect(!goalEditViewModel.contains("originalSnapshot.reminderTime"))
+        #expect(goalEditViewModel.contains("originalSnapshot.reminderFrequency"))
+        #expect(goalEditViewModel.contains("originalSnapshot.reminderTime"))
         #expect(!goalEditViewModel.contains("notificationUpdateFailed"))
-        #expect(mutationServices.contains("goal.clearRetiredReminderState()"))
+        #expect(mutationServices.contains("await notificationManager.scheduleReminders(for: goal)"))
         #expect(editGoalView.contains("Basic Information"))
-        #expect(!editGoalView.contains("ReminderConfigurationView"))
+        #expect(editGoalView.contains("ReminderConfigurationView"))
     }
 
     @Test("Retained onboarding and goal detail copy exclude reminder-era messaging")
@@ -333,18 +330,23 @@ struct MVPContainmentContractTests {
 
         #expect(!addTransactionView.contains("scheduleReminders"))
         #expect(!addTransactionView.contains("NotificationManager.shared"))
-        #expect(!mutationServices.contains("scheduleReminders(for: goal)"))
+        let transactionStart = try #require(mutationServices.range(of: "final class TransactionMutationService"))
+        let transactionEnd = try #require(mutationServices.range(of: "final class OnboardingMutationService"))
+        let transactionService = mutationServices[transactionStart.lowerBound..<transactionEnd.lowerBound]
+        #expect(!transactionService.contains("scheduleReminders(for: goal)"))
     }
 
-    @Test("Goal lifecycle mutation service keeps resume cleanup cancellation-only")
-    func goalMutationResumePathCancelsLegacyNotifications() throws {
+    @Test("Goal lifecycle mutation service resumes configured goal reminders")
+    func goalMutationResumePathSchedulesConfiguredReminders() throws {
         let root = repositoryRoot()
         let protocols = try readSource(root, "ios/CryptoSavingsTracker/Services/Protocols/ServiceProtocols.swift")
         let mutationServices = try readSource(root, "ios/CryptoSavingsTracker/Services/PersistenceMutationServices.swift")
 
         #expect(protocols.contains("func resumeGoal(_ goal: Goal) async throws"))
-        #expect(mutationServices.contains("func resumeGoal(_ goal: Goal) async throws"))
-        #expect(mutationServices.contains("await notificationManager.cancelNotifications(for: goal)"))
+        let resumeStart = try #require(mutationServices.range(of: "func resumeGoal(_ goal: Goal) async throws"))
+        let resumeEnd = try #require(mutationServices.range(of: "private func postSharedGoalDataDidChange"))
+        let resumePath = mutationServices[resumeStart.lowerBound..<resumeEnd.lowerBound]
+        #expect(resumePath.contains("await notificationManager.scheduleReminders(for: goal)"))
     }
 
     @Test("macOS goals sidebar exposes archived goals through a retryable restore action")
@@ -367,40 +369,6 @@ struct MVPContainmentContractTests {
         #expect(sidebar.contains(".restoreGoal(goal)"))
         #expect(sidebar.contains("\"Goal Not Restored\""))
         #expect(sidebar.contains("restoreGoalButton-\\(goal.name)"))
-    }
-
-    @Test("Reminder retirement uses the shared helper inside persistence boundaries")
-    func reminderRetirementUsesSharedGoalHelper() throws {
-        let root = repositoryRoot()
-        let goalEditing = try readSource(root, "ios/CryptoSavingsTracker/Models/Goal+Editing.swift")
-        let goalModel = try readSource(root, "ios/CryptoSavingsTracker/Models/Goal.swift")
-        let addGoalView = try readSource(root, "ios/CryptoSavingsTracker/Views/AddGoalView.swift")
-        let goalEditViewModel = try readSource(root, "ios/CryptoSavingsTracker/ViewModels/GoalEditViewModel.swift")
-        let goalLifecycleService = try readSource(root, "ios/CryptoSavingsTracker/Services/GoalLifecycleService.swift")
-        let mutationServices = try readSource(root, "ios/CryptoSavingsTracker/Services/PersistenceMutationServices.swift")
-        let goalRepository = try readSource(root, "ios/CryptoSavingsTracker/Repositories/GoalRepository.swift")
-
-        #expect(goalEditing.contains("func clearRetiredReminderState()"))
-        #expect(goalModel.contains("frequency: ReminderFrequency? = nil"))
-        #expect(!addGoalView.contains("newGoal.clearRetiredReminderState()"))
-        #expect(goalEditViewModel.contains("func cancel()"))
-        #expect(goalLifecycleService.contains("goal.clearRetiredReminderState()"))
-        #expect(mutationServices.contains("goal.clearRetiredReminderState()"))
-        #expect(goalRepository.contains("goal.clearRetiredReminderState()"))
-    }
-
-    @Test("Shared SwiftData query helpers treat reminder metadata as migration-only cleanup state")
-    func swiftDataQueriesTreatReminderMetadataAsCleanupOnly() throws {
-        let root = repositoryRoot()
-        let swiftDataQueries = try readSource(root, "ios/CryptoSavingsTracker/Utilities/SwiftDataQueries.swift")
-
-        #expect(!swiftDataQueries.contains("static func goalsWithReminders()"))
-        #expect(swiftDataQueries.contains("static func legacyReminderCleanupCandidates()"))
-        #expect(swiftDataQueries.contains("goal.reminderFrequency != nil ||"))
-        #expect(swiftDataQueries.contains("goal.reminderTime != nil ||"))
-        #expect(swiftDataQueries.contains("goal.firstReminderDate != nil"))
-        #expect(swiftDataQueries.contains("SortDescriptor(\\.lastModifiedDate, order: .reverse)"))
-        #expect(!swiftDataQueries.contains("SortDescriptor(\\.reminderTime, order: .forward)"))
     }
 
     @Test("Goal calculation helpers exclude reminder-era dependencies in MVP flows")

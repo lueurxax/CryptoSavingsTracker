@@ -57,7 +57,7 @@ struct GoalLifecycleServiceTests {
         var onCancel: ((Goal) -> Void)?
 
         init() {
-            super.init(runtimeMode: .publicMVP, isUITestRunProvider: { false })
+            super.init(suppressNotifications: { true })
         }
 
         override func cancelNotifications(for goal: Goal) async {
@@ -79,7 +79,7 @@ struct GoalLifecycleServiceTests {
         private var shouldSuspendNextCancellation = true
 
         init() {
-            super.init(runtimeMode: .publicMVP, isUITestRunProvider: { false })
+            super.init(suppressNotifications: { true })
         }
 
         override func cancelNotifications(for goal: Goal) async {
@@ -333,8 +333,8 @@ struct GoalLifecycleServiceTests {
         #expect(notificationManager.cancelledGoalIDs.isEmpty)
     }
 
-    @Test("GoalLifecycleService clears reminder fields during cancel")
-    func cancelGoalClearsReminderFields() async throws {
+    @Test("GoalLifecycleService preserves reminder settings and cancels notifications during cancel")
+    func cancelGoalPreservesReminderSettings() async throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
         let notificationManager = SpyNotificationManager()
@@ -349,11 +349,11 @@ struct GoalLifecycleServiceTests {
         #expect(goal.lifecycleStatus == .cancelled)
         #expect(goal.lifecycleStatusChangedAt == timestamp)
         #expect(notificationManager.cancelledGoalIDs == [goal.id])
-        assertReminderFieldsCleared(goal)
+        assertReminderFieldsPreserved(goal)
     }
 
-    @Test("GoalLifecycleService clears reminder fields during finish")
-    func finishGoalClearsReminderFields() async throws {
+    @Test("GoalLifecycleService preserves reminder settings and cancels notifications during finish")
+    func finishGoalPreservesReminderSettings() async throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
         let notificationManager = SpyNotificationManager()
@@ -383,7 +383,7 @@ struct GoalLifecycleServiceTests {
         #expect(goal.completionSnapshot == snapshot)
         #expect(notificationManager.cancelledGoalIDs == [goal.id])
         #expect(observedPersistedSnapshotBeforeCancellation)
-        assertReminderFieldsCleared(goal)
+        assertReminderFieldsPreserved(goal)
     }
 
     @Test("Cancel commits before notification suspension so concurrent finish cannot release a finished allocation")
@@ -428,8 +428,8 @@ struct GoalLifecycleServiceTests {
         #expect(try context.fetchCount(FetchDescriptor<AssetAllocation>()) == 0)
     }
 
-    @Test("GoalLifecycleService clears reminder fields during delete")
-    func deleteGoalClearsReminderFields() async throws {
+    @Test("GoalLifecycleService preserves reminder settings and cancels notifications during delete")
+    func deleteGoalPreservesReminderSettings() async throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
         let notificationManager = SpyNotificationManager()
@@ -444,7 +444,7 @@ struct GoalLifecycleServiceTests {
         #expect(goal.lifecycleStatus == .deleted)
         #expect(goal.lifecycleStatusChangedAt == timestamp)
         #expect(notificationManager.cancelledGoalIDs == [goal.id])
-        assertReminderFieldsCleared(goal)
+        assertReminderFieldsPreserved(goal)
     }
 
     @Test("snapshot-backed finished retained allocation cannot be cancelled")
@@ -822,9 +822,9 @@ struct GoalLifecycleServiceTests {
         #expect(lifecycleNotifications.isEmpty)
     }
 
-    private func assertReminderFieldsCleared(_ goal: Goal) {
-        #expect(goal.reminderFrequency == nil)
-        #expect(goal.reminderTime == nil)
-        #expect(goal.firstReminderDate == nil)
+    private func assertReminderFieldsPreserved(_ goal: Goal) {
+        #expect(goal.reminderFrequency == ReminderFrequency.weekly.rawValue)
+        #expect(goal.reminderTime != nil)
+        #expect(goal.firstReminderDate != nil)
     }
 }

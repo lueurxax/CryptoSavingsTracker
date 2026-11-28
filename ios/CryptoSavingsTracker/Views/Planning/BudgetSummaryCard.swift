@@ -400,6 +400,30 @@ struct BudgetHealthCard: View {
         }
     }
 
+    private var cardFill: AnyShapeStyle {
+        #if os(macOS)
+        AnyShapeStyle(AccessibleColors.surfaceSubtle)
+        #else
+        VisualComponentTokens.financeSurfaceFill
+        #endif
+    }
+
+    private var insightStyle: AnyShapeStyle {
+        #if os(macOS)
+        state.isRiskState ? AnyShapeStyle(state.tone.color) : AnyShapeStyle(.secondary)
+        #else
+        AnyShapeStyle(state.tone.color)
+        #endif
+    }
+
+    private var statusIconStyle: AnyShapeStyle {
+        #if os(macOS)
+        state == .noBudget ? AnyShapeStyle(.secondary) : AnyShapeStyle(state.tone.color)
+        #else
+        AnyShapeStyle(state.tone.color)
+        #endif
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
@@ -421,15 +445,17 @@ struct BudgetHealthCard: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(formattedBudget)
-                    .font(.title3)
-                    .fontWeight(budgetAmount == nil ? .regular : .semibold)
-                    .foregroundStyle(budgetAmount == nil ? .tertiary : .primary)
-                    .contentTransition(.numericText())
+                #if os(macOS)
+                if canEditBudget {
+                    budgetAmountLabel
+                }
+                #else
+                budgetAmountLabel
+                #endif
 
                 HStack(spacing: 8) {
                     Image(systemName: state.iconName)
-                        .foregroundStyle(state.tone.color)
+                        .foregroundStyle(statusIconStyle)
                     Text(state.statusText)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -442,7 +468,7 @@ struct BudgetHealthCard: View {
                     Text(insightText)
                         .font(.caption)
                         .fontWeight(.semibold)
-                        .foregroundStyle(state.tone.color)
+                        .foregroundStyle(insightStyle)
                         .lineLimit(2)
                         .accessibilityIdentifier(state.isRiskState ? "budgetSummaryShortfallText" : "budgetSummaryInsightText")
                 }
@@ -484,25 +510,35 @@ struct BudgetHealthCard: View {
                     onPrimaryAction()
                 } label: {
                     Label(state.primaryActionTitle, systemImage: state.iconName)
+                        #if !os(macOS)
                         .font(.subheadline)
                         .fontWeight(.semibold)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 44)
+                        #endif
                 }
+                #if os(macOS)
+                .buttonStyle(.bordered)
+                #else
                 .buttonStyle(.borderedProminent)
                 .tint(state.primaryActionTint)
+                #endif
                 .accessibilityIdentifier(primaryActionIdentifier)
             }
         }
         .padding(12)
+        #if os(macOS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        #endif
         .background(
             RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius)
-                .fill(VisualComponentTokens.financeSurfaceFill)
+                .fill(cardFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius)
                 .stroke(state.tone.accentStroke ?? VisualComponentTokens.financeSurfaceStroke, lineWidth: 1)
         )
+        #if !os(macOS)
         .overlay(alignment: .leading) {
             RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius)
                 .fill(state.tone.color)
@@ -511,8 +547,12 @@ struct BudgetHealthCard: View {
         .clipShape(RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius))
         .scaleEffect(reduceMotion || hasAppeared ? 1 : 0.98)
         .opacity(reduceMotion || hasAppeared ? 1 : 0)
+        #else
+        .clipShape(RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius))
+        #endif
         .onAppear {
             BudgetHealthAnalytics.logImpression(state: state)
+            #if !os(macOS)
             guard !hasAppeared else { return }
             if reduceMotion {
                 hasAppeared = true
@@ -521,6 +561,7 @@ struct BudgetHealthCard: View {
                     hasAppeared = true
                 }
             }
+            #endif
         }
         .onChange(of: state) { oldState, newState in
             guard oldState != newState else { return }
@@ -533,8 +574,18 @@ struct BudgetHealthCard: View {
             }
             #endif
         }
+        #if !os(macOS)
         .animation(.easeInOut(duration: 0.35), value: state)
+        #endif
         .accessibilityIdentifier(state == .noBudget ? "budgetEntryCard" : "budgetSummaryCard")
+    }
+
+    private var budgetAmountLabel: some View {
+        Text(formattedBudget)
+            .font(.title3)
+            .fontWeight(canEditBudget ? .semibold : .regular)
+            .foregroundStyle(canEditBudget ? .primary : .tertiary)
+            .contentTransition(.numericText())
     }
 }
 

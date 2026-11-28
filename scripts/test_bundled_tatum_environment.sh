@@ -22,13 +22,21 @@ if [ ! -f "$bundled_config" ]; then
     exit 1
 fi
 
-if [ -e "$app_bundle/Config.example.plist" ] || [ -e "$app_bundle/Config.production.plist" ]; then
+if [ -e "$app_bundle/Config.example.plist" ] || [ -e "$app_bundle/Config.production.plist" ] ||
+   [ -e "$app_bundle/Config.release.plist" ]; then
     echo "An unselected configuration file was bundled" >&2
     exit 1
 fi
 
 if ! cmp -s "$source_config" "$bundled_config"; then
     echo "Bundled Config.plist does not match the selected source" >&2
+    exit 1
+fi
+
+if [ "$expected_environment" = production ] &&
+   [ "$(/usr/libexec/PlistBuddy -c Print "$bundled_config")" != 'Dict {
+}' ]; then
+    echo "The production bundle contains configuration values" >&2
     exit 1
 fi
 

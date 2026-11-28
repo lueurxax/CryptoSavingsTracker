@@ -29,7 +29,13 @@ enum PlanningMonthContractError: LocalizedError, Equatable {
 /// UTC so a selected month, its plans, its confirmation, and its execution
 /// record share one identity at local/UTC month boundaries.
 enum PlanningMonthContract {
-    static let storageTimeZone = TimeZone(secondsFromGMT: 0)!
+    nonisolated static let storageTimeZone = TimeZone(secondsFromGMT: 0)!
+
+    nonisolated static var storageCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = storageTimeZone
+        return calendar
+    }
 
     static func storageLabel(for date: Date) -> String {
         label(for: date, timeZone: storageTimeZone)

@@ -213,7 +213,8 @@ final class MonthlyPlanningSettings: ObservableObject {
         // Automation defaults: all OFF by default (manual mode)
         self.autoStartEnabled = UserDefaults.standard.bool(forKey: Keys.autoStartEnabled)
         self.autoCompleteEnabled = UserDefaults.standard.bool(forKey: Keys.autoCompleteEnabled)
-        self.undoGracePeriodHours = UserDefaults.standard.integer(forKey: Keys.undoGracePeriodHours).clamped(to: 0...168, default: 24)
+        let storedUndoHours = UserDefaults.standard.object(forKey: Keys.undoGracePeriodHours) as? Int ?? 24
+        self.undoGracePeriodHours = min(max(storedUndoHours, 0), 168)
 
         // Budget settings
         if UserDefaults.standard.object(forKey: Keys.monthlyBudget) != nil {

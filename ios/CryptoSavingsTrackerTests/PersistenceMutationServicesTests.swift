@@ -22,7 +22,7 @@ struct PersistenceMutationServicesTests {
         var cancelledGoalIDs: [UUID] = []
 
         init() {
-            super.init(runtimeMode: .publicMVP, isUITestRunProvider: { false })
+            super.init(suppressNotifications: { true })
         }
 
         override func cancelNotifications(for goal: Goal) async {
@@ -45,21 +45,21 @@ struct PersistenceMutationServicesTests {
         #expect(goal.modelContext != nil)
     }
 
-    @Test("GoalMutationService clears reminder fields during create and save")
-    func goalMutationServiceClearsReminderFields() async throws {
+    @Test("GoalMutationService preserves reminder fields during create and save")
+    func goalMutationServicePreservesReminderFields() async throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
         let service = GoalMutationService(modelContext: context, accessGuard: AllowAllFamilyShareAccessGuard())
-        let goal = TestDataFactory.createSampleGoal(name: "Reminder Cleanup Goal")
+        let goal = TestDataFactory.createSampleGoal(name: "Reminder Goal")
         goal.reminderFrequency = ReminderFrequency.weekly.rawValue
         goal.reminderTime = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
         goal.firstReminderDate = Date().addingTimeInterval(3600)
 
         try await service.createGoal(goal)
 
-        #expect(goal.reminderFrequency == nil)
-        #expect(goal.reminderTime == nil)
-        #expect(goal.firstReminderDate == nil)
+        #expect(goal.reminderFrequency == ReminderFrequency.weekly.rawValue)
+        #expect(goal.reminderTime != nil)
+        #expect(goal.firstReminderDate != nil)
 
         goal.reminderFrequency = ReminderFrequency.monthly.rawValue
         goal.reminderTime = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: Date())
@@ -67,13 +67,13 @@ struct PersistenceMutationServicesTests {
 
         try await service.saveGoal(goal)
 
-        #expect(goal.reminderFrequency == nil)
-        #expect(goal.reminderTime == nil)
-        #expect(goal.firstReminderDate == nil)
+        #expect(goal.reminderFrequency == ReminderFrequency.monthly.rawValue)
+        #expect(goal.reminderTime != nil)
+        #expect(goal.firstReminderDate != nil)
     }
 
-    @Test("GoalMutationService clears reminder fields during restore")
-    func goalMutationServiceClearsReminderFieldsOnRestore() async throws {
+    @Test("GoalMutationService preserves reminder fields during restore")
+    func goalMutationServicePreservesReminderFieldsOnRestore() async throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
         let service = GoalMutationService(modelContext: context, accessGuard: AllowAllFamilyShareAccessGuard())
@@ -88,9 +88,9 @@ struct PersistenceMutationServicesTests {
         try await service.restoreGoal(goal)
 
         #expect(goal.isArchived == false)
-        #expect(goal.reminderFrequency == nil)
-        #expect(goal.reminderTime == nil)
-        #expect(goal.firstReminderDate == nil)
+        #expect(goal.reminderFrequency == ReminderFrequency.weekly.rawValue)
+        #expect(goal.reminderTime != nil)
+        #expect(goal.firstReminderDate != nil)
     }
 
     @Test("Goal restore preserves the complete pre-mutation goal state when persistence fails")
@@ -194,12 +194,12 @@ struct PersistenceMutationServicesTests {
         #expect(unrelatedGoal.targetAmount == 9_999)
     }
 
-    @Test("GoalMutationService clears reminder fields during archive")
-    func goalMutationServiceClearsReminderFieldsOnArchive() async throws {
+    @Test("GoalMutationService preserves reminder fields during archive")
+    func goalMutationServicePreservesReminderFieldsOnArchive() async throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
         let service = GoalMutationService(modelContext: context, accessGuard: AllowAllFamilyShareAccessGuard())
-        let goal = TestDataFactory.createSampleGoal(name: "Archive Reminder Cleanup Goal")
+        let goal = TestDataFactory.createSampleGoal(name: "Archive Reminder Goal")
         goal.reminderFrequency = ReminderFrequency.weekly.rawValue
         goal.reminderTime = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
         goal.firstReminderDate = Date().addingTimeInterval(3600)
@@ -209,9 +209,9 @@ struct PersistenceMutationServicesTests {
         try await service.archiveGoal(goal)
 
         #expect(goal.isArchived == true)
-        #expect(goal.reminderFrequency == nil)
-        #expect(goal.reminderTime == nil)
-        #expect(goal.firstReminderDate == nil)
+        #expect(goal.reminderFrequency == ReminderFrequency.weekly.rawValue)
+        #expect(goal.reminderTime != nil)
+        #expect(goal.firstReminderDate != nil)
     }
 
     @Test("Archiving frees reserved funds and removes only mutable execution tracking")
@@ -266,12 +266,12 @@ struct PersistenceMutationServicesTests {
         #expect(closedRecord.completedExecution?.exchangeRatesSnapshot == ["USD": 1])
     }
 
-    @Test("GoalMutationService clears reminder fields during resume")
-    func goalMutationServiceClearsReminderFieldsOnResume() async throws {
+    @Test("GoalMutationService preserves reminder fields during resume")
+    func goalMutationServicePreservesReminderFieldsOnResume() async throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
         let service = GoalMutationService(modelContext: context, accessGuard: AllowAllFamilyShareAccessGuard())
-        let goal = TestDataFactory.createSampleGoal(name: "Resume Reminder Cleanup Goal")
+        let goal = TestDataFactory.createSampleGoal(name: "Resume Reminder Goal")
         goal.archive()
         goal.reminderFrequency = ReminderFrequency.weekly.rawValue
         goal.reminderTime = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
@@ -282,9 +282,9 @@ struct PersistenceMutationServicesTests {
         try await service.resumeGoal(goal)
 
         #expect(goal.isArchived == false)
-        #expect(goal.reminderFrequency == nil)
-        #expect(goal.reminderTime == nil)
-        #expect(goal.firstReminderDate == nil)
+        #expect(goal.reminderFrequency == ReminderFrequency.weekly.rawValue)
+        #expect(goal.reminderTime != nil)
+        #expect(goal.firstReminderDate != nil)
     }
 
     @Test("AssetMutationService creates asset with initial allocation history")

@@ -38,15 +38,6 @@ private enum AppleRootSurface: String, CaseIterable, Hashable {
             return "gearshape"
         }
     }
-
-    static func visibleSurfaces(for runtimeMode: HiddenRuntimeMode) -> [AppleRootSurface] {
-        var surfaces: [AppleRootSurface] = [.dashboard, .goals]
-        if runtimeMode.allowsMonthlyPlanning {
-            surfaces.append(.monthlyPlanning)
-        }
-        surfaces.append(.settings)
-        return surfaces
-    }
 }
 
 private struct AppleRootShellState {
@@ -58,8 +49,7 @@ private struct AppleRootShellState {
         if UITestFlags.shouldStartOnGoals {
             return .goals
         }
-        if HiddenRuntimeMode.current.allowsFamilySharing,
-           UITestFlags.familyShareScenario != nil {
+        if UITestFlags.familyShareScenario != nil {
             return .goals
         }
         #endif
@@ -87,12 +77,6 @@ struct ContentView: View {
 
 struct iOSContentView: View {
     @State private var shellState = AppleRootShellState()
-    @AppStorage(PreviewFeaturesRuntime.userDefaultsKey) private var previewFeaturesEnabled = false
-
-    private var visibleRootSurfaces: [AppleRootSurface] {
-        _ = previewFeaturesEnabled
-        return AppleRootSurface.visibleSurfaces(for: HiddenRuntimeMode.current)
-    }
 
     var body: some View {
         TabView(selection: $shellState.selectedRootSurface) {
@@ -110,30 +94,19 @@ struct iOSContentView: View {
                 }
                 .tag(AppleRootSurface.goals)
 
-            if HiddenRuntimeMode.current.allowsMonthlyPlanning {
-                NavigationStack {
-                    MonthlyPlanningContainer()
-                }
-                    .tabItem {
-                        Label(
-                            AppleRootSurface.monthlyPlanning.title,
-                            systemImage: AppleRootSurface.monthlyPlanning.systemImage
-                        )
-                    }
-                    .tag(AppleRootSurface.monthlyPlanning)
+            NavigationStack {
+                MonthlyPlanningContainer()
             }
+            .tabItem {
+                Label(AppleRootSurface.monthlyPlanning.title, systemImage: AppleRootSurface.monthlyPlanning.systemImage)
+            }
+            .tag(AppleRootSurface.monthlyPlanning)
 
             SettingsView()
-            .tabItem {
-                Label(AppleRootSurface.settings.title, systemImage: AppleRootSurface.settings.systemImage)
-            }
-            .tag(AppleRootSurface.settings)
-        }
-        .onChange(of: previewFeaturesEnabled) { _, _ in
-            guard visibleRootSurfaces.contains(shellState.selectedRootSurface) else {
-                shellState.selectedRootSurface = .dashboard
-                return
-            }
+                .tabItem {
+                    Label(AppleRootSurface.settings.title, systemImage: AppleRootSurface.settings.systemImage)
+                }
+                .tag(AppleRootSurface.settings)
         }
     }
 }
@@ -141,17 +114,11 @@ struct iOSContentView: View {
 #if os(macOS)
 struct macOSContentView: View {
     @State private var shellState = AppleRootShellState()
-    @State private var selectedGoal: Goal?
-    @AppStorage(PreviewFeaturesRuntime.userDefaultsKey) private var previewFeaturesEnabled = false
-
-    private var visibleRootSurfaces: [AppleRootSurface] {
-        _ = previewFeaturesEnabled
-        return AppleRootSurface.visibleSurfaces(for: HiddenRuntimeMode.current)
-    }
+    @State private var goalSelection: GoalSidebarSelection = .initial
 
     var body: some View {
         NavigationSplitView {
-            List(visibleRootSurfaces, id: \.self, selection: $shellState.selectedRootSurface) { surface in
+            List(AppleRootSurface.allCases, id: \.self, selection: $shellState.selectedRootSurface) { surface in
                 Label(surface.title, systemImage: surface.systemImage)
                     .tag(surface)
             }
@@ -163,24 +130,13 @@ struct macOSContentView: View {
                 DashboardView()
             case .goals:
                 GoalsSidebarContainer(
-                    selectedGoal: $selectedGoal,
+                    selection: $goalSelection,
                     selectedView: $shellState.selectedGoalDetailView
                 )
             case .monthlyPlanning:
                 MonthlyPlanningContainer()
             case .settings:
                 SettingsView()
-            }
-        }
-        .onChange(of: shellState.selectedRootSurface) { _, newValue in
-            if newValue != .goals {
-                selectedGoal = nil
-            }
-        }
-        .onChange(of: previewFeaturesEnabled) { _, _ in
-            guard visibleRootSurfaces.contains(shellState.selectedRootSurface) else {
-                shellState.selectedRootSurface = .dashboard
-                return
             }
         }
     }

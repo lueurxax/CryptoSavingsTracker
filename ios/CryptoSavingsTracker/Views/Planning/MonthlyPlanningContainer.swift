@@ -51,7 +51,6 @@ private struct MonthlyPlanningContainerContent: View {
         source: .currentMonth
     )
     @State private var dockPhase: DockPhase = .expanded
-    @State private var planningVisualEnabled = VisualSystemRollout.shared.isEnabled(flow: .planning)
     @StateObject private var executionCoordinator = ExecutionStateCoordinator()
     @StateObject private var planningViewModel: MonthlyPlanningViewModel
 
@@ -62,13 +61,10 @@ private struct MonthlyPlanningContainerContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if shouldShowStateIndicatorBanner {
+            if !isLoading {
                 stateIndicatorBanner(cycleState: cycleState)
             }
 
-            // Keep the execution/planning shell consistent regardless of rollout flag.
-            // The old bare PlanningView fallback dropped the start-tracking CTA and bypassed
-            // execution mode entirely, which is a product regression.
             if isLoading {
                 ProgressView("Loading...")
             } else if isExecuting && executionCoordinator.isExecuting {
@@ -126,8 +122,6 @@ private struct MonthlyPlanningContainerContent: View {
             }
         }
         .task {
-            planningVisualEnabled = VisualSystemRollout.shared.isEnabled(flow: .planning)
-
             // Set up the completion callback for the coordinator
             executionCoordinator.onCompletionReload = { [self] in
                 await loadExecutionRecord()
@@ -141,6 +135,12 @@ private struct MonthlyPlanningContainerContent: View {
             await loadExecutionRecord()
             // Also load monthly requirements after execution record is loaded
             await planningViewModel.loadMonthlyRequirements()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .monthlyExecutionAutoStarted)) { _ in
+            Task {
+                await loadExecutionRecord()
+                await planningViewModel.loadMonthlyRequirements()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .monthlyExecutionCompleted)) { notification in
             // When execution is completed, immediately set states to trigger view switch
@@ -231,19 +231,6 @@ private struct MonthlyPlanningContainerContent: View {
             return true
         }
         return false
-    }
-
-    private var shouldShowStateIndicatorBanner: Bool {
-        guard !isLoading else { return false }
-        switch cycleState {
-        case .planning:
-            return planningVisualEnabled
-        case .executing, .closed, .conflict:
-            // Execution and closed-month controls are operational, not decorative.
-            // Hiding them behind the planning visual rollout makes core actions like
-            // "Finish Month" unreachable in production builds.
-            return true
-        }
     }
 
     @ViewBuilder

@@ -34,7 +34,6 @@ struct GoalsListContainer: View {
     @State private var goalPendingCompletion: Goal?
     @State private var restoreErrorMessage: String?
     @State private var lifecycleErrorMessage: String?
-    @AppStorage(PreviewFeaturesRuntime.userDefaultsKey) private var previewFeaturesEnabled = false
     @StateObject private var familyShareCoordinator = DIContainer.shared.familyShareAcceptanceCoordinator
 
     init(selectedView: Binding<DetailViewType>) {
@@ -54,7 +53,7 @@ struct GoalsListContainer: View {
     var body: some View {
         NavigationStack {
             List {
-                if showsSharedGoalsSection {
+                if !familyShareCoordinator.sharedSections.isEmpty {
                     Section {
                         Color.clear
                             .frame(height: 0)
@@ -177,12 +176,6 @@ struct GoalsListContainer: View {
                     .platformTouchTarget()
                 }
             }
-            .onAppear {
-                if HiddenRuntimeMode.current.allowsShortcuts,
-                   PlatformManager.shared.capabilities.supportsHapticFeedback {
-                    setupShortcuts()
-                }
-            }
             .alert(
                 "Goal Not Restored",
                 isPresented: Binding(
@@ -293,11 +286,6 @@ struct GoalsListContainer: View {
 
     // MARK: - Private Methods
 
-    private var showsSharedGoalsSection: Bool {
-        _ = previewFeaturesEnabled
-        return HiddenRuntimeMode.current.allowsFamilySharing && familyShareCoordinator.sharedSections.isEmpty == false
-    }
-
     private func deleteGoal(_ goal: Goal) {
         Task { @MainActor in
             do {
@@ -314,10 +302,6 @@ struct GoalsListContainer: View {
             _ = await calc.getCurrentTotal(for: goal)
             _ = await calc.getProgress(for: goal)
         }
-    }
-
-    private func setupShortcuts() {
-        // iOS Shortcuts integration handled in ShortcutsProvider.swift
     }
 
     private func restoreGoal(_ goal: Goal) {

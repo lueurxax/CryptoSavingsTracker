@@ -8,20 +8,24 @@
 import SwiftUI
 import SwiftData
 
+enum GoalSidebarSelection {
+    case initial
+    case overview
+    case goal(UUID)
+}
+
 /// macOS-specific goals sidebar container with split view navigation
 struct GoalsSidebarContainer: View {
     @Query private var goals: [Goal]
     @Query private var archivedGoals: [Goal]
-    @Binding var selectedGoal: Goal?
+    @Binding var selection: GoalSidebarSelection
     @Binding var selectedView: DetailViewType
-    @State private var didInitializeSelection = false
-    @State private var awaitsInitialSelection = false
 
     init(
-        selectedGoal: Binding<Goal?>,
+        selection: Binding<GoalSidebarSelection>,
         selectedView: Binding<DetailViewType>
     ) {
-        _selectedGoal = selectedGoal
+        _selection = selection
         _selectedView = selectedView
         _goals = Query(
             filter: GoalListQuery.activePredicate,
@@ -35,12 +39,24 @@ struct GoalsSidebarContainer: View {
         )
     }
 
+    private var selectedGoal: Goal? {
+        guard case .goal(let id) = selection else { return nil }
+        return goals.first { $0.id == id }
+    }
+
+    private var sidebarSelection: Binding<Goal?> {
+        Binding(
+            get: { selectedGoal },
+            set: { selection = $0.map { .goal($0.id) } ?? .overview }
+        )
+    }
+
     var body: some View {
         NavigationSplitView {
             GoalsSidebarView(
                 goals: goals,
                 archivedGoals: archivedGoals,
-                selectedGoal: $selectedGoal
+                selectedGoal: sidebarSelection
             )
             .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 400)
         } detail: {
@@ -49,51 +65,39 @@ struct GoalsSidebarContainer: View {
                     goal: goal,
                     selectedView: $selectedView
                 )
+                .id(goal.id)
             } else {
                 EmptyDetailView()
             }
         }
-        .onAppear {
-            initializeSelection()
-        }
-        .onChange(of: goals.map(\.id)) { _, _ in
-            if awaitsInitialSelection {
-                selectedGoal = GoalSidebarSelectionPolicy.initialSelection(activeGoals: goals)
-                awaitsInitialSelection = selectedGoal == nil && goals.isEmpty
-            } else {
-                repairSelection()
-            }
+        .onChange(of: goals.map(\.id), initial: true) { _, _ in
+            repairSelection()
         }
         .onReceive(NotificationCenter.default.publisher(for: .goalDeleted)) { notification in
             if let deletedGoal = notification.object as? Goal,
-               selectedGoal?.id == deletedGoal.id {
-                selectedGoal = GoalSidebarSelectionPolicy.reconcile(
-                    selectedGoal: selectedGoal,
+               case .goal(let id) = selection,
+               id == deletedGoal.id {
+                let nextGoal = GoalSidebarSelectionPolicy.reconcile(
+                    selectedGoal: deletedGoal,
                     activeGoals: goals,
                     excludingGoalID: deletedGoal.id
                 )
+                selection = nextGoal.map { .goal($0.id) } ?? .overview
             }
-        }
-    }
-
-    private func initializeSelection() {
-        guard !didInitializeSelection else { return }
-        didInitializeSelection = true
-
-        if selectedGoal == nil {
-            selectedGoal = GoalSidebarSelectionPolicy.initialSelection(activeGoals: goals)
-            awaitsInitialSelection = selectedGoal == nil && goals.isEmpty
-        } else {
-            awaitsInitialSelection = false
-            repairSelection()
         }
     }
 
     private func repairSelection() {
-        guard didInitializeSelection else { return }
-        selectedGoal = GoalSidebarSelectionPolicy.reconcile(
-            selectedGoal: selectedGoal,
-            activeGoals: goals
-        )
+        switch selection {
+        case .initial:
+            if let firstGoal = GoalSidebarSelectionPolicy.initialSelection(activeGoals: goals) {
+                selection = .goal(firstGoal.id)
+            }
+        case .goal where selectedGoal == nil:
+            let firstGoal = GoalSidebarSelectionPolicy.initialSelection(activeGoals: goals)
+            selection = firstGoal.map { .goal($0.id) } ?? .overview
+        case .goal, .overview:
+            break
+        }
     }
 }

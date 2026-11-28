@@ -16,7 +16,6 @@ struct GoalDashboardSceneAssembler {
         lastSuccessfulRefreshAt: Date?,
         legacyWidgetMigration: GoalDashboardLegacyWidgetMigrationResult? = nil
     ) -> GoalDashboardSceneModel {
-        let forecastModulesEnabled = HiddenRuntimeMode.current.showsForecastModules
         let migration = legacyWidgetMigration ?? GoalDashboardLegacyWidgetMigrationResult(
             utilityActionOrder: GoalDashboardContract.defaultUtilityActionOrder,
             applied: false,
@@ -25,16 +24,14 @@ struct GoalDashboardSceneAssembler {
         let lifecycle = GoalDashboardLifecycleState(goalLifecycleStatus: goal.lifecycleStatus)
         let freshness = resolveFreshness(
             for: dashboardViewModel,
-            generatedAt: generatedAt,
-            includeForecastState: forecastModulesEnabled
+            generatedAt: generatedAt
         )
 
         let forecastSlice = buildForecastRiskSlice(
             goal: goal,
             dashboardViewModel: dashboardViewModel,
             freshness: freshness,
-            generatedAt: generatedAt,
-            isEnabled: forecastModulesEnabled
+            generatedAt: generatedAt
         )
         let activitySlice = buildContributionActivitySlice(
             goal: goal,
@@ -128,10 +125,9 @@ struct GoalDashboardSceneAssembler {
 
     private func resolveFreshness(
         for viewModel: DashboardViewModel,
-        generatedAt: Date,
-        includeForecastState: Bool
+        generatedAt: Date
     ) -> FreshnessResult {
-        let chartErrorState = firstChartErrorState(from: viewModel, includeForecastState: includeForecastState)
+        let chartErrorState = firstChartErrorState(from: viewModel)
         if let chartErrorState {
             return FreshnessResult(
                 state: .hardError,
@@ -160,18 +156,13 @@ struct GoalDashboardSceneAssembler {
         return FreshnessResult(state: .fresh, updatedAt: generatedAt, reasonCode: nil)
     }
 
-    private func firstChartErrorState(
-        from viewModel: DashboardViewModel,
-        includeForecastState: Bool
-    ) -> ChartErrorState? {
-        var states: [ChartLoadingState] = [
+    private func firstChartErrorState(from viewModel: DashboardViewModel) -> ChartErrorState? {
+        let states: [ChartLoadingState] = [
             viewModel.balanceHistoryState,
             viewModel.assetCompositionState,
+            viewModel.forecastState,
             viewModel.heatmapState
         ]
-        if includeForecastState {
-            states.insert(viewModel.forecastState, at: 2)
-        }
         for state in states {
             if case .error(let errorState) = state {
                 return errorState
@@ -225,23 +216,8 @@ struct GoalDashboardSceneAssembler {
         goal: Goal,
         dashboardViewModel: DashboardViewModel,
         freshness: FreshnessResult,
-        generatedAt: Date,
-        isEnabled: Bool
+        generatedAt: Date
     ) -> ForecastRiskSlice {
-        guard isEnabled else {
-            return ForecastRiskSlice(
-                moduleState: .empty,
-                status: nil,
-                assumptionWindowDays: nil,
-                confidence: nil,
-                updatedAt: freshness.updatedAt,
-                targetDate: goal.deadline,
-                projectedAmount: nil,
-                whyStatusCopyKey: nil,
-                errorReasonCode: nil
-            )
-        }
-
         if dashboardViewModel.isLoadingForecast {
             return ForecastRiskSlice(
                 moduleState: .loading,

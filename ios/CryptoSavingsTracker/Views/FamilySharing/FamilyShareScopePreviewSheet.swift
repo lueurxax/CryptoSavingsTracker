@@ -7,7 +7,7 @@ import SwiftUI
 
 struct FamilyShareScopePreviewSheet: View {
     let model: FamilyShareScopePreviewModel
-    let onContinue: () -> Void
+    let onContinue: (() -> Void)?
     let onCancel: () -> Void
 
     @State private var expandedSections: Set<FamilyShareScopeDisclosureSection.Kind> = []
@@ -21,17 +21,19 @@ struct FamilyShareScopePreviewSheet: View {
                 .padding(16)
             }
             .background(SystemBackgrounds.grouped)
-            .navigationTitle("Share with Family")
+            .navigationTitle(onContinue == nil ? "Sharing Details" : "Share with Family")
             #if !os(macOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
+                    Button(onContinue == nil ? "Done" : "Cancel", action: onCancel)
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                actionBar
+                if let onContinue {
+                    actionBar(onContinue: onContinue)
+                }
             }
         }
     }
@@ -97,7 +99,7 @@ struct FamilyShareScopePreviewSheet: View {
         }
     }
 
-    private var actionBar: some View {
+    private func actionBar(onContinue: @escaping () -> Void) -> some View {
         VStack(spacing: 10) {
             Divider()
             #if DEBUG
@@ -113,11 +115,9 @@ struct FamilyShareScopePreviewSheet: View {
                     .buttonStyle(.bordered)
                     .frame(maxWidth: .infinity)
 
-                Button("Continue") {
-                    onContinue()
-                }
-                .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity)
+                Button("Continue", action: onContinue)
+                    .buttonStyle(.borderedProminent)
+                    .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)

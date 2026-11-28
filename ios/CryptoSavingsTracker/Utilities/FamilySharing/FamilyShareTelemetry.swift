@@ -1,19 +1,10 @@
 //
-//  FamilyShareRollout.swift
+//  FamilyShareTelemetry.swift
 //  CryptoSavingsTracker
 //
 
 import CryptoKit
 import Foundation
-
-protocol FamilyShareRemoteConfigProviding {
-    nonisolated func boolValue(for key: String) -> Bool?
-}
-
-struct NullFamilyShareRemoteConfigProvider: FamilyShareRemoteConfigProviding, Sendable {
-    nonisolated init() {}
-    nonisolated func boolValue(for key: String) -> Bool? { nil }
-}
 
 protocol FamilyShareTelemetryProviding {
     nonisolated func track(event: String, payload: [String: String])
@@ -32,7 +23,6 @@ struct AppLogFamilyShareTelemetryProvider: FamilyShareTelemetryProviding, Sendab
 }
 
 enum FamilyShareTelemetryEvent: String {
-    case flagEvaluated = "family_share_flag_evaluated"
     case createStarted = "family_share_create_started"
     case createSucceeded = "family_share_create_succeeded"
     case createFailed = "family_share_create_failed"
@@ -181,99 +171,5 @@ struct FamilyShareTelemetryTracker: FamilyShareTelemetryTracking, Sendable {
 
     nonisolated func track(_ event: FamilyShareTelemetryEvent, payload: [String: String] = [:]) {
         provider.track(event: event.rawValue, payload: FamilyShareTelemetryRedactor.redactedPayload(payload))
-    }
-}
-
-final class FamilyShareRollout: @unchecked Sendable {
-    nonisolated static let flagEnabled = "family_readonly_sharing_enabled"
-
-    private enum Source: String {
-        case releaseDefault = "release_default"
-        case remoteConfig = "remote_config"
-        case debugOverride = "debug_override"
-    }
-
-    nonisolated static let shared = FamilyShareRollout(
-        remoteConfigProvider: NullFamilyShareRemoteConfigProvider(),
-        telemetryProvider: AppLogFamilyShareTelemetryProvider()
-    )
-
-    nonisolated(unsafe) private let remoteConfigProvider: any FamilyShareRemoteConfigProviding
-    nonisolated(unsafe) private let telemetryProvider: any FamilyShareTelemetryProviding
-    nonisolated(unsafe) private let userDefaults: UserDefaults
-    nonisolated(unsafe) private let nowProvider: () -> Date
-    nonisolated(unsafe) private let runtimeModeProvider: () -> HiddenRuntimeMode
-
-    nonisolated init(
-        remoteConfigProvider: FamilyShareRemoteConfigProviding,
-        telemetryProvider: FamilyShareTelemetryProviding,
-        userDefaults: UserDefaults = .standard,
-        nowProvider: @escaping () -> Date = { Date() },
-        runtimeMode: HiddenRuntimeMode? = nil,
-        runtimeModeProvider: (() -> HiddenRuntimeMode)? = nil
-    ) {
-        self.remoteConfigProvider = remoteConfigProvider
-        self.telemetryProvider = telemetryProvider
-        self.userDefaults = userDefaults
-        self.nowProvider = nowProvider
-        if let runtimeMode {
-            self.runtimeModeProvider = { runtimeMode }
-        } else {
-            self.runtimeModeProvider = runtimeModeProvider ?? { HiddenRuntimeMode.current }
-        }
-    }
-
-    nonisolated func isEnabled() -> Bool {
-        let (value, source) = resolvedValue()
-        telemetryProvider.track(
-            event: FamilyShareTelemetryEvent.flagEvaluated.rawValue,
-            payload: [
-                "enabled": value ? "true" : "false",
-                "source": source.rawValue,
-                "timestamp": ISO8601DateFormatter().string(from: nowProvider())
-            ]
-        )
-        return value
-    }
-
-    /// Whether the freshness pipeline (auto-republish, invitee refresh scheduler,
-    /// rate-drift evaluation, foreground rate refresh driver) is enabled.
-    ///
-    /// Currently wired to the same flag as `isEnabled()`. Can be separated
-    /// into its own flag for independent rollout if needed.
-    nonisolated func isFreshnessPipelineEnabled() -> Bool {
-        return isEnabled()
-    }
-
-    nonisolated func isHiddenRuntimeEnabledByDefault() -> Bool {
-        runtimeModeProvider().hiddenRuntimeEnabledByDefault
-    }
-
-    nonisolated func setDebugOverride(_ value: Bool?) {
-        let key = Self.flagEnabled + ".debug_override"
-        if let value {
-            userDefaults.set(value, forKey: key)
-        } else {
-            userDefaults.removeObject(forKey: key)
-        }
-    }
-
-    nonisolated private func resolvedValue() -> (Bool, Source) {
-        let releaseDefault = runtimeModeProvider().hiddenRuntimeEnabledByDefault
-        var value = releaseDefault
-        var source: Source = .releaseDefault
-
-        if let remoteValue = remoteConfigProvider.boolValue(for: Self.flagEnabled) {
-            value = remoteValue
-            source = .remoteConfig
-        }
-
-        let key = Self.flagEnabled + ".debug_override"
-        if let debugValue = userDefaults.object(forKey: key) as? Bool {
-            value = debugValue
-            source = .debugOverride
-        }
-
-        return (value, source)
     }
 }

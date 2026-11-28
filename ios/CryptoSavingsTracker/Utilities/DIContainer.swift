@@ -382,14 +382,6 @@ class DIContainer: ObservableObject {
         return registry
     }
 
-    private var _familyShareRollout: FamilyShareRollout?
-    var familyShareRollout: FamilyShareRollout {
-        if let rollout = _familyShareRollout { return rollout }
-        let rollout = FamilyShareRollout.shared
-        _familyShareRollout = rollout
-        return rollout
-    }
-
     private var _familyShareTelemetryTracker: FamilyShareTelemetryTracker?
     var familyShareTelemetryTracker: FamilyShareTelemetryTracker {
         if let tracker = _familyShareTelemetryTracker { return tracker }
@@ -402,8 +394,7 @@ class DIContainer: ObservableObject {
     var familyShareCloudKitStore: DefaultFamilyShareCloudKitStore {
         if let store = _familyShareCloudKitStore { return store }
         let store = DefaultFamilyShareCloudKitStore(
-            telemetry: familyShareTelemetryTracker,
-            rollout: familyShareRollout
+            telemetry: familyShareTelemetryTracker
         )
         _familyShareCloudKitStore = store
         return store
@@ -479,7 +470,6 @@ class DIContainer: ObservableObject {
             publishCoordinator: familyShareProjectionPublishCoordinator,
             seeder: FamilyShareTestSeeder(registry: familyShareNamespaceRegistry),
             cloudSync: familyShareCloudSyncForRuntime,
-            rollout: familyShareRollout,
             telemetry: familyShareTelemetryTracker
         )
         _familyShareAcceptanceCoordinator = coordinator

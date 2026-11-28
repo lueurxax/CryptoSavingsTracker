@@ -20,6 +20,7 @@ struct SimpleGoal {
 /// Settings interface for monthly planning preferences
 struct MonthlyPlanningSettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
     
     @ObservedObject private var settings = MonthlyPlanningSettings.shared
     @State private var showingCurrencyPicker = false
@@ -109,6 +110,26 @@ struct MonthlyPlanningSettingsView: View {
         #endif
         .task {
             await loadPreviewTotal()
+        }
+        .onChange(of: settings.notificationsEnabled) { _, enabled in
+            Task {
+                if enabled {
+                    _ = await NotificationManager.shared.requestPermission()
+                }
+                await refreshPaymentReminders()
+            }
+        }
+        .onChange(of: settings.paymentDay) { _, _ in
+            Task { await refreshPaymentReminders() }
+        }
+        .onChange(of: settings.notificationDays) { _, _ in
+            Task { await refreshPaymentReminders() }
+        }
+        .onChange(of: settings.autoStartEnabled) { _, _ in
+            Task { await refreshAutomationNotifications() }
+        }
+        .onChange(of: settings.autoCompleteEnabled) { _, _ in
+            Task { await refreshAutomationNotifications() }
         }
         .onChange(of: settings.displayCurrency) { _, _ in
             Task {
@@ -357,6 +378,16 @@ struct MonthlyPlanningSettingsView: View {
         .accessibilityValue("\(settings.nextPaymentFormatted), \(settings.daysUntilPayment) days remaining")
     }
     
+    @MainActor
+    private func refreshPaymentReminders() async {
+        guard BootstrapLaunchContext.current().runsProductionFeatures else { return }
+        await NotificationManager.shared.refreshMonthlyPaymentReminders(
+            enabled: settings.notificationsEnabled,
+            paymentDay: settings.paymentDay,
+            daysBefore: settings.notificationDays
+        )
+    }
+
     // MARK: - Notifications
 
     private var notificationToggle: some View {
@@ -371,6 +402,17 @@ struct MonthlyPlanningSettingsView: View {
 
     // MARK: - Automation
 
+    @MainActor
+    private func refreshAutomationNotifications() async {
+        guard BootstrapLaunchContext.current().runsProductionFeatures else { return }
+        let scheduler = AutomationScheduler(settings: settings, modelContext: modelContext)
+        do {
+            try await scheduler.scheduleAutomationNotifications()
+        } catch {
+            AppLog.warning("Unable to refresh monthly automation notifications: \(error)", category: .executionTracking)
+        }
+    }
+
     private var autoStartToggle: some View {
         Toggle(isOn: $settings.autoStartEnabled) {
             Label("Auto-start new month", systemImage: "play.circle")
@@ -383,7 +425,7 @@ struct MonthlyPlanningSettingsView: View {
 
     private var autoCompleteToggle: some View {
         Toggle(isOn: $settings.autoCompleteEnabled) {
-            Label("Auto-complete previous month", systemImage: "checkmark.circle")
+            Label("Auto-complete current month", systemImage: "checkmark.circle")
                 .foregroundColor(.primary)
         }
         .tint(AccessibleColors.primaryInteractive)

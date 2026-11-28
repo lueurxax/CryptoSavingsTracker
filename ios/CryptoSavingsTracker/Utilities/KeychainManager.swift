@@ -10,6 +10,16 @@ import Security
 
 /// Secure storage for sensitive data using iOS/macOS Keychain
 final class KeychainManager {
+    /// Desktop test hosts and preview bundles have a different signature from the installed app.
+    static let usesProviderCredentials: Bool = {
+        #if DEBUG && os(macOS)
+        let context = BootstrapLaunchContext.current()
+        return !context.isXCTestRun && !context.isUITestRun && !context.isPreviewRun
+        #else
+        return true
+        #endif
+    }()
+
     private static var tatumService: String {
         TatumEnvironment.current.keychainService
     }

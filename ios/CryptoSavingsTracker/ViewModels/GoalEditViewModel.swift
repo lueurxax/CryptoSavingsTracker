@@ -131,8 +131,10 @@ class GoalEditViewModel: ObservableObject {
             }
             #endif
 
-            // Log goal save attempt with detailed field values
-
+            if goal.isReminderEnabled,
+               originalSnapshot.reminderFrequency == nil || originalSnapshot.reminderTime == nil {
+                _ = await NotificationManager.shared.requestPermission()
+            }
             try await goalMutationService.saveGoal(goal)
 
             // Verify data was saved by re-reading from context
@@ -150,7 +152,9 @@ class GoalEditViewModel: ObservableObject {
         goal.targetAmount = originalSnapshot.targetAmount
         goal.deadline = originalSnapshot.deadline
         goal.startDate = originalSnapshot.startDate
-        goal.clearRetiredReminderState()
+        goal.reminderFrequency = originalSnapshot.reminderFrequency
+        goal.reminderTime = originalSnapshot.reminderTime
+        goal.firstReminderDate = originalSnapshot.firstReminderDate
         goal.emoji = originalSnapshot.emoji
         goal.goalDescription = originalSnapshot.goalDescription
         goal.link = originalSnapshot.link

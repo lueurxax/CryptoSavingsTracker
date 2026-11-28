@@ -157,7 +157,7 @@ Services/
 ├── TatumService.swift                ← Blockchain data wrapper (DI)
 ├── MonthlyPlanningService.swift      ← Required monthly calculations
 ├── FlexAdjustmentService.swift       ← Payment flexibility
-├── SettingsSyncSharingGateway.swift  ← **Runtime eligibility for Sync & Sharing (NEW)**
+├── SettingsSyncSharingGateway.swift  ← **Routes for Sync & Sharing**
 └── PersistenceMutationServices.swift ← **Transaction and onboarding persistence**
 ```
 
@@ -172,7 +172,7 @@ Services/
 | `TransactionService` | Transaction history | DI (TatumClient, ChainService) | Transaction views |
 | `TatumService` | Blockchain API wrapper | DI (TatumClient, ChainService) | Views, ViewModels |
 | `MonthlyPlanningService` | Required payment calculations | DI (ExchangeRateService) | Planning views, widgets |
-| `SettingsSyncSharingGateway` | Gates Sync & Sharing visibility and service instantiation based on HiddenRuntimeMode. Ensures no side effects or service construction in public MVP builds. | DIContainer | SettingsView |
+| `SettingsSyncSharingGateway` | Provides the Family Access and Local Bridge Sync destinations to Settings. | DIContainer | SettingsView |
 | `PersistenceMutationServices` | Provides TransactionMutationServiceProtocol for AddTransactionView save-failure injection. | DIContainer | AddTransactionView, Onboarding |
 
 ### Dependency Injection Architecture
@@ -193,9 +193,9 @@ DIContainer.shared.makeDashboardViewModel() // ViewModel factory with injected d
 AddTransactionView(viewModel: AddTransactionViewModel(service: DIContainer.shared.transactionMutationService))
 ```
 
-#### Runtime Boundary Policy
+#### Feature Availability
 
-The application uses `HiddenRuntimeMode` as the authoritative source of truth for runtime boundaries. This policy distinguishes between `publicMVP` and `debugInternal` modes, ensuring that trust-sensitive features like Family Access remain hidden from public builds until a separate release decision is made.
+Dashboard, Goals, Planning, and Settings are standard entry points. Settings lists Family Access and Local Bridge Sync under Sync & Sharing. Family Access enforces CloudKit permissions and read-only access for invitees. Local Bridge Sync requires an explicit trusted pairing. Reminder actions respect the system notification permission and saved user preferences.
 
 
 #### ViewModel Factories (Usage)

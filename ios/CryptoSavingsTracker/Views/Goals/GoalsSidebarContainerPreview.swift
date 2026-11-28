@@ -23,7 +23,7 @@ import SwiftData
     container.mainContext.insert(goal2)
     
     return GoalsSidebarContainer(
-        selectedGoal: .constant(goal1),
+        selection: .constant(.goal(goal1.id)),
         selectedView: .constant(DetailViewType.details)
     )
     .modelContainer(container)

@@ -20,6 +20,9 @@ struct GoalRequirementRow: View {
     @State private var showDetails = false
     @State private var showCustomAmountSheet = false
     @State private var customAmountText = ""
+    #if os(macOS)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #endif
 
     init(
         requirement: MonthlyRequirement,
@@ -47,20 +50,24 @@ struct GoalRequirementRow: View {
             // Expanded details (if shown)
             if showDetails {
                 detailsContent
-                    .transition(.opacity.combined(with: .slide))
+                    .transition(detailsTransition)
             }
         }
         .background(
             RoundedRectangle(cornerRadius: VisualComponentTokens.planningRowCornerRadius)
-                .fill(VisualComponentTokens.financeSurfaceFill)
+                .fill(cardFill)
         )
         .overlay(
             RoundedRectangle(cornerRadius: VisualComponentTokens.planningRowCornerRadius)
                 .stroke(VisualComponentTokens.financeSurfaceStroke, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: VisualComponentTokens.planningRowCornerRadius))
+        #if os(macOS)
+        .accessibilityElement(children: .contain)
+        #else
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityDescription)
+        #endif
         // NAV-MOD: MOD-02
         .sheet(isPresented: $showCustomAmountSheet) {
             CustomAmountSheet(
@@ -79,8 +86,93 @@ struct GoalRequirementRow: View {
         }
     }
 
+    private var cardFill: AnyShapeStyle {
+        #if os(macOS)
+        AnyShapeStyle(AccessibleColors.surfaceSubtle)
+        #else
+        VisualComponentTokens.financeSurfaceFill
+        #endif
+    }
+
+    private var detailsTransition: AnyTransition {
+        #if os(macOS)
+        reduceMotion ? .identity : .opacity
+        #else
+        .opacity.combined(with: .slide)
+        #endif
+    }
+
     // MARK: - Main Row Content
 
+    #if os(macOS)
+    private var mainRowContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: statusIcon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(statusColor)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                    .help(statusMessage)
+
+                Text(requirement.goalName)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("\(requirement.goalName), \(statusAccessibilityLabel)")
+
+                Spacer(minLength: 4)
+                flexStateChip
+                    .fixedSize()
+                detailsToggle
+            }
+
+            HStack(alignment: .top, spacing: 20) {
+                desktopMetric("Monthly") {
+                    amountDisplay
+                    if showBudgetIndicator {
+                        Text("From budget")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(minWidth: 116, alignment: .leading)
+
+                desktopMetric("Progress") {
+                    Text("\(Int(requirement.progress * 100))%")
+                        .font(.callout.weight(.semibold))
+                }
+                .frame(minWidth: 64, alignment: .leading)
+
+                desktopMetric("Deadline") {
+                    Text(monthsRemainingText)
+                        .font(.callout)
+                }
+            }
+            .monospacedDigit()
+
+            ProgressView(value: min(max(requirement.progress, 0), 1))
+                .controlSize(.mini)
+                .tint(statusColor)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func desktopMetric<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            content()
+        }
+        .accessibilityElement(children: .combine)
+    }
+    #else
     @ViewBuilder
     private var mainRowContent: some View {
         // Vertical layout to prevent cramping and truncation
@@ -164,6 +256,7 @@ struct GoalRequirementRow: View {
         .padding()
         .contentShape(Rectangle())
     }
+    #endif
 
     // MARK: - Amount Display (prevents truncation)
 
@@ -174,22 +267,34 @@ struct GoalRequirementRow: View {
                 Text(formatAmount(adjusted, currency: requirement.currency))
                     .font(.callout)
                     .fontWeight(.bold)
+                    #if os(macOS)
+                    .foregroundColor(.accentColor)
+                    #else
                     .foregroundColor(AccessibleColors.primaryInteractive)
+                    #endif
                     .fixedSize(horizontal: true, vertical: false)
 
-                Text(requirement.formattedRequiredMonthly())
+                Text(requiredAmountLabel)
                     .font(.caption2)
                     .foregroundColor(.secondary)
                     .strikethrough(true, color: .secondary)
                     .fixedSize(horizontal: true, vertical: false)
             }
         } else {
-            Text(requirement.formattedRequiredMonthly())
+            Text(requiredAmountLabel)
                 .font(.callout)
                 .fontWeight(.bold)
                 .foregroundColor(.primary)
                 .fixedSize(horizontal: true, vertical: false)
         }
+    }
+
+    private var requiredAmountLabel: String {
+        #if os(macOS)
+        formatAmount(requirement.requiredMonthly, currency: requirement.currency)
+        #else
+        requirement.formattedRequiredMonthly()
+        #endif
     }
 
     // MARK: - Months Remaining Text
@@ -268,22 +373,26 @@ struct GoalRequirementRow: View {
                 )
             }
         } label: {
+            #if os(macOS)
+            Label(flexState.displayName, systemImage: flexState.systemImageName)
+            #else
             HStack(spacing: 4) {
                 Image(systemName: flexState.systemImageName)
                     .font(.subheadline)
-
-                #if os(macOS)
-                Text(flexState.displayName)
-                    .font(.caption)
-                #endif
             }
             .foregroundColor(flexStateColor)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(flexStateColor.opacity(0.1))
             .clipShape(Capsule())
+            #endif
         }
+        #if os(macOS)
+        .menuStyle(.borderlessButton)
+        .controlSize(.small)
+        #else
         .frame(minWidth: 44, minHeight: 44) // Apple HIG touch target
+        #endif
         .help(flexState.displayName)
     }
 
@@ -291,6 +400,20 @@ struct GoalRequirementRow: View {
 
     @ViewBuilder
     private var detailsToggle: some View {
+        #if os(macOS)
+        Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+                showDetails.toggle()
+            }
+        } label: {
+            Image(systemName: showDetails ? "chevron.up" : "chevron.down")
+                .foregroundStyle(.secondary)
+        }
+        .buttonStyle(.borderless)
+        .controlSize(.small)
+        .help(showDetails ? "Hide details" : "Show details")
+        .accessibilityLabel(showDetails ? "Hide details" : "Show details")
+        #else
         Button(action: {
             withAnimation(.easeInOut(duration: 0.2)) {
                 showDetails.toggle()
@@ -306,6 +429,7 @@ struct GoalRequirementRow: View {
         .frame(minWidth: 44, minHeight: 44) // Apple HIG touch target
         .buttonStyle(.plain)
         .accessibilityLabel(showDetails ? "Hide details" : "Show details")
+        #endif
     }
 
     // MARK: - Accessibility Description

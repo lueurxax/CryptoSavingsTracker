@@ -42,7 +42,7 @@ struct GoalOnboardingMutationAtomicityTests {
         private(set) var cancelledGoalIDs: [UUID] = []
 
         init() {
-            super.init(runtimeMode: .publicMVP, isUITestRunProvider: { false })
+            super.init(suppressNotifications: { true })
         }
 
         override func cancelNotifications(for goal: Goal) async {
@@ -125,14 +125,14 @@ struct GoalOnboardingMutationAtomicityTests {
                 $0.id == targetGoal.id
             }.count == 1
         )
-        #expect(targetGoal.reminderFrequency == nil)
-        #expect(targetGoal.reminderTime == nil)
-        #expect(targetGoal.firstReminderDate == nil)
+        #expect(targetGoal.reminderFrequency == ReminderFrequency.weekly.rawValue)
+        #expect(targetGoal.reminderTime == Date(timeIntervalSince1970: 1_000))
+        #expect(targetGoal.firstReminderDate == Date(timeIntervalSince1970: 2_000))
         #expect(notificationManager.cancelledGoalIDs == [targetGoal.id])
         #expect(notificationFlag.wasPosted)
     }
 
-    @Test("Goal save uses the injected seam and restores service-owned reminder changes")
+    @Test("Goal save uses the injected seam and preserves existing reminder settings")
     func goalSaveFailurePreservesPreexistingUnsavedEdits() async throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
@@ -388,9 +388,9 @@ struct GoalOnboardingMutationAtomicityTests {
 
         #expect(failFirstSave.attempts == 2)
         #expect(goal.lastModifiedDate > originalModifiedAt)
-        #expect(goal.reminderFrequency == nil)
-        #expect(goal.reminderTime == nil)
-        #expect(goal.firstReminderDate == nil)
+        #expect(goal.reminderFrequency == ReminderFrequency.weekly.rawValue)
+        #expect(goal.reminderTime == reminderTime)
+        #expect(goal.firstReminderDate == firstReminderDate)
 
         let durableContext = ModelContext(container)
         let durableGoal = try #require(
@@ -399,7 +399,7 @@ struct GoalOnboardingMutationAtomicityTests {
             }
         )
         #expect(durableGoal.name == "Edited goal")
-        #expect(durableGoal.reminderFrequency == nil)
+        #expect(durableGoal.reminderFrequency == ReminderFrequency.weekly.rawValue)
         #expect(durableGoal.lastModifiedDate > originalModifiedAt)
     }
 

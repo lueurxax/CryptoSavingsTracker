@@ -252,27 +252,9 @@ func testPerformanceOptimizerIntegration() async {
 
 ##### Notification Integration
 
-```swift
-@Test("Monthly payment reminder integration")
-func testNotificationIntegration() async {
-    let notificationManager = NotificationManager.shared
-    let requirements = createTestRequirements()
-    let context = createTestModelContainer().mainContext
-    
-    await notificationManager.scheduleMonthlyPaymentReminders(
-        requirements: requirements,
-        modelContext: context
-    )
-    
-    // Verify notifications were scheduled
-    let pendingNotifications = await UNUserNotificationCenter.current().pendingNotificationRequests()
-    let monthlyNotifications = pendingNotifications.filter { 
-        $0.identifier.hasPrefix("monthly-payment-") 
-    }
-    
-    #expect(monthlyNotifications.count > 0, "Should schedule monthly payment reminders")
-}
-```
+Enable goal reminders while creating or editing a goal. In Monthly Planning Settings, use Payment Reminders to choose how many days before the payment deadline to receive a notification. The app requests system permission when you enable reminders. Once authorized, it refreshes the schedule when the app returns to the foreground.
+
+[NotificationManagerTests](../ios/CryptoSavingsTrackerTests/NotificationManagerTests.swift) covers authorization, replacing goal reminders, and scheduling a payment reminder in the month before its due date.
 
 ---
 

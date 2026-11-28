@@ -46,8 +46,7 @@ final class FamilyShareRateDriftEvaluatorTests: XCTestCase {
         let source = TestRateRefreshSource()
         let goalID = UUID()
         let evaluator = FamilyShareRateDriftEvaluator(
-            rateRefreshSource: source,
-            rollout: .shared
+            rateRefreshSource: source
         )
 
         let input = GoalProgressInput(
@@ -88,8 +87,7 @@ final class FamilyShareRateDriftEvaluatorTests: XCTestCase {
         let source = TestRateRefreshSource()
         let goalID = UUID()
         let evaluator = FamilyShareRateDriftEvaluator(
-            rateRefreshSource: source,
-            rollout: .shared
+            rateRefreshSource: source
         )
 
         let input = GoalProgressInput(
@@ -124,8 +122,7 @@ final class FamilyShareRateDriftEvaluatorTests: XCTestCase {
         let source = TestRateRefreshSource()
         let goalID = UUID()
         let evaluator = FamilyShareRateDriftEvaluator(
-            rateRefreshSource: source,
-            rollout: .shared
+            rateRefreshSource: source
         )
         let input = GoalProgressInput(
             goalID: goalID,
@@ -157,8 +154,7 @@ final class FamilyShareRateDriftEvaluatorTests: XCTestCase {
         let source = TestRateRefreshSource()
         let goalID = UUID()
         let evaluator = FamilyShareRateDriftEvaluator(
-            rateRefreshSource: source,
-            rollout: .shared
+            rateRefreshSource: source
         )
         let input = GoalProgressInput(
             goalID: goalID,
@@ -214,8 +210,7 @@ final class FamilyShareRateDriftEvaluatorTests: XCTestCase {
         let source = TestRateRefreshSource()
         let goalID = UUID()
         let evaluator = FamilyShareRateDriftEvaluator(
-            rateRefreshSource: source,
-            rollout: .shared
+            rateRefreshSource: source
         )
         let input = GoalProgressInput(
             goalID: goalID,
@@ -270,8 +265,7 @@ final class FamilyShareRateDriftEvaluatorTests: XCTestCase {
         let source = TestRateRefreshSource()
         let goalID = UUID()
         let evaluator = FamilyShareRateDriftEvaluator(
-            rateRefreshSource: source,
-            rollout: .shared
+            rateRefreshSource: source
         )
         let input = GoalProgressInput(
             goalID: goalID,
@@ -315,8 +309,7 @@ final class FamilyShareRateDriftEvaluatorTests: XCTestCase {
         let source = TestRateRefreshSource()
         let goalID = UUID()
         let evaluator = FamilyShareRateDriftEvaluator(
-            rateRefreshSource: source,
-            rollout: .shared
+            rateRefreshSource: source
         )
         let input = GoalProgressInput(
             goalID: goalID,
@@ -362,8 +355,7 @@ final class FamilyShareRateDriftEvaluatorTests: XCTestCase {
         let source = TestRateRefreshSource()
         let goalID = UUID()
         let evaluator = FamilyShareRateDriftEvaluator(
-            rateRefreshSource: source,
-            rollout: .shared
+            rateRefreshSource: source
         )
         let input = GoalProgressInput(
             goalID: goalID,

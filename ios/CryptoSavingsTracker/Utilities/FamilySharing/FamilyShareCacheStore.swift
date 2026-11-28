@@ -44,10 +44,7 @@ struct FamilyShareCacheStoreEnvironment: Sendable {
     let applicationSupportURL: URL?
 
     static func current(fileManager: FileManager = .default, processInfo: ProcessInfo = .processInfo) -> Self {
-        let isXCTestRun = processInfo.environment["XCTestConfigurationFilePath"] != nil
-        let isUITestRun = processInfo.arguments.contains(where: { $0.hasPrefix("UITEST") })
-        let isPreviewRun = processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
-        let isTestRun = isXCTestRun || isUITestRun || isPreviewRun
+        let isTestRun = !BootstrapLaunchContext.current(processInfo: processInfo).runsProductionFeatures
         let supportURL = isTestRun ? nil : fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         return Self(isTestRun: isTestRun, applicationSupportURL: supportURL)
     }

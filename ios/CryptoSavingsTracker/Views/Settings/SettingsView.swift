@@ -12,16 +12,11 @@ struct SettingsView: View {
     static let syncSectionFooterCopy = SettingsUXCopy.syncSectionFooter
 
     @Environment(\.dismiss) private var dismiss
-    @Query(filter: #Predicate<Goal> { goal in
-        goal.lifecycleStatusRawValue == "active"
-    })
-    private var activeGoals: [Goal]
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @AppStorage(AppAppearance.storageKey) private var appearance = "system"
-    @AppStorage(PreviewFeaturesRuntime.userDefaultsKey) private var previewFeaturesEnabled = false
-    @State private var isShowingPreviewFeaturesWarning = false
 
-    private let supportURL = URL(string: "https://support.cryptosavingstracker.app")!
+    private let supportURL = URL(string: "https://lueurxax.github.io/CryptoSavingsTracker/support/")!
+    private let privacyPolicyURL = URL(string: "https://lueurxax.github.io/CryptoSavingsTracker/privacy/")!
     private let syncSharingGateway: any SettingsSyncSharingGateway
 
     @MainActor
@@ -31,152 +26,282 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Preferences") {
-                    Picker("Display Currency", selection: $displayCurrency) {
-                        Text("USD").tag("USD")
-                        Text("EUR").tag("EUR")
-                        Text("GBP").tag("GBP")
-                    }
-
-                    Picker("Appearance", selection: $appearance) {
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    }
-                }
-
-                Section {
-                    Button {
-                        handlePreviewFeaturesButtonTapped()
-                    } label: {
-                        previewFeaturesRow
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("settings.previewFeaturesButton")
-                    .accessibilityLabel("Preview Features")
-                    .accessibilityValue(previewFeaturesEnabled ? "On" : "Off")
-                } header: {
-                    Text("Preview")
-                } footer: {
-                    Text(previewFeaturesFooterCopy)
-                }
-
-                if syncSharingGateway.isSyncSharingSectionEnabled {
-                    Section {
-                        ForEach(syncSharingGateway.rows) { row in
-                            NavigationLink {
-                                syncSharingGateway.makeDestination(for: row, activeGoals: activeGoals)
-                            } label: {
-                                syncSharingRow(row)
-                            }
-                            .accessibilityIdentifier(row.accessibilityIdentifier)
-                            .accessibilityLabel(row.accessibilityLabel)
-                            .accessibilityHint(SettingsUXCopy.navigationHint(destination: row.title))
+            settingsContent
+                .accessibilityIdentifier("settingsForm")
+                .navigationTitle("Settings")
+                #if os(iOS)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") {
+                            dismiss()
                         }
-                    } header: {
-                        Text("Sync & Sharing")
-                    } footer: {
-                        Text(Self.syncSectionFooterCopy)
+                        .accessibilityIdentifier("dismissSettingsButton")
                     }
                 }
-
-                Section("About") {
-                    Link(destination: supportURL) {
-                        settingsRow(title: "Support", value: "Open")
-                    }
-
-                    settingsRow(title: "Version", value: appVersion)
-                }
-            }
-            .accessibilityIdentifier("settingsForm")
-            .formStyle(.grouped)
-            .navigationTitle("Settings")
-            .alert("Preview Features", isPresented: $isShowingPreviewFeaturesWarning) {
-                Button("Enable Preview") {
-                    previewFeaturesEnabled = true
-                }
-                Button("Cancel", role: .cancel) { }
-            } message: {
-                Text("These features are still being tested and may be incomplete, unstable, or change without notice.")
-            }
-            #if os(iOS)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") {
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("dismissSettingsButton")
-                }
-            }
-            #endif
+                #endif
         }
         #if os(macOS)
-        .frame(width: 500, height: 400)
+        .frame(minWidth: 340, idealWidth: 600, minHeight: 260, idealHeight: 400)
+        #endif
+    }
+
+    @ViewBuilder
+    private var settingsContent: some View {
+        #if os(macOS)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                settingsSections
+            }
+            .frame(maxWidth: 640)
+            .padding(24)
+            .frame(maxWidth: .infinity)
+        }
+        .background(SystemBackgrounds.base)
+        #else
+        Form {
+            settingsSections
+        }
+        .formStyle(.grouped)
+        #endif
+    }
+
+    @ViewBuilder
+    private var settingsSections: some View {
+        settingsSection("Preferences") {
+            currencyPicker
+            desktopRowDivider
+            appearancePicker
+        }
+
+        let rows = syncSharingGateway.rows
+        settingsSection("Sync & Sharing", footer: Self.syncSectionFooterCopy) {
+            ForEach(rows) { row in
+                syncSharingLink(row)
+                if row.id != rows.last?.id {
+                    desktopRowDivider
+                }
+            }
+        }
+
+        settingsSection("About") {
+            externalLink("Support", destination: supportURL)
+            desktopRowDivider
+            externalLink("Privacy Policy", destination: privacyPolicyURL)
+            desktopRowDivider
+            settingsRow(title: "Version", value: appVersion)
+        }
+    }
+
+    @ViewBuilder
+    private func settingsSection<Content: View>(
+        _ title: LocalizedStringKey,
+        footer: String? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        #if os(macOS)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+
+            let shape = RoundedRectangle(cornerRadius: VisualComponentTokens.settingsRowCornerRadius)
+            VStack(spacing: 0, content: content)
+                .background(AccessibleColors.surfaceSubtle, in: shape)
+                .overlay { shape.strokeBorder(VisualComponentTokens.financeSurfaceStroke) }
+
+            if let footer {
+                Text(footer)
+                    .font(.footnote)
+                    .foregroundStyle(settingsSecondaryText)
+            }
+        }
+        #else
+        Section {
+            content()
+        } header: {
+            Text(title)
+        } footer: {
+            if let footer {
+                Text(footer)
+            }
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var desktopRowDivider: some View {
+        #if os(macOS)
+        Divider()
+        #endif
+    }
+
+    private var currencyPicker: some View {
+        preferencePicker("Display Currency", selection: $displayCurrency) {
+            Text("USD").tag("USD")
+            Text("EUR").tag("EUR")
+            Text("GBP").tag("GBP")
+        }
+    }
+
+    private var appearancePicker: some View {
+        preferencePicker("Appearance", selection: $appearance) {
+            Text("System").tag("system")
+            Text("Light").tag("light")
+            Text("Dark").tag("dark")
+        }
+    }
+
+    @ViewBuilder
+    private func preferencePicker<Choices: View>(
+        _ title: LocalizedStringKey,
+        selection: Binding<String>,
+        @ViewBuilder choices: () -> Choices
+    ) -> some View {
+        let picker = Picker(title, selection: selection, content: choices)
+        #if os(macOS)
+        HStack(spacing: 12) {
+            Text(title)
+                .accessibilityHidden(true)
+            Spacer()
+            picker
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .accessibilityLabel(Text(title))
+        }
+        .modifier(SettingsRowLayout())
+        #else
+        picker
+        #endif
+    }
+
+    @ViewBuilder
+    private func syncSharingLink(_ row: SettingsSyncSharingRow) -> some View {
+        let link = NavigationLink {
+            SettingsSyncSharingDestinationView(row: row, gateway: syncSharingGateway)
+        } label: {
+            syncSharingRow(row)
+        }
+        .accessibilityIdentifier(row.accessibilityIdentifier)
+        .accessibilityLabel(row.accessibilityLabel)
+        .accessibilityHint(SettingsUXCopy.navigationHint(destination: row.title))
+        #if os(macOS)
+        link.buttonStyle(.plain)
+        #else
+        link
         #endif
     }
 
     @ViewBuilder
     private func syncSharingRow(_ row: SettingsSyncSharingRow) -> some View {
-        Label {
+        let label = Label {
             VStack(alignment: .leading, spacing: 4) {
                 Text(row.title)
                     .foregroundStyle(AccessibleColors.primaryText)
                 Text(row.detail)
                     .font(.footnote)
-                    .foregroundStyle(AccessibleColors.secondaryText)
+                    .foregroundStyle(settingsSecondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
         } icon: {
             Image(systemName: row.systemImage)
-                .foregroundStyle(AccessibleColors.primaryInteractive)
+                .foregroundStyle(settingsIconColor)
         }
+        #if os(macOS)
+        HStack {
+            label
+            Spacer()
+            Image(systemName: "chevron.right")
+                .imageScale(.small)
+                .foregroundStyle(settingsSecondaryText)
+                .accessibilityHidden(true)
+        }
+        .modifier(SettingsRowLayout())
+        #else
+        label
+        #endif
     }
 
     @ViewBuilder
-    private func settingsRow(title: String, value: String) -> some View {
+    private func externalLink(_ title: LocalizedStringKey, destination: URL) -> some View {
+        #if os(macOS)
+        Link(destination: destination) {
+            HStack {
+                Text(title)
+                    .foregroundStyle(AccessibleColors.primaryText)
+                Spacer()
+                Image(systemName: "arrow.up.right")
+                    .imageScale(.small)
+                    .foregroundStyle(settingsSecondaryText)
+                    .accessibilityHidden(true)
+            }
+            .modifier(SettingsRowLayout())
+        }
+        .buttonStyle(.plain)
+        #else
+        Link(destination: destination) {
+            settingsRow(title: title, value: "Open")
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private func settingsRow(title: LocalizedStringKey, value: String) -> some View {
         HStack {
             Text(title)
             Spacer()
             Text(value)
-                .foregroundStyle(AccessibleColors.secondaryText)
+                .foregroundStyle(settingsSecondaryText)
         }
+        .modifier(SettingsRowLayout())
     }
 
-    private var previewFeaturesRow: some View {
-        HStack {
-            Label {
-                Text("Preview Features")
-                    .foregroundStyle(AccessibleColors.primaryText)
-            } icon: {
-                Image(systemName: "sparkles")
-                    .foregroundStyle(AccessibleColors.primaryInteractive)
-            }
-            Spacer()
-            Text(previewFeaturesEnabled ? "On" : "Off")
-                .foregroundStyle(AccessibleColors.secondaryText)
-        }
+    private var settingsSecondaryText: Color {
+        #if os(macOS)
+        Color.secondary
+        #else
+        AccessibleColors.secondaryText
+        #endif
     }
 
-    private var previewFeaturesFooterCopy: String {
-        if previewFeaturesEnabled {
-            return "Preview features are visible. Turn this off to return to the stable experience."
-        }
-
-        return "Enable unreleased app surfaces for early testing only."
-    }
-
-    private func handlePreviewFeaturesButtonTapped() {
-        if previewFeaturesEnabled {
-            previewFeaturesEnabled = false
-        } else {
-            isShowingPreviewFeaturesWarning = true
-        }
+    private var settingsIconColor: Color {
+        #if os(macOS)
+        Color.secondary
+        #else
+        AccessibleColors.primaryInteractive
+        #endif
     }
 
     private var appVersion: String {
         let shortVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
         return "\(shortVersion) (\(build))"
+    }
+}
+
+private struct SettingsSyncSharingDestinationView: View {
+    @Query(filter: #Predicate<Goal> { goal in
+        goal.lifecycleStatusRawValue == "active"
+    })
+    private var activeGoals: [Goal]
+
+    let row: SettingsSyncSharingRow
+    let gateway: any SettingsSyncSharingGateway
+
+    var body: some View {
+        gateway.makeDestination(for: row, activeGoals: activeGoals)
+    }
+}
+
+private struct SettingsRowLayout: ViewModifier {
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        #else
+        content
+        #endif
     }
 }

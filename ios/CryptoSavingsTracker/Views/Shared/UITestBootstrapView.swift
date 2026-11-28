@@ -49,6 +49,10 @@ struct UITestBootstrapView<Content: View>: View {
                 await DIContainer.shared.familyShareAcceptanceCoordinator.seedUITestScenario(familyShareScenario)
             }
 
+            if let localBridgeScenario = UITestFlags.localBridgeScenario {
+                LocalBridgeSyncController.shared.seedUITestScenario(localBridgeScenario)
+            }
+
             isReady = true
         }
     }

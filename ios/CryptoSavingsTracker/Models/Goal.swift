@@ -102,7 +102,7 @@ final class Goal {
     }
     
     var isReminderEnabled: Bool {
-        return reminderFrequency != nil && reminderTime != nil
+        return frequency != nil && reminderTime != nil
     }
     
     var status: String {
@@ -134,32 +134,15 @@ final class Goal {
         return ReminderFrequency(rawValue: rawValue)
     }
     
-    var reminderDates: [Date] {
-        guard let frequency = frequency,
-              let _ = reminderTime else { return [] }
-        
-        var dates: [Date] = []
-        var currentDate = firstReminderDate ?? startDate
-        
-        while dates.count < 100 {
-            dates.append(currentDate)
-            guard let nextDate = Calendar.current.date(byAdding: frequency.dateComponents, to: currentDate) else { break }
-            currentDate = nextDate
-            
-            if currentDate > deadline { break }
-        }
-        
-        return dates
-    }
-    
     var remainingDates: [Date] {
-        let now = Date()
-        return reminderDates.filter { $0 > now }
+        guard let frequency, let reminderTime else { return [] }
+        return frequency.upcomingDates(
+            startingOn: max(firstReminderDate ?? startDate, startDate),
+            at: reminderTime,
+            through: deadline
+        )
     }
-    
-    var nextReminder: Date? {
-        return remainingDates.first
-    }
+
     
     // Helper for smart emoji suggestions
     static func suggestEmoji(for goalName: String) -> String? {

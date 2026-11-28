@@ -281,6 +281,11 @@ struct EditGoalView: View {
                         }
                         .padding(.top, 8)
                     }
+                    if viewModel.goal.lifecycleStatus == .active {
+                        FormSection(title: "Reminders", icon: "bell") {
+                            reminderConfiguration
+                        }
+                    }
                     // Archive Section (if not archived)
                     if !viewModel.goal.isArchived {
                         ArchiveSection(onArchive: { showingArchiveConfirmation = true })
@@ -431,6 +436,48 @@ struct EditGoalView: View {
         }
             }
         }
+    }
+
+    private var reminderConfiguration: some View {
+        ReminderConfigurationView(
+            isEnabled: Binding(
+                get: { viewModel.goal.isReminderEnabled },
+                set: { enabled in
+                    if enabled {
+                        viewModel.goal.reminderFrequency = (viewModel.goal.frequency ?? .weekly).rawValue
+                        viewModel.goal.reminderTime = viewModel.goal.reminderTime
+                            ?? ReminderConfigurationView.defaultReminderTime
+                    } else {
+                        viewModel.goal.clearReminderConfiguration()
+                    }
+                    handleFormChange()
+                }
+            ),
+            frequency: Binding(
+                get: { viewModel.goal.frequency ?? .weekly },
+                set: { frequency in
+                    viewModel.goal.reminderFrequency = frequency.rawValue
+                    handleFormChange()
+                }
+            ),
+            reminderTime: Binding(
+                get: { viewModel.goal.reminderTime },
+                set: { time in
+                    viewModel.goal.reminderTime = time
+                    handleFormChange()
+                }
+            ),
+            firstReminderDate: Binding(
+                get: { viewModel.goal.firstReminderDate },
+                set: { date in
+                    viewModel.goal.firstReminderDate = date
+                    handleFormChange()
+                }
+            ),
+            startDate: viewModel.goal.startDate,
+            deadline: viewModel.goal.deadline,
+            showAdvancedOptions: true
+        )
     }
 
     private func validateWritableContext() {

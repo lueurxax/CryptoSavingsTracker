@@ -159,6 +159,8 @@ enum PersistenceControllerError: LocalizedError {
 }
 
 struct PersistenceStackFactory {
+    private static let storeFileSuffixes = ["", "-shm", "-wal", "-journal"]
+
     let environment: PersistenceRuntimeEnvironment
     let fileManager: FileManager
 
@@ -223,18 +225,16 @@ struct PersistenceStackFactory {
 
     func backupStoreFilesIfPresent(descriptor: PersistenceStoreDescriptor) -> Int {
         guard !environment.isTestRun else { return 0 }
-        guard let storeURL = descriptor.storeURL else { return 0 }
+        return backupStoreFiles(descriptor: descriptor, paths: existingStoreFilePaths(descriptor: descriptor))
+    }
+
+    private func backupStoreFiles(
+        descriptor: PersistenceStoreDescriptor,
+        paths: [String],
+        requireComplete: Bool = false
+    ) -> Int {
+        guard !paths.isEmpty else { return 0 }
         guard let backupRootURL else { return 0 }
-
-        let candidatePaths = [
-            storeURL.path,
-            storeURL.path + "-shm",
-            storeURL.path + "-wal",
-            storeURL.path + "-journal"
-        ]
-
-        let existingPaths = candidatePaths.filter { fileManager.fileExists(atPath: $0) }
-        guard !existingPaths.isEmpty else { return 0 }
 
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -242,25 +242,66 @@ struct PersistenceStackFactory {
             .replacingOccurrences(of: ":", with: "-")
             .replacingOccurrences(of: ".", with: "-")
 
+        let backupID = requireComplete ? "\(timestamp)-\(UUID().uuidString)" : timestamp
         let backupFolder = backupRootURL.appendingPathComponent(
-            "\(descriptor.storeName).store.backup-\(timestamp)",
+            "\(descriptor.storeName).store.backup-\(backupID)",
             isDirectory: true
         )
-        try? fileManager.createDirectory(at: backupFolder, withIntermediateDirectories: true)
+        // Publish a cleanup backup only after every file has been copied successfully.
+        let workingFolder = requireComplete ? backupFolder.appendingPathExtension("partial") : backupFolder
+        do {
+            try fileManager.createDirectory(at: workingFolder, withIntermediateDirectories: true)
+        } catch {
+            return 0
+        }
+        defer {
+            if requireComplete, fileManager.fileExists(atPath: workingFolder.path) {
+                try? fileManager.removeItem(at: workingFolder)
+            }
+        }
 
         var copiedCount = 0
-        for path in existingPaths {
+        for path in paths {
             let fileName = URL(fileURLWithPath: path).lastPathComponent
-            let destination = backupFolder.appendingPathComponent(fileName)
+            let destination = workingFolder.appendingPathComponent(fileName)
             guard !fileManager.fileExists(atPath: destination.path) else { continue }
             do {
                 try fileManager.copyItem(atPath: path, toPath: destination.path)
                 copiedCount += 1
             } catch {
-                continue
+                if requireComplete { return 0 }
+            }
+        }
+        if requireComplete {
+            guard copiedCount == paths.count else { return 0 }
+            do {
+                try fileManager.moveItem(at: workingFolder, to: backupFolder)
+            } catch {
+                return 0
             }
         }
         return copiedCount
+    }
+
+    func backUpAndRemoveLegacyLocalStore() {
+        guard !environment.isTestRun else { return }
+        let descriptor = localPrimaryDescriptor
+        let paths = existingStoreFilePaths(descriptor: descriptor)
+        guard !paths.isEmpty else { return }
+
+        guard backupStoreFiles(descriptor: descriptor, paths: paths, requireComplete: true) == paths.count else {
+            AppLog.warning("Legacy local store kept because its backup did not complete", category: .swiftData)
+            return
+        }
+
+        do {
+            for path in paths {
+                try fileManager.removeItem(atPath: path)
+            }
+            AppLog.info("Removed retired local-primary store files after backing them up", category: .swiftData)
+        } catch {
+            AppLog.warning("Could not finish removing the backed-up legacy local store", category: .swiftData)
+        }
     }
 
     func backupStoreFilesIfNeededForCurrentBuild(descriptor: PersistenceStoreDescriptor) {
@@ -335,13 +376,8 @@ struct PersistenceStackFactory {
     }
 
     func removeStoreFiles(descriptor: PersistenceStoreDescriptor) {
-        guard let storeURL = descriptor.storeURL else { return }
-        let suffixes = ["", "-shm", "-wal", "-journal"]
-        for suffix in suffixes {
-            let path = storeURL.path + suffix
-            if fileManager.fileExists(atPath: path) {
-                try? fileManager.removeItem(atPath: path)
-            }
+        for path in existingStoreFilePaths(descriptor: descriptor) {
+            try? fileManager.removeItem(atPath: path)
         }
     }
 
@@ -351,8 +387,7 @@ struct PersistenceStackFactory {
         ensureApplicationSupportDirectoryExists()
         removeStoreFiles(descriptor: destination)
 
-        let suffixes = ["", "-shm", "-wal", "-journal"]
-        for suffix in suffixes {
+        for suffix in Self.storeFileSuffixes {
             let sourcePath = sourceURL.path + suffix
             guard fileManager.fileExists(atPath: sourcePath) else { continue }
             let destinationPath = destinationURL.path + suffix
@@ -361,10 +396,14 @@ struct PersistenceStackFactory {
     }
 
     func storeFilesExist(descriptor: PersistenceStoreDescriptor) -> Bool {
-        guard let storeURL = descriptor.storeURL else { return false }
-        let suffixes = ["", "-shm", "-wal", "-journal"]
-        return suffixes.contains { suffix in
-            fileManager.fileExists(atPath: storeURL.path + suffix)
+        !existingStoreFilePaths(descriptor: descriptor).isEmpty
+    }
+
+    private func existingStoreFilePaths(descriptor: PersistenceStoreDescriptor) -> [String] {
+        guard let storeURL = descriptor.storeURL else { return [] }
+        return Self.storeFileSuffixes.compactMap { suffix in
+            let path = storeURL.path + suffix
+            return fileManager.fileExists(atPath: path) ? path : nil
         }
     }
 
@@ -501,18 +540,10 @@ final class PersistenceController: ObservableObject {
         }
     }
 
-    static func performLegacyLocalStoreCleanupIfNeeded() {
-        let stackFactory = PersistenceStackFactory()
-        guard !stackFactory.environment.isTestRun else { return }
-
-        let descriptor = stackFactory.localPrimaryDescriptor
-        guard stackFactory.storeFilesExist(descriptor: descriptor) else { return }
-
-        stackFactory.removeStoreFiles(descriptor: descriptor)
-        AppLog.info(
-            "Removed retired local-primary store files after CloudKit hard cutover",
-            category: .swiftData
-        )
+    static func performLegacyLocalStoreCleanupIfNeeded(
+        stackFactory: PersistenceStackFactory = PersistenceStackFactory()
+    ) {
+        stackFactory.backUpAndRemoveLegacyLocalStore()
     }
 
     private static func resolveBootMode(

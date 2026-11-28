@@ -28,7 +28,6 @@ final class FamilyShareInviteeRefreshScheduler: ObservableObject {
     private let policy: FamilyShareFreshnessPolicy
     private let clock: FamilyShareClock
     private let scheduler: FamilyShareScheduler
-    private let rollout: FamilyShareRollout
 
     private var lastRefreshByNamespace: [String: Date] = [:]
     private var autoDismissHandles: [String: any FamilyShareCancellable] = [:]
@@ -37,13 +36,11 @@ final class FamilyShareInviteeRefreshScheduler: ObservableObject {
     init(
         policy: FamilyShareFreshnessPolicy = FamilyShareFreshnessPolicy(),
         clock: FamilyShareClock = SystemClock(),
-        scheduler: FamilyShareScheduler = GCDScheduler(),
-        rollout: FamilyShareRollout = .shared
+        scheduler: FamilyShareScheduler = GCDScheduler()
     ) {
         self.policy = policy
         self.clock = clock
         self.scheduler = scheduler
-        self.rollout = rollout
     }
 
     func setRefreshAction(_ action: @escaping (String) async -> FamilyShareRefreshResult) {
@@ -54,7 +51,6 @@ final class FamilyShareInviteeRefreshScheduler: ObservableObject {
 
     /// Called when the app enters foreground. Triggers refresh if cooldown allows.
     func onForegroundEntry(namespaceKeys: [String]) {
-        guard rollout.isFreshnessPipelineEnabled() else { return }
         for key in namespaceKeys {
             if shouldRefresh(namespaceKey: key) {
                 beginRefresh(namespaceKey: key, trigger: .foreground)
@@ -64,7 +60,6 @@ final class FamilyShareInviteeRefreshScheduler: ObservableObject {
 
     /// Called when the "Shared with You" section becomes visible for the first time.
     func onFirstVisibility(namespaceKey: String) {
-        guard rollout.isFreshnessPipelineEnabled() else { return }
         if shouldRefresh(namespaceKey: namespaceKey) {
             beginRefresh(namespaceKey: namespaceKey, trigger: .firstVisibility)
         }
@@ -72,7 +67,6 @@ final class FamilyShareInviteeRefreshScheduler: ObservableObject {
 
     /// Called when the user taps "Retry Refresh" or "Try Again".
     func onManualRefresh(namespaceKey: String) {
-        guard rollout.isFreshnessPipelineEnabled() else { return }
         let substate = substateByNamespace[namespaceKey] ?? .idle
         guard substate != .checking else { return }
         if let remainingCooldown = remainingCooldown(for: namespaceKey), remainingCooldown > 0 {

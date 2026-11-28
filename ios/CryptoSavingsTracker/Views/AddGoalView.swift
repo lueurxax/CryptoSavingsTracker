@@ -36,6 +36,10 @@ struct AddGoalView: View {
     @State private var targetAmount = ""
     @State private var deadline = Date().addingTimeInterval(86400 * 30)
     @State private var startDate = Date()
+    @State private var isReminderEnabled = false
+    @State private var reminderFrequency: ReminderFrequency = .weekly
+    @State private var reminderTime: Date?
+    @State private var firstReminderDate: Date?
     @State private var showingCurrencyPicker = false
     
     // Template and validation state
@@ -75,6 +79,7 @@ struct AddGoalView: View {
     }
 
     private var isDirty: Bool {
+        isReminderEnabled ||
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
         !currency.isEmpty ||
         !(targetAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -340,7 +345,9 @@ struct AddGoalView: View {
                                 .labelsHidden()
                         }
                         .padding(.vertical, 4)
-                        
+
+                        reminderConfiguration
+                            .padding(.vertical, 4)
                         }
                     }
                     .padding(.horizontal, 24)
@@ -463,6 +470,10 @@ struct AddGoalView: View {
                             }
                         }
                     }
+
+                    Section("Reminders") {
+                        reminderConfiguration
+                    }
                 }
                 .padding(.top, 8)
                 .navigationTitle("New Goal")
@@ -547,6 +558,18 @@ struct AddGoalView: View {
         }
     }
     
+    private var reminderConfiguration: some View {
+        ReminderConfigurationView(
+            isEnabled: $isReminderEnabled,
+            frequency: $reminderFrequency,
+            reminderTime: $reminderTime,
+            firstReminderDate: $firstReminderDate,
+            startDate: startDate,
+            deadline: deadline,
+            showAdvancedOptions: false
+        )
+    }
+
     private var isValidInput: Bool {
         isFormValid
     }
@@ -583,6 +606,12 @@ struct AddGoalView: View {
         #endif
         
         let newGoal = Goal(name: name, currency: currency.uppercased(), targetAmount: amount, deadline: deadline, startDate: startDate)
+        if isReminderEnabled {
+            newGoal.reminderFrequency = reminderFrequency.rawValue
+            newGoal.reminderTime = reminderTime ?? ReminderConfigurationView.defaultReminderTime
+            newGoal.firstReminderDate = firstReminderDate
+            _ = await NotificationManager.shared.requestPermission()
+        }
         do {
             try await DIContainer.shared.makeGoalMutationService(modelContext: modelContext).createGoal(newGoal)
             DIContainer.shared.navigationTelemetryTracker.flowCompleted(

@@ -27,31 +27,30 @@ struct BudgetCalculatorSheet: View {
     @State private var initialBudgetFingerprint: String = ""
     @State private var showingDiscardConfirmation = false
     @State private var hasStartedTelemetryFlows = false
+    #if os(macOS)
+    @State private var previewBeforeApply: BudgetComputationResult?
+    #endif
     @FocusState private var isAmountFieldFocused: Bool
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 24) {
-                    budgetInputSection
-                    feasibilitySection
-                    previewSection
-                    timelineSection
-                    errorSection
-
-                    HStack(spacing: 6) {
-                        Image(systemName: "info.circle.fill")
-                            .foregroundStyle(AccessibleColors.primaryInteractive)
-                        Text("Saving will update contribution amounts for all active goals.")
+                Group {
+                    #if os(macOS)
+                    LazyVStack(spacing: 16) {
+                        formSections
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                    #else
+                    VStack(spacing: 24) {
+                        formSections
+                    }
+                    #endif
                 }
                 .padding()
             }
+            #if os(macOS)
+            .background(SystemBackgrounds.base)
+            #endif
             .navigationTitle("Budget Plan")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -81,6 +80,9 @@ struct BudgetCalculatorSheet: View {
                 }
             }
         }
+        #if os(macOS)
+        .frame(width: 600, height: 540)
+        #endif
         // NAV-MOD: MOD-01
         .sheet(isPresented: $showingCurrencyPicker) {
             SearchableCurrencyPicker(selectedCurrency: $currency, pickerType: .fiat)
@@ -93,11 +95,14 @@ struct BudgetCalculatorSheet: View {
         .sheet(item: $selectedGoalBlock) { block in
             GoalPaymentScheduleSheet(
                 block: block,
-                plan: viewModel.budgetPreviewPlan,
-                currency: currency
+                plan: displayedPreviewPlan,
+                currency: displayedPreviewCurrency
             )
         }
         .onAppear {
+            #if os(macOS)
+            guard !hasStartedTelemetryFlows else { return }
+            #endif
             currency = viewModel.budgetCurrency
             lastSubmittedCurrency = currency.uppercased()
             if viewModel.hasBudget {
@@ -108,9 +113,11 @@ struct BudgetCalculatorSheet: View {
                 )
                 budgetText = canonicalDecimalText(for: canonical)
             }
+            #if !os(macOS)
             Task {
                 await refreshPreview()
             }
+            #endif
             if !hasStartedTelemetryFlows {
                 hasStartedTelemetryFlows = true
                 let tracker = DIContainer.shared.navigationTelemetryTracker
@@ -125,6 +132,12 @@ struct BudgetCalculatorSheet: View {
             }
             initialBudgetFingerprint = fingerprint(amount: parsedBudget, currency: currency)
         }
+        #if os(macOS)
+        .task(id: desktopPreviewInput) {
+            guard desktopPreviewInput != nil else { return }
+            await refreshPreview()
+        }
+        #else
         .onChange(of: budgetText) { _, _ in
             viewModel.invalidateBudgetPreviewForInputChange()
             lastSubmittedMinorValue = nil
@@ -140,16 +153,19 @@ struct BudgetCalculatorSheet: View {
                 await refreshPreview(force: true)
             }
         }
+        #endif
         .onChange(of: isAmountFieldFocused) { _, isFocused in
             if !isFocused {
                 normalizeDisplayTextIfPossible()
             }
         }
+        #if !os(macOS)
         .overlay {
             if viewModel.isBudgetPreviewLoading || isApplying {
                 ProgressView(viewModel.isBudgetPreviewLoading ? "Calculating..." : "Applying...")
             }
         }
+        #endif
         .interactiveDismissDisabled(isDirty || isApplying)
         // NAV-MOD: MOD-02
         .confirmationDialog(
@@ -178,6 +194,64 @@ struct BudgetCalculatorSheet: View {
                 .accessibilityIdentifier("budgetKeyboardDoneButton")
             }
         }
+    }
+
+    @ViewBuilder
+    private var formSections: some View {
+        budgetInputSection
+        feasibilitySection
+        previewSection
+        timelineSection
+        errorSection
+
+        Label("Saving will update contribution amounts for all active goals.", systemImage: "info.circle")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(budgetSurface, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    #if os(macOS)
+    private var desktopPreviewInput: String? {
+        hasStartedTelemetryFlows ? "\(currency):\(budgetText)" : nil
+    }
+
+    private var displayedDesktopSnapshot: BudgetComputationResult? {
+        isApplying ? previewBeforeApply : viewModel.budgetComputationResult
+    }
+    #endif
+
+    private var displayedPreviewPlan: BudgetCalculatorPlan? {
+        #if os(macOS)
+        displayedDesktopSnapshot?.plan
+        #else
+        viewModel.budgetPreviewPlan
+        #endif
+    }
+
+    private var displayedPreviewTimeline: [ScheduledGoalBlock] {
+        #if os(macOS)
+        displayedDesktopSnapshot?.timeline ?? []
+        #else
+        viewModel.budgetPreviewTimeline
+        #endif
+    }
+
+    private var displayedPreviewCurrency: String {
+        #if os(macOS)
+        displayedDesktopSnapshot?.enteredBudgetCanonical.currency ?? currency
+        #else
+        currency
+        #endif
+    }
+
+    private var budgetSurface: AnyShapeStyle {
+        #if os(macOS)
+        AnyShapeStyle(AccessibleColors.surfaceSubtle)
+        #else
+        VisualComponentTokens.financeSurfaceFill
+        #endif
     }
 
     private var parsedBudget: MoneyAmount? {
@@ -248,12 +322,18 @@ struct BudgetCalculatorSheet: View {
                         Image(systemName: "chevron.down")
                             .font(.caption)
                     }
+                    #if !os(macOS)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                    #endif
                 }
+                #if os(macOS)
+                .buttonStyle(.bordered)
+                #else
                 .buttonStyle(.plain)
+                #endif
                 .accessibilityIdentifier("budgetCurrencyButton")
                 .accessibilityLabel("Budget currency")
                 .accessibilityHint("Double tap to choose the currency used for this monthly budget plan.")
@@ -262,6 +342,7 @@ struct BudgetCalculatorSheet: View {
 
                 budgetAmountField
 
+                #if !os(macOS)
                 if isAmountFieldFocused {
                     Button("Done") {
                         isAmountFieldFocused = false
@@ -273,6 +354,7 @@ struct BudgetCalculatorSheet: View {
                     .accessibilityLabel("Finish editing monthly budget amount")
                     .accessibilityHint("Double tap to dismiss the keyboard and keep this budget amount.")
                 }
+                #endif
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -298,15 +380,21 @@ struct BudgetCalculatorSheet: View {
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: feasibility.statusLevel.iconName)
-                    .foregroundStyle(feasibilityColor)
-                Text(feasibility.statusDescription)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("budgetFeasibilityStatusText")
+                #if os(macOS)
+                if isApplying || viewModel.isBudgetPreviewLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(isApplying ? "Applying…" : "Calculating…")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    feasibilityStatus(feasibility)
+                }
+                #else
+                feasibilityStatus(feasibility)
+                #endif
             }
-
-            if !canApply, let reason = saveDisabledReason {
+            if !canApply, showsSaveDisabledReason, let reason = saveDisabledReason {
                 Text(reason)
                     .font(.caption2)
                     .foregroundStyle(AccessibleColors.warning)
@@ -341,11 +429,20 @@ struct BudgetCalculatorSheet: View {
                     .accessibilityIdentifier("budgetMinimumRequiredText")
 
                 Button {
+                    #if os(macOS)
+                    let alreadySubmitted = parsedBudget == minimumCanonical
+                    #endif
                     budgetText = canonicalDecimalText(for: minimumCanonical)
                     BudgetPlanAnalytics.log(.useMinimumTap)
+                    #if os(macOS)
+                    if alreadySubmitted {
+                        Task { await refreshPreview(force: true) }
+                    }
+                    #else
                     Task {
                         await refreshPreview(force: true)
                     }
+                    #endif
                 } label: {
                     Label("Use Minimum \(minimumFormatted)", systemImage: "arrow.up.circle.fill")
                 }
@@ -407,7 +504,7 @@ struct BudgetCalculatorSheet: View {
         .padding()
         .frame(minHeight: 132, alignment: .topLeading)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .background(budgetSurface, in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
                 .stroke(.separator.opacity(0.4), lineWidth: 1)
@@ -417,7 +514,27 @@ struct BudgetCalculatorSheet: View {
         .accessibilityLabel("Budget status")
         .accessibilityValue(feasibility.statusDescription)
         .accessibilityHint(canApply ? "Double tap to save budget plan." : "Resolve the issue before saving.")
+        #if !os(macOS)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state)
+        #endif
+    }
+
+    private var showsSaveDisabledReason: Bool {
+        #if os(macOS)
+        !isApplying && !viewModel.isBudgetPreviewLoading
+        #else
+        true
+        #endif
+    }
+
+    @ViewBuilder
+    private func feasibilityStatus(_ feasibility: FeasibilityResult) -> some View {
+        Image(systemName: feasibility.statusLevel.iconName)
+            .foregroundStyle(feasibilityColor)
+        Text(feasibility.statusDescription)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .accessibilityIdentifier("budgetFeasibilityStatusText")
     }
 
     private var previewSection: some View {
@@ -425,15 +542,15 @@ struct BudgetCalculatorSheet: View {
             Text("This Month's Contribution")
                 .font(.headline)
 
-            if let payment = viewModel.budgetPreviewPlan?.schedule.first, !payment.contributions.isEmpty {
-                ForEach(payment.contributions) { contribution in
+            if let payment = displayedPreviewPlan?.schedule.first, !payment.contributions.isEmpty {
+                ForEach(payment.contributions, id: \.goalId) { contribution in
                     HStack {
                         Text(contribution.goalName)
                             .font(.subheadline)
                         Spacer()
                         Text(CurrencyFormatter.format(
                             amount: contribution.amount,
-                            currency: currency,
+                            currency: displayedPreviewCurrency,
                             maximumFractionDigits: 2
                         ))
                         .font(.subheadline)
@@ -448,7 +565,7 @@ struct BudgetCalculatorSheet: View {
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .background(budgetSurface, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var timelineSection: some View {
@@ -463,14 +580,14 @@ struct BudgetCalculatorSheet: View {
                 )
             }
 
-            if viewModel.budgetPreviewTimeline.isEmpty {
+            if displayedPreviewTimeline.isEmpty {
                 Text("Timeline preview will appear here.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                BudgetTimelineBar(blocks: viewModel.budgetPreviewTimeline, currency: currency)
+                BudgetTimelineBar(blocks: displayedPreviewTimeline, currency: displayedPreviewCurrency)
 
-                ForEach(Array(viewModel.budgetPreviewTimeline.enumerated()), id: \.element.id) { index, block in
+                ForEach(Array(displayedPreviewTimeline.enumerated()), id: \.element.goalId) { index, block in
                     Button {
                         selectedGoalBlock = block
                     } label: {
@@ -497,14 +614,14 @@ struct BudgetCalculatorSheet: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                 HStack(spacing: 12) {
-                                    Text("Total: \(CurrencyFormatter.format(amount: block.totalAmount, currency: currency, maximumFractionDigits: 0))")
+                                    Text("Total: \(CurrencyFormatter.format(amount: block.totalAmount, currency: displayedPreviewCurrency))")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
 
                                     if block.paymentCount > 0 {
                                         let monthlyAmount = block.totalAmount / Double(block.paymentCount)
                                         Label(
-                                            "\(CurrencyFormatter.format(amount: monthlyAmount, currency: currency, maximumFractionDigits: 0))/mo",
+                                            "\(CurrencyFormatter.format(amount: monthlyAmount, currency: displayedPreviewCurrency))/mo",
                                             systemImage: "calendar"
                                         )
                                         .font(.caption2)
@@ -525,12 +642,13 @@ struct BudgetCalculatorSheet: View {
                         .padding(.vertical, 4)
                     }
                     .buttonStyle(.plain)
+                    .disabled(viewModel.isBudgetPreviewLoading || isApplying)
                 }
             }
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .background(budgetSurface, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var errorSection: some View {
@@ -563,6 +681,9 @@ struct BudgetCalculatorSheet: View {
             // after invalid input still triggers a fresh preview.
             lastSubmittedMinorValue = nil
             lastSubmittedCurrency = currency.uppercased()
+            #if os(macOS)
+            viewModel.invalidateBudgetPreviewForInputChange()
+            #endif
             if let failure = parseResult.failure {
                 BudgetPlanAnalytics.log(.parseFailure)
                 BudgetPlanAnalytics.log(.parseFailureType, properties: ["type": failure.rawValue])
@@ -573,11 +694,13 @@ struct BudgetCalculatorSheet: View {
                 )
                 viewModel.budgetSaveDisabledReason = failure.message
             }
+            #if !os(macOS)
             viewModel.budgetPreviewPlan = nil
             viewModel.budgetPreviewTimeline = []
             viewModel.budgetPreviewError = nil
             viewModel.budgetComputationResult = nil
             viewModel.isBudgetPreviewLoading = false
+            #endif
             return
         }
 
@@ -599,10 +722,16 @@ struct BudgetCalculatorSheet: View {
 
     private func applyBudget() {
         guard let amount = parsedBudget, let plan = viewModel.budgetPreviewPlan else { return }
+        #if os(macOS)
+        previewBeforeApply = viewModel.budgetComputationResult
+        #endif
         isApplying = true
         Task {
             let applied = await viewModel.applyBudgetPlan(plan: plan, amount: amount.doubleValue, currency: currency)
             isApplying = false
+            #if os(macOS)
+            previewBeforeApply = nil
+            #endif
             if applied {
                 let tracker = DIContainer.shared.navigationTelemetryTracker
                 tracker.flowCompleted(
@@ -696,9 +825,10 @@ private struct BudgetTimelineBar: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let width = proxy.size.width
-            HStack(spacing: 4) {
-                ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
+            let spacing: CGFloat = 4
+            let width = max(0, proxy.size.width - CGFloat(max(0, blocks.count - 1)) * spacing)
+            HStack(spacing: spacing) {
+                ForEach(Array(blocks.enumerated()), id: \.element.goalId) { index, block in
                     let fraction = Double(block.paymentCount) / totalPayments
                     RoundedRectangle(cornerRadius: 6)
                         .fill(color(for: index))

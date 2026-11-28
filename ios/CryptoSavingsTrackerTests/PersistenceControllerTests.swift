@@ -73,6 +73,85 @@ struct PersistenceControllerTests {
         #expect(snapshot.cloudKitEnabled == false)
     }
 
+    @Test("Legacy cleanup copies the SQLite store and every sidecar before removing them")
+    func legacyCleanupBacksUpAllStoreFiles() throws {
+        let temporaryDirectory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
+        let fixtures = try writeLegacyStoreFiles(in: temporaryDirectory)
+
+        PersistenceController.performLegacyLocalStoreCleanupIfNeeded(
+            stackFactory: makeLegacyCleanupFactory(at: temporaryDirectory)
+        )
+
+        let backups = try FileManager.default.contentsOfDirectory(
+            at: temporaryDirectory.appendingPathComponent("StoreBackups"),
+            includingPropertiesForKeys: nil
+        )
+        #expect(backups.count == 1)
+        let backup = try #require(backups.first)
+        for (name, contents) in fixtures {
+            #expect(!FileManager.default.fileExists(atPath: temporaryDirectory.appendingPathComponent(name).path))
+            #expect(try Data(contentsOf: backup.appendingPathComponent(name)) == contents)
+        }
+    }
+
+    @Test("Failure to copy the WAL preserves the original legacy store and all its sidecars")
+    func legacyCleanupPreservesAllFilesWhenCopyFails() throws {
+        let temporaryDirectory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
+        let fixtures = try writeLegacyStoreFiles(in: temporaryDirectory)
+
+        PersistenceController.performLegacyLocalStoreCleanupIfNeeded(
+            stackFactory: makeLegacyCleanupFactory(at: temporaryDirectory, fileManager: FailingWALCopyFileManager())
+        )
+
+        for (name, contents) in fixtures {
+            #expect(try Data(contentsOf: temporaryDirectory.appendingPathComponent(name)) == contents)
+        }
+    }
+
+    private func makeTemporaryDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
+    private func writeLegacyStoreFiles(in directory: URL) throws -> [String: Data] {
+        let fixtures = [
+            "default.store": Data("store".utf8),
+            "default.store-shm": Data("shared memory".utf8),
+            "default.store-wal": Data("latest changes".utf8),
+            "default.store-journal": Data("journal".utf8)
+        ]
+        for (name, contents) in fixtures {
+            try contents.write(to: directory.appendingPathComponent(name))
+        }
+        return fixtures
+    }
+
+    private func makeLegacyCleanupFactory(
+        at directory: URL,
+        fileManager: FileManager = .default
+    ) -> PersistenceStackFactory {
+        PersistenceStackFactory(
+            environment: PersistenceRuntimeEnvironment(
+                isTestRun: false,
+                appSupportURL: directory,
+                currentBuild: "test-build"
+            ),
+            fileManager: fileManager
+        )
+    }
+
+    private final class FailingWALCopyFileManager: FileManager, @unchecked Sendable {
+        override func copyItem(atPath srcPath: String, toPath dstPath: String) throws {
+            if srcPath.hasSuffix("default.store-wal") {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+            try super.copyItem(atPath: srcPath, toPath: dstPath)
+        }
+    }
+
     // MARK: - Hot-Swap Proof
 
     @Test("After switchToCloudContainer, writes go to the new container, not the old one")

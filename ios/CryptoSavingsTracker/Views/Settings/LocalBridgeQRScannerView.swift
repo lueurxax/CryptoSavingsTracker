@@ -1,4 +1,4 @@
-#if DEBUG && os(iOS)
+#if os(iOS)
 import AVFoundation
 import SwiftUI
 import UIKit
@@ -55,10 +55,17 @@ final class ScannerViewController: UIViewController {
 
     private let session = AVCaptureSession()
     private var previewLayer: AVCaptureVideoPreviewLayer?
+    private var didConfigureCamera = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !didConfigureCamera else { return }
+        didConfigureCamera = true
         configureCamera()
     }
 

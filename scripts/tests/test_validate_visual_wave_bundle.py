@@ -182,6 +182,9 @@ class ValidateVisualWaveBundleTests(unittest.TestCase):
             self._build_wave_bundle(wave_dir)
             result = self._run("wave1", wave_dir, out)
             self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+            self.assertTrue((temp / "ux-metrics-validation-wave-bundle.json").is_file())
+            self.assertTrue((temp / "performance-report-validation-wave-bundle.json").is_file())
+            self.assertTrue((temp / "rollback-drill-validation-wave-bundle.json").is_file())
 
     def test_validator_fails_when_required_file_missing(self) -> None:
         with tempfile.TemporaryDirectory() as td:

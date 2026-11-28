@@ -234,7 +234,7 @@ final class CloudKitHealthMonitor: ObservableObject {
     }
 
     static func shouldSkipCloudKitAccess(for launchContext: BootstrapLaunchContext) -> Bool {
-        launchContext.skipsStartupThrottle
+        !launchContext.runsProductionFeatures
     }
 
     var statusSummary: String {

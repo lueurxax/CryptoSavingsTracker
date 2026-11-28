@@ -22,7 +22,6 @@ final class LocalBridgeSyncUITests: XCTestCase {
             "-ApplePersistenceIgnoreState",
             "YES"
         ]
-        app.launchEnvironment["CST_RUNTIME_MODE"] = "debug_internal"
         app.launchEnvironment["UITEST_LOCAL_BRIDGE_SCENARIO"] = localBridgeScenario
         app.launch()
     }
@@ -121,12 +120,13 @@ final class LocalBridgeSyncUITests: XCTestCase {
         openLocalBridge()
 
         XCTAssertTrue(waitForElement(app.buttons["localBridge.pairMac"], maxScrolls: 5))
+        let pairingMethods = app.segmentedControls["localBridge.pairingMethod"]
+        XCTAssertTrue(waitForElement(pairingMethods.buttons["Scan QR"], maxScrolls: 2))
+        XCTAssertTrue(pairingMethods.buttons["Paste Bootstrap Token"].exists)
         XCTAssertEqual(accessibilityValue(for: "localBridge.manualBootstrap", timeout: 5), "Hidden")
         XCTAssertTrue(waitForElement(anyElement(withIdentifier: "localBridge.pairingCode"), maxScrolls: 2))
         XCTAssertTrue(waitForElement(app.buttons["localBridge.nearby.advertise"], maxScrolls: 6))
         XCTAssertTrue(waitForElement(app.buttons["localBridge.nearby.browse"], maxScrolls: 2))
-        XCTAssertTrue(waitForStaticText("Scan QR", timeout: 1, maxScrolls: 3))
-        XCTAssertTrue(waitForStaticText("Paste Bootstrap Token", timeout: 1, maxScrolls: 3))
 
         scrollToTop()
         app.buttons["localBridge.pairMac"].tap()

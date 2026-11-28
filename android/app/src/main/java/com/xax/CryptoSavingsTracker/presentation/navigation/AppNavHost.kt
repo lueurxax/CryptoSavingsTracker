@@ -38,8 +38,7 @@ import com.xax.CryptoSavingsTracker.presentation.execution.ExecutionScreen
 import com.xax.CryptoSavingsTracker.presentation.goals.AddEditGoalScreen
 import com.xax.CryptoSavingsTracker.presentation.goals.GoalDetailScreen
 import com.xax.CryptoSavingsTracker.presentation.goals.GoalsScreen
-import com.xax.CryptoSavingsTracker.presentation.planning.MonthlyPlanningScreen
-import com.xax.CryptoSavingsTracker.presentation.planning.PlanningScreen
+import com.xax.CryptoSavingsTracker.presentation.planning.MonthlyPlanningContainer
 import com.xax.CryptoSavingsTracker.presentation.planning.PlanHistoryScreen
 import com.xax.CryptoSavingsTracker.presentation.settings.SettingsScreen
 import com.xax.CryptoSavingsTracker.presentation.transactions.AddTransactionScreen
@@ -122,7 +121,7 @@ fun AppNavHost() {
                 AssetsScreen(navController = navController)
             }
             composable(Screen.Planning.route) {
-                PlanningScreen(navController = navController)
+                MonthlyPlanningContainer(navController = navController)
             }
 
             // Goal screens
@@ -262,7 +261,7 @@ fun AppNavHost() {
 
             // Planning sub-screens
             composable(Screen.MonthlyPlanning.route) {
-                MonthlyPlanningScreen(navController = navController)
+                MonthlyPlanningContainer(navController = navController)
             }
 
             composable(Screen.Execution.route) {

@@ -109,17 +109,20 @@ struct GoalDashboardNavigationContractTests {
         #expect(!screen.contains("Open goal details and adjust asset allocations."))
     }
 
-    @Test("Public goal dashboard structurally disables forecast assembly in release MVP")
-    func goalDashboardForecastAssemblyIsContainedInPublicMode() throws {
+    @Test("Goal dashboard displays and assembles forecasts by default")
+    func goalDashboardAlwaysAssemblesForecast() throws {
         let root = repositoryRoot()
         let assembler = try readSource(
             root,
             "ios/CryptoSavingsTracker/Services/GoalDashboardSceneAssembler.swift"
         )
+        let screen = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift")
 
-        #expect(assembler.contains("let forecastModulesEnabled = HiddenRuntimeMode.current.showsForecastModules"))
-        #expect(assembler.contains("includeForecastState: forecastModulesEnabled"))
-        #expect(assembler.contains("guard isEnabled else {"))
+        #expect(assembler.contains("viewModel.forecastState"))
+        #expect(assembler.contains("buildForecastRiskSlice("))
+        #expect(!assembler.contains("HiddenRuntimeMode"))
+        #expect(screen.contains("forecastRiskCard"))
+        #expect(!screen.contains("shouldShowForecastModules"))
     }
 
     private func repositoryRoot() -> URL {

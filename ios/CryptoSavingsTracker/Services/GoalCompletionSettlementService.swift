@@ -190,7 +190,6 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
                 if settlement.plan.origin == .newCompletion {
                     settlement.goal.markFinished(at: timestamp)
                 }
-                settlement.goal.clearRetiredReminderState()
             }
             try removeNewlyFinishedGoalsFromActiveExecution(pending)
             try save()

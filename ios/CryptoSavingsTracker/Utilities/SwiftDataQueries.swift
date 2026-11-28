@@ -67,21 +67,6 @@ struct SwiftDataQueries {
         )
     }
     
-    /// Fetch legacy goals that still carry retired reminder metadata.
-    /// This is for migration cleanup only and must not drive production reminder UX.
-    static func legacyReminderCleanupCandidates() -> FetchDescriptor<Goal> {
-        FetchDescriptor<Goal>(
-            predicate: #Predicate { goal in
-                goal.reminderFrequency != nil ||
-                goal.reminderTime != nil ||
-                goal.firstReminderDate != nil
-            },
-            sortBy: [
-                SortDescriptor(\.lastModifiedDate, order: .reverse)
-            ]
-        )
-    }
-    
     /// Fetch goals modified recently (last 7 days)
     static func recentlyModifiedGoals() -> FetchDescriptor<Goal> {
         let sevenDaysAgo = Date().addingTimeInterval(-7 * 24 * 60 * 60)

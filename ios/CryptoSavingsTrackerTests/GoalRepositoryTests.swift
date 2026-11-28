@@ -75,8 +75,8 @@ struct GoalRepositoryTests {
         #expect(selection == nil)
     }
 
-    @Test("GoalRepository clears retired reminder fields before save")
-    func goalRepositoryClearsRetiredReminderFieldsOnSave() async throws {
+    @Test("GoalRepository preserves reminder settings on save")
+    func goalRepositoryPreservesReminderFieldsOnSave() async throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
         let repository = GoalRepository(modelContext: context)
@@ -89,8 +89,8 @@ struct GoalRepositoryTests {
 
         let savedGoals = try context.fetch(FetchDescriptor<Goal>())
         #expect(savedGoals.count == 1)
-        #expect(savedGoals.first?.reminderFrequency == nil)
-        #expect(savedGoals.first?.reminderTime == nil)
-        #expect(savedGoals.first?.firstReminderDate == nil)
+        #expect(savedGoals.first?.reminderFrequency == ReminderFrequency.weekly.rawValue)
+        #expect(savedGoals.first?.reminderTime == goal.reminderTime)
+        #expect(savedGoals.first?.firstReminderDate == goal.firstReminderDate)
     }
 }

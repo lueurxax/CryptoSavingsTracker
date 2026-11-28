@@ -5,7 +5,7 @@
 | Metadata | Value |
 |----------|-------|
 | Status | ✅ Current |
-| Last Updated | 2026-10-10 |
+| Last Updated | 2026-11-27 |
 | Platform | Shared |
 | Audience | Developers |
 
@@ -67,7 +67,7 @@ unchanged.
 - **Website**: [tatum.io](https://tatum.io)
 - **Primary Use**: Blockchain data access (balances, transactions).
 - **Development API Key**: `ios/Config.plist` -> `TatumAPIKey`
-- **TestFlight/App Store API Key**: `ios/Config.production.plist` -> `TatumAPIKey`
+- **Apple Release**: `TatumClient` reads any existing production key from the device's Keychain.
 
 Primary contracts:
 
@@ -80,14 +80,13 @@ Primary contracts:
 
 - The `TatumClient` class in `TatumClient.swift` is responsible for making requests to the Tatum API.
 - The `TatumService` class in `TatumService.swift` uses the `TatumClient` to fetch data.
-- Debug builds bundle only `Config.plist`; Release/Archive builds bundle only `Config.production.plist`.
+- Local Debug builds bundle `ios/Config.plist`. Keep this file out of Git and local Debug binaries out of distribution.
+- Release/Archive builds bundle the empty `ios/Config.release.plist` as `Config.plist`. The build rejects any values in the Release configuration.
 - Tatum credentials use separate `tatum.development` and `tatum.production` Keychain services.
-- Both configuration files are ignored by Git. Create them from `ios/Config.example.plist`.
+- Create the local Debug configuration from `ios/Config.example.plist`.
 
-- Apple reads `TatumAPIKey` from the selected development or production config,
-  migrates a configured value to the corresponding Keychain service, and sends
-  the endpoint-specific Tatum authentication header.
+- `TatumClient` and `ExchangeRateService` read existing keys from Keychain. Local Debug builds can initialize those entries from the bundled Debug config.
+- CloudKit sync is independent of provider credentials. A fresh Release installation without configured credentials can sync and view existing records. Live wallet data, quotes, and the currency catalog require a provider authentication path for public distribution.
 - Android imports `TatumAPIKey` through `ApiKeyStore`; Settings writes it to
   encrypted storage.
-- CoinGecko and Tatum keys must never be committed. Use
-  `Config.example.plist` or local configuration only.
+- Keep CoinGecko and Tatum keys in local developer configuration or protected storage.

@@ -38,7 +38,7 @@
         "ios/CryptoSavingsTracker/Views/Planning/BudgetCalculatorSheet.swift"
       ],
       "androidPresentationRefs": [
-        "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/PlanningScreen.kt",
+        "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/MonthlyPlanningContainer.kt",
         "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/components/BudgetCalculatorComponents.kt"
       ]
     },
@@ -96,7 +96,7 @@
         "ios/CryptoSavingsTracker/Views/Planning/BudgetCalculatorSheet.swift"
       ],
       "androidPresentationRefs": [
-        "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/PlanningScreen.kt",
+        "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/MonthlyPlanningContainer.kt",
         "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/MonthlyPlanningScreen.kt"
       ]
     }

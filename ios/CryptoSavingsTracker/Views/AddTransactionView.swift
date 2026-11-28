@@ -7,9 +7,6 @@
 
 import SwiftUI
 import SwiftData
-#if os(macOS)
-import AppKit
-#endif
 
 struct AddTransactionView: View {
     @Environment(\.modelContext) private var modelContext
@@ -26,7 +23,7 @@ struct AddTransactionView: View {
     @State private var goalDepositSuggestion: TransactionGoalDepositSuggestion?
     @State private var accessErrorMessage: String?
     @State private var saveError: UserFacingError?
-#if os(iOS)
+#if os(iOS) || os(macOS)
     @FocusState private var amountFieldFocused: Bool
 #endif
 
@@ -67,64 +64,7 @@ struct AddTransactionView: View {
                 }
             } else {
 #if os(macOS)
-                VStack(spacing: 0) {
-                    Text("New Transaction")
-                        .font(.title2)
-                        .padding()
-
-                    Form {
-                        Section {
-                            HStack {
-                                Text("Asset:")
-                                Spacer()
-                                Text(asset.currency)
-                                    .foregroundStyle(AccessibleColors.secondaryText)
-                                    .accessibilityIdentifier("transactionAssetCurrencyLabel")
-                            }
-                            .padding(.vertical, 4)
-
-                            TextField("Deposit Amount", text: $amount)
-                                .padding(.vertical, 4)
-
-                            goalDepositSuggestionButton
-
-                            TextField("Comment (optional)", text: $comment)
-                                .padding(.vertical, 4)
-
-                            DatePicker(
-                                "Date",
-                                selection: $transactionDate,
-                                displayedComponents: [.date]
-                            )
-                            .padding(.vertical, 4)
-                        } header: {
-                            Text("Transaction Details")
-                        } footer: {
-                            Text("Enter the amount you're depositing and optionally add a comment for reference.")
-                        }
-                        .padding(.horizontal, 4)
-                    }
-                    .padding(.top, 8)
-
-                    Divider()
-
-                    HStack {
-                        Button("Cancel") {
-                            dismiss()
-                        }
-                        .keyboardShortcut(.cancelAction)
-
-                        Spacer()
-
-                        Button("Save") {
-                            Task { await saveTransaction() }
-                        }
-                        .disabled(!isValidInput)
-                        .keyboardShortcut(.defaultAction)
-                    }
-                    .padding()
-                }
-                .frame(minWidth: 350, minHeight: 250)
+                macOSTransactionForm
 #else
                 NavigationStack {
                     Form {
@@ -220,12 +160,115 @@ struct AddTransactionView: View {
         }
     }
 
+#if os(macOS)
+    private var macOSTransactionForm: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("New Transaction")
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+
+                Spacer(minLength: 16)
+
+                Text(asset.currency)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AccessibleColors.primaryText)
+                    .accessibilityLabel("Asset currency \(asset.currency)")
+                    .accessibilityIdentifier("transactionAssetCurrencyLabel")
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Deposit Amount")
+                    .font(.subheadline.weight(.medium))
+                    .accessibilityHidden(true)
+
+                TextField("Deposit Amount", text: $amount, prompt: Text("0"))
+                    .accessibilityLabel("Deposit amount in \(asset.currency)")
+                    .accessibilityIdentifier("transactionAmountField")
+                    .focused($amountFieldFocused)
+
+                goalDepositSuggestionButton
+            }
+
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Comment (optional)")
+                        .font(.subheadline.weight(.medium))
+                        .accessibilityHidden(true)
+
+                    TextField("Comment (optional)", text: $comment, prompt: Text(""))
+                        .accessibilityIdentifier("transactionCommentField")
+                }
+                .frame(maxWidth: .infinity)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Date")
+                        .font(.subheadline.weight(.medium))
+                        .accessibilityHidden(true)
+
+                    DatePicker("Date", selection: $transactionDate, displayedComponents: [.date])
+                        .datePickerStyle(.field)
+                        .labelsHidden()
+                        .accessibilityLabel("Date")
+                        .accessibilityIdentifier("transactionDatePicker")
+                }
+            }
+
+            VStack(spacing: 12) {
+                Divider()
+
+                HStack(spacing: 8) {
+                    Spacer()
+
+                    Button("Cancel", role: .cancel) {
+                        dismiss()
+                    }
+                    .keyboardShortcut(.cancelAction)
+
+                    Button("Save") {
+                        Task { await saveTransaction() }
+                    }
+                    .disabled(!isValidInput)
+                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("saveTransactionButton")
+                }
+            }
+        }
+        .textFieldStyle(.roundedBorder)
+        .controlSize(.large)
+        .defaultFocus($amountFieldFocused, true)
+        .padding(24)
+        .frame(width: 440)
+    }
+#endif
+
     @ViewBuilder
     private var goalDepositSuggestionButton: some View {
         if let suggestion = goalDepositSuggestion {
             Button {
                 amount = suggestion.amountText
             } label: {
+#if os(macOS)
+                HStack(spacing: 12) {
+                    Text("Remaining for \(suggestion.goalName)")
+                        .font(.subheadline)
+                        .foregroundStyle(AccessibleColors.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Spacer(minLength: 0)
+
+                    Label("\(suggestion.amountText) \(asset.currency)", systemImage: "arrow.turn.up.left")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.accentColor)
+                        .layoutPriority(1)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+#else
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Remaining for \(suggestion.goalName)")
                         .font(.caption)
@@ -235,6 +278,7 @@ struct AddTransactionView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
+#endif
             }
             .buttonStyle(.borderless)
             .accessibilityIdentifier("transactionGoalDepositSuggestion")

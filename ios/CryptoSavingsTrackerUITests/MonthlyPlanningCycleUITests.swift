@@ -60,22 +60,9 @@ final class MonthlyPlanningCycleUITests: XCTestCase {
 // MARK: - Helpers
 
 private func openMonthlyPlan(_ app: XCUIApplication) {
-    if !app.buttons["viewMonthlyPlanLink"].exists {
-        let expand = app.buttons["planningWidgetExpandButton"].firstMatch
-        if expand.waitForExistence(timeout: 6) {
-            tapForce(expand)
-        }
-    }
-
-    let viewPlanCandidates = [
-        app.buttons["viewMonthlyPlanLink"],
-        app.otherElements["viewMonthlyPlanLink"],
-        app.staticTexts["viewMonthlyPlanLink"]
-    ]
-    let viewPlan = viewPlanCandidates.first(where: { $0.exists }) ?? viewPlanCandidates[0]
-    XCTAssertTrue(viewPlan.waitForExistence(timeout: 10))
-    tapForce(viewPlan)
-
+    let planningTab = app.tabBars.buttons["Planning"]
+    XCTAssertTrue(planningTab.waitForExistence(timeout: 8))
+    tapForce(planningTab)
     XCTAssertTrue(app.navigationBars["Monthly Planning"].waitForExistence(timeout: 10))
 }
 

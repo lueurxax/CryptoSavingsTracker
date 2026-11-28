@@ -95,13 +95,14 @@ private val planningDisplayCurrencies = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MonthlyPlanningScreen(
+internal fun MonthlyPlanningScreen(
     navController: NavController,
+    snackbarHostState: SnackbarHostState,
     runtimeViewModel: NavigationRuntimeViewModel = hiltViewModel(),
-    viewModel: MonthlyPlanningViewModel = hiltViewModel()
+    viewModel: MonthlyPlanningViewModel,
+    cycleActions: @Composable () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
     var customDialogGoalId by remember { mutableStateOf<String?>(null) }
     var hasStartedPlanningFlow by remember { mutableStateOf(false) }
 
@@ -166,7 +167,8 @@ fun MonthlyPlanningScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = cycleActions
     ) { paddingValues ->
         Column(
             modifier = Modifier

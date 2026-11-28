@@ -8,7 +8,6 @@ import CloudKit
 import Foundation
 
 enum FamilyShareCloudKitError: LocalizedError {
-    case rolloutDisabled
     case rootRecordMissing
     case sharedProjectionMissing
     case accountUnavailable
@@ -16,8 +15,6 @@ enum FamilyShareCloudKitError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .rolloutDisabled:
-            return "Family sharing is currently disabled."
         case .rootRecordMissing:
             return "This shared goal set is temporarily unavailable. Open Family Access to refresh."
         case .sharedProjectionMissing:
@@ -148,20 +145,17 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
     private let configuredContainer: CKContainer?
     private let environment: FamilyShareCacheStoreEnvironment
     private let telemetry: FamilyShareTelemetryTracking
-    private let rollout: FamilyShareRollout
     private let rootLocatorStore: FamilyShareRootRecordLocatorStore
 
     init(
         container: CKContainer? = nil,
         environment: FamilyShareCacheStoreEnvironment = .current(),
         telemetry: FamilyShareTelemetryTracking = FamilyShareTelemetryTracker(),
-        rollout: FamilyShareRollout = .shared,
         rootLocatorStore: FamilyShareRootRecordLocatorStore = FamilyShareRootRecordLocatorStore()
     ) {
         self.configuredContainer = container
         self.environment = environment
         self.telemetry = telemetry
-        self.rollout = rollout
         self.rootLocatorStore = rootLocatorStore
     }
 
@@ -170,9 +164,6 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
     }
 
     func publishProjection(_ payload: FamilyShareProjectionPayload) async throws {
-        guard rollout.isEnabled() else {
-            throw FamilyShareCloudKitError.rolloutDisabled
-        }
         guard environment.isTestRun == false else { return }
 
         let database = container.privateCloudDatabase
@@ -207,9 +198,6 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
 
     func prepareShare(for request: FamilyShareCloudSharingPreparationRequest) async throws
         -> (share: CKShare, containerProvider: FamilyShareContainerProvider) {
-        guard rollout.isEnabled() else {
-            throw FamilyShareCloudKitError.rolloutDisabled
-        }
 
         telemetry.track(.sharePrepareStarted, payload: ["namespace": request.namespaceID.namespaceKey])
 
@@ -240,9 +228,6 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
     }
 
     func acceptInvitation(metadata: CKShare.Metadata) async throws -> FamilyShareInvitationMetadataSnapshot {
-        guard rollout.isEnabled() else {
-            throw FamilyShareCloudKitError.rolloutDisabled
-        }
 
         let snapshot = FamilyShareInvitationMetadataSnapshot(metadata: metadata)
         if let locator = snapshot.rootRecordLookupCandidates.first,
@@ -287,9 +272,6 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
     }
 
     func fetchAcceptedProjection(from snapshot: FamilyShareInvitationMetadataSnapshot) async throws -> FamilyShareSeededNamespaceState {
-        guard rollout.isEnabled() else {
-            throw FamilyShareCloudKitError.rolloutDisabled
-        }
         let candidates = snapshot.rootRecordLookupCandidates
         guard candidates.isEmpty == false else {
             throw FamilyShareCloudKitError.rootRecordMissing
@@ -319,9 +301,6 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
     }
 
     func ownerShareSnapshot(namespaceID: FamilyShareNamespaceID) async throws -> FamilyShareOwnerShareSnapshot {
-        guard rollout.isEnabled() else {
-            throw FamilyShareCloudKitError.rolloutDisabled
-        }
 
         let database = container.privateCloudDatabase
         let rootID = Self.rootRecordID(for: namespaceID)
@@ -357,9 +336,6 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
     }
 
     func refreshProjection(namespaceID: FamilyShareNamespaceID) async throws -> FamilyShareSeededNamespaceState {
-        guard rollout.isEnabled() else {
-            throw FamilyShareCloudKitError.rolloutDisabled
-        }
         let rootRecordID: CKRecord.ID
         if let locator = await rootLocatorStore.locator(for: namespaceID) {
             rootRecordID = Self.recordID(
@@ -375,25 +351,37 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
     }
 
     func revoke(namespaceID: FamilyShareNamespaceID) async throws {
-        guard rollout.isEnabled() else {
-            throw FamilyShareCloudKitError.rolloutDisabled
-        }
         guard environment.isTestRun == false else { return }
 
         let database = container.privateCloudDatabase
         let rootID = Self.rootRecordID(for: namespaceID)
-        var recordIDsToDelete: [CKRecord.ID] = [rootID]
-        let goalIDs = try await existingGoalRecordIDs(namespaceID: namespaceID, in: database)
-        recordIDsToDelete.append(contentsOf: goalIDs)
-
-        if let rootRecord = try? await fetchRecord(recordID: rootID, in: database),
-           let shareRecordName = rootRecord[Field.shareRecordName] as? String {
-            recordIDsToDelete.append(CKRecord.ID(recordName: shareRecordName, zoneID: Self.zoneID(for: namespaceID)))
+        do {
+            var recordIDsToDelete = try await existingGoalRecordIDs(namespaceID: namespaceID, in: database)
+            if let rootRecord = try await recordIfPresent(withID: rootID, in: database) {
+                recordIDsToDelete.insert(rootID)
+                if let shareRecordName = rootRecord[Field.shareRecordName] as? String {
+                    let shareID = CKRecord.ID(recordName: shareRecordName, zoneID: rootID.zoneID)
+                    if try await recordIfPresent(withID: shareID, in: database) != nil {
+                        recordIDsToDelete.insert(shareID)
+                    }
+                }
+            }
+            if !recordIDsToDelete.isEmpty {
+                try await modify(recordsToSave: [], recordIDsToDelete: Array(recordIDsToDelete), in: database)
+            }
+        } catch let error as CKError where error.code == .zoneNotFound {
+            // The share zone has already been removed.
         }
-
-        try await modify(recordsToSave: [], recordIDsToDelete: recordIDsToDelete, in: database)
         await rootLocatorStore.remove(for: namespaceID)
         telemetry.track(.revoked, payload: ["namespace": namespaceID.namespaceKey])
+    }
+
+    private func recordIfPresent(withID recordID: CKRecord.ID, in database: CKDatabase) async throws -> CKRecord? {
+        do {
+            return try await database.record(for: recordID)
+        } catch let error as CKError where error.code == .unknownItem {
+            return nil
+        }
     }
 
     private func seededState(from rootRecord: CKRecord, in database: CKDatabase) async throws -> FamilyShareSeededNamespaceState {

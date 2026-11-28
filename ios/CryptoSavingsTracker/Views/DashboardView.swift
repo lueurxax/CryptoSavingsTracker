@@ -314,13 +314,19 @@ private enum DashboardPrimaryAction {
     }
 }
 
+private struct DashboardSummarySnapshot {
+    let displayCurrency: String
+    let calendarDayStart: Date
+    let goalSnapshots: [UUID: DashboardGoalSnapshot]
+    let portfolioTotal: Double?
+    let trendState: DashboardTrendState
+}
+
 struct DashboardView: View {
     @Query(sort: \Goal.deadline) private var goals: [Goal]
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @Environment(\.scenePhase) private var scenePhase
-    @State private var snapshots: [UUID: DashboardGoalSnapshot] = [:]
-    @State private var portfolioTotal: Double?
-    @State private var trendState: DashboardTrendState = .loading
+    @State private var summary: DashboardSummarySnapshot?
     @State private var isLoadingSnapshots = false
     @State private var refreshGenerationGuard = DashboardRefreshGenerationGuard()
     @State private var exchangeRateGeneration: UInt64 = 0
@@ -352,37 +358,33 @@ struct DashboardView: View {
         )
     }
 
-    private var activeAssets: [Asset] {
+    private func activeAssets(for goals: [Goal]) -> [Asset] {
         var seenIDs = Set<UUID>()
-        return activeGoals
+        return goals
             .flatMap(\.allocatedAssets)
             .filter { asset in
                 seenIDs.insert(asset.id).inserted
             }
     }
 
-    private var recentTransactions: [Transaction] {
+    private func recentTransactions(for assets: [Asset]) -> [Transaction] {
         var seenIDs = Set<UUID>()
-        return activeAssets
+        return assets
             .flatMap { $0.transactions ?? [] }
             .filter { seenIDs.insert($0.id).inserted }
             .sorted { $0.date > $1.date }
     }
 
-    private var primaryAction: DashboardPrimaryAction {
-        guard let firstGoal = activeGoals.first else {
+    private func primaryAction(for goals: [Goal], assets: [Asset]) -> DashboardPrimaryAction {
+        guard let firstGoal = goals.first else {
             return .createGoal
         }
 
-        if let goalWithoutAssets = activeGoals.first(where: { $0.allocatedAssets.isEmpty }) {
+        if let goalWithoutAssets = goals.first(where: { $0.allocatedAssets.isEmpty }) {
             return .addAsset(goalWithoutAssets)
         }
 
-        if let firstAsset = activeAssets.first, recentTransactions.isEmpty {
-            return .recordContribution(firstAsset)
-        }
-
-        if let firstAsset = activeAssets.first {
+        if let firstAsset = assets.first {
             return .recordContribution(firstAsset)
         }
 
@@ -391,28 +393,23 @@ struct DashboardView: View {
 
     var body: some View {
         ScrollView {
+            #if os(macOS)
+            LazyVStack(alignment: .leading, spacing: 14) {
+                dashboardContent(goals: activeGoals)
+            }
+            .frame(maxWidth: 960)
+            .padding(18)
+            .frame(maxWidth: .infinity)
+            #else
             VStack(alignment: .leading, spacing: 20) {
-                if activeGoals.isEmpty {
-                    DashboardEmptyState()
-                } else {
-                    PortfolioSummaryCard(
-                        portfolioTotal: portfolioTotal,
-                        displayCurrency: displayCurrency,
-                        goalCount: activeGoals.count,
-                        isLoading: isLoadingSnapshots
-                    )
-
-                    ActiveGoalsSection(goals: activeGoals, snapshots: snapshots)
-
-                    DashboardTrendCard(state: trendState)
-
-                    RecentActivityCard(transactions: Array(recentTransactions.prefix(4)))
-
-                    DashboardActionStrip(primaryAction: primaryAction)
-                }
+                dashboardContent(goals: activeGoals)
             }
             .padding(16)
+            #endif
         }
+        #if os(macOS)
+        .background(SystemBackgrounds.base)
+        #endif
         .navigationTitle("Dashboard")
 #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -439,6 +436,60 @@ struct DashboardView: View {
         }
     }
 
+    @ViewBuilder
+    private func dashboardContent(goals: [Goal]) -> some View {
+        if goals.isEmpty {
+            DashboardEmptyState()
+        } else {
+            let assets = activeAssets(for: goals)
+            let visibleSummary = compatibleSummary(for: goals)
+            let goalSnapshots = summary?.goalSnapshots ?? [:]
+            PortfolioSummaryCard(
+                portfolioTotal: visibleSummary?.portfolioTotal,
+                displayCurrency: displayCurrency,
+                goalCount: goals.count,
+                isLoading: isLoadingSnapshots
+            )
+
+            #if os(macOS)
+            Text("Active Goals")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            ActiveGoalLinks(goals: goals, snapshots: goalSnapshots)
+            #else
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Active Goals")
+                    .font(.headline)
+                ActiveGoalLinks(goals: goals, snapshots: goalSnapshots)
+            }
+            #endif
+
+            DashboardTrendCard(state: visibleTrend(in: visibleSummary))
+            RecentActivityCard(transactions: Array(recentTransactions(for: assets).prefix(4)))
+            DashboardActionStrip(primaryAction: primaryAction(for: goals, assets: assets))
+        }
+    }
+
+    private func compatibleSummary(for goals: [Goal]) -> DashboardSummarySnapshot? {
+        #if os(macOS)
+        guard let summary,
+              summary.displayCurrency == displayCurrency.uppercased(),
+              Set(summary.goalSnapshots.keys) == Set(goals.map(\.id)) else {
+            return nil
+        }
+        return summary
+        #else
+        return isLoadingSnapshots ? nil : summary
+        #endif
+    }
+
+    private func visibleTrend(in summary: DashboardSummarySnapshot?) -> DashboardTrendState {
+        #if os(macOS)
+        guard summary?.calendarDayStart == calendarDayStart else { return .loading }
+        #endif
+        return summary?.trendState ?? .loading
+    }
+
     private func updateCalendarDay() {
         let updatedDayStart = Calendar.current.startOfDay(for: Date())
         if updatedDayStart != calendarDayStart {
@@ -455,28 +506,30 @@ struct DashboardView: View {
         let refreshedGoals = activeGoals
         let refreshedDisplayCurrency = displayCurrency
         let refreshedCalendarDayStart = calendarDayStart
-        let refreshedActivityEntries = recentTransactions.compactMap { transaction -> DashboardActivityEntry? in
-            guard let currency = transaction.asset?.currency else {
-                return nil
+        let refreshedAssets = activeAssets(for: refreshedGoals)
+        let refreshedActivityEntries: [DashboardActivityEntry] = recentTransactions(for: refreshedAssets)
+            .compactMap { transaction in
+                guard let currency = transaction.asset?.currency else {
+                    return nil
+                }
+                return DashboardActivityEntry(
+                    amount: transaction.amount,
+                    currency: currency,
+                    date: transaction.date
+                )
             }
-            return DashboardActivityEntry(
-                amount: transaction.amount,
-                currency: currency,
-                date: transaction.date
-            )
-        }
         isLoadingSnapshots = true
-        portfolioTotal = nil
-        trendState = .loading
 
         var updatedSnapshots: [UUID: DashboardGoalSnapshot] = [:]
         for goal in refreshedGoals {
+            guard !Task.isCancelled else { return }
             let result = await GoalCalculationService.getCurrentTotalResult(for: goal)
             updatedSnapshots[goal.id] = DashboardGoalSnapshot(
                 calculationResult: result,
                 targetAmount: goal.targetAmount
             )
         }
+        guard !Task.isCancelled else { return }
 
         let updatedPortfolioTotal: Double?
         do {
@@ -497,6 +550,7 @@ struct DashboardView: View {
             updatedPortfolioTotal = nil
         }
 
+        guard !Task.isCancelled else { return }
         let updatedTrendState = await DashboardActivityTrendLoader.load(
             entries: refreshedActivityEntries,
             displayCurrency: refreshedDisplayCurrency,
@@ -505,9 +559,13 @@ struct DashboardView: View {
         )
 
         refreshGenerationGuard.commitIfCurrent(generation) {
-            snapshots = updatedSnapshots
-            portfolioTotal = updatedPortfolioTotal
-            trendState = updatedTrendState
+            summary = DashboardSummarySnapshot(
+                displayCurrency: refreshedDisplayCurrency.uppercased(),
+                calendarDayStart: refreshedCalendarDayStart,
+                goalSnapshots: updatedSnapshots,
+                portfolioTotal: updatedPortfolioTotal,
+                trendState: updatedTrendState
+            )
             isLoadingSnapshots = false
         }
     }
@@ -520,24 +578,38 @@ private struct PortfolioSummaryCard: View {
     let isLoading: Bool
 
     private var balanceText: String {
-        if isLoading {
-            return "Updating balances..."
+        if let portfolioTotal {
+            return portfolioTotal.formatted(.currency(code: displayCurrency))
         }
-        guard let portfolioTotal else {
-            return "Balance unavailable"
-        }
-        return portfolioTotal.formatted(.currency(code: displayCurrency))
+        return isLoading ? "Updating balances..." : "Balance unavailable"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Portfolio Overview")
                 .font(.headline)
+                #if os(macOS)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .trailing) {
+                    if isLoading {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel("Updating balances")
+                    }
+                }
+                #endif
 
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(balanceText)
+                        #if os(macOS)
+                        .font(.title2.weight(.semibold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        #else
                         .font(.system(size: 34, weight: .bold, design: .rounded))
+                        #endif
                         .foregroundStyle(.primary)
                     Text("Saved balances across your active goals")
                         .font(.subheadline)
@@ -548,8 +620,13 @@ private struct PortfolioSummaryCard: View {
 
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("\(goalCount)")
+                        #if os(macOS)
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                        #else
                         .font(.title2.weight(.bold))
                         .foregroundStyle(AccessibleColors.primaryInteractive)
+                        #endif
                     Text(goalCount == 1 ? "Active Goal" : "Active Goals")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -560,21 +637,16 @@ private struct PortfolioSummaryCard: View {
     }
 }
 
-private struct ActiveGoalsSection: View {
+private struct ActiveGoalLinks: View {
     let goals: [Goal]
     let snapshots: [UUID: DashboardGoalSnapshot]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Active Goals")
-                .font(.headline)
-
-            ForEach(goals) { goal in
-                NavigationLink(destination: GoalDetailView(goal: goal)) {
-                    GoalOverviewRow(goal: goal, snapshot: snapshots[goal.id])
-                }
-                .buttonStyle(.plain)
+        ForEach(goals) { goal in
+            NavigationLink(destination: GoalDetailView(goal: goal)) {
+                GoalOverviewRow(goal: goal, snapshot: snapshots[goal.id])
             }
+            .buttonStyle(.plain)
         }
     }
 }
@@ -612,7 +684,7 @@ private struct GoalOverviewRow: View {
 
     private var statusTint: Color {
         guard let snapshot else {
-            return AccessibleColors.primaryInteractive
+            return dashboardAccentColor
         }
         guard snapshot.calculationResult.isComplete else {
             return AccessibleColors.warning
@@ -621,7 +693,7 @@ private struct GoalOverviewRow: View {
             return AccessibleColors.warning
         }
         if snapshot.calculationResult.total <= 0 {
-            return AccessibleColors.primaryInteractive
+            return dashboardAccentColor
         }
         if goal.daysRemaining <= 14 {
             return AccessibleColors.error
@@ -643,22 +715,25 @@ private struct GoalOverviewRow: View {
 
                 Spacer()
 
-                Text(statusLabel)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(statusTint)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(statusTint.opacity(0.12), in: Capsule())
+                statusIndicator
             }
 
-            if let progress {
-                ProgressView(value: progress)
-                    .tint(statusTint)
-            } else {
-                Text(snapshot == nil ? "Updating progress..." : "Progress unavailable")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Group {
+                if let progress {
+                    ProgressView(value: progress)
+                        .tint(statusTint)
+                        #if os(macOS)
+                        .controlSize(.small)
+                        #endif
+                } else {
+                    Text(snapshot == nil ? "Updating progress..." : "Progress unavailable")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+            #if os(macOS)
+            .frame(minHeight: 14)
+            #endif
 
             HStack {
                 if let currentTotal {
@@ -680,8 +755,33 @@ private struct GoalOverviewRow: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
             }
+            #if os(macOS)
+            .monospacedDigit()
+            #endif
         }
         .dashboardCardStyle()
+    }
+
+    @ViewBuilder
+    private var statusIndicator: some View {
+        #if os(macOS)
+        HStack(spacing: 6) {
+            Circle()
+                .fill(statusTint)
+                .frame(width: 6, height: 6)
+                .accessibilityHidden(true)
+            Text(statusLabel)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+        #else
+        Text(statusLabel)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(statusTint)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(statusTint.opacity(0.12), in: Capsule())
+        #endif
     }
 }
 
@@ -751,7 +851,7 @@ struct SimpleTrendChart: View {
                     }
                 }
             }
-            .stroke(AccessibleColors.primaryInteractive, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            .stroke(dashboardAccentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
         }
     }
 }
@@ -812,7 +912,7 @@ private struct DashboardActionStrip: View {
                 primaryLink
                 NavigationLink(destination: AddGoalView()) {
                     Label("Add Goal", systemImage: "plus")
-                        .frame(maxWidth: .infinity)
+                        .dashboardActionWidth()
                 }
                 .buttonStyle(.bordered)
             }
@@ -843,7 +943,7 @@ private struct DashboardActionStrip: View {
 
     private func actionLabel(title: String, systemImage: String) -> some View {
         Label(title, systemImage: systemImage)
-            .frame(maxWidth: .infinity)
+            .dashboardActionWidth()
     }
 }
 
@@ -852,7 +952,7 @@ struct DashboardEmptyState: View {
         VStack(alignment: .leading, spacing: 16) {
             Image(systemName: "flag.fill")
                 .font(.system(size: 36))
-                .foregroundStyle(AccessibleColors.primaryInteractive)
+                .foregroundStyle(dashboardAccentColor)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Track your first savings goal")
@@ -867,7 +967,7 @@ struct DashboardEmptyState: View {
 
             NavigationLink(destination: AddGoalView()) {
                 Label("Create Goal", systemImage: "plus.circle.fill")
-                    .frame(maxWidth: .infinity)
+                    .dashboardActionWidth()
             }
             .buttonStyle(.borderedProminent)
         }
@@ -875,8 +975,24 @@ struct DashboardEmptyState: View {
     }
 }
 
+private var dashboardAccentColor: Color {
+    #if os(macOS)
+    .accentColor
+    #else
+    AccessibleColors.primaryInteractive
+    #endif
+}
+
 private extension View {
     func dashboardCardStyle() -> some View {
+        #if os(macOS)
+        let shape = RoundedRectangle(cornerRadius: VisualComponentTokens.dashboardSummaryCornerRadius)
+        return self
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AccessibleColors.surfaceSubtle, in: shape)
+            .overlay { shape.strokeBorder(VisualComponentTokens.financeSurfaceStroke) }
+        #else
         self
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -888,5 +1004,14 @@ private extension View {
                 RoundedRectangle(cornerRadius: 18)
                     .stroke(Color.primary.opacity(0.06), lineWidth: 1)
             )
+        #endif
+    }
+
+    func dashboardActionWidth() -> some View {
+        #if os(macOS)
+        self
+        #else
+        self.frame(maxWidth: .infinity)
+        #endif
     }
 }

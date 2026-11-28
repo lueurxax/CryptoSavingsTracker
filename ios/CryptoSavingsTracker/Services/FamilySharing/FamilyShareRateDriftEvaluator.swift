@@ -10,7 +10,6 @@ actor FamilyShareRateDriftEvaluator {
     private let calculator: GoalProgressCalculator
     private let materialityPolicy: FamilyShareMaterialityPolicy
     private let rateRefreshSource: FamilyShareRateRefreshSource
-    private let rollout: FamilyShareRollout
 
     /// Handler called when material rate drift is detected.
     private var onDirtyEvent: ((FamilyShareProjectionDirtyReason) -> Void)?
@@ -33,13 +32,11 @@ actor FamilyShareRateDriftEvaluator {
     init(
         calculator: GoalProgressCalculator = GoalProgressCalculator(),
         materialityPolicy: FamilyShareMaterialityPolicy = FamilyShareMaterialityPolicy(),
-        rateRefreshSource: FamilyShareRateRefreshSource = NotificationCenterRateRefreshSource(),
-        rollout: FamilyShareRollout = .shared
+        rateRefreshSource: FamilyShareRateRefreshSource = NotificationCenterRateRefreshSource()
     ) {
         self.calculator = calculator
         self.materialityPolicy = materialityPolicy
         self.rateRefreshSource = rateRefreshSource
-        self.rollout = rollout
     }
 
     /// Start listening to rate-refresh events.
@@ -49,7 +46,6 @@ actor FamilyShareRateDriftEvaluator {
         initialRateSnapshot: RateSnapshot? = nil,
         handler: @escaping (FamilyShareProjectionDirtyReason) -> Void
     ) {
-        guard rollout.isFreshnessPipelineEnabled() else { return }
 
         listenerTask?.cancel()
         cumulativeRates = [:]
@@ -99,7 +95,6 @@ actor FamilyShareRateDriftEvaluator {
     // MARK: - Private
 
     private func evaluateDrift(rateEvent: RateRefreshEvent) {
-        guard rollout.isFreshnessPipelineEnabled() else { return }
         let refreshedRates = rateEvent.rates.filter {
             rateEvent.refreshedPairs.contains($0.key)
         }

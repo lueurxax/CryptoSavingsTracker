@@ -3,7 +3,7 @@
 | Metadata | Value |
 |----------|-------|
 | Status | Implemented |
-| Last Updated | 2026-04-18 |
+| Last Updated | 2026-11-28 |
 | Platform | iOS 18+, iPadOS 18+ |
 | Audience | Developers |
 
@@ -17,20 +17,13 @@ Detailed runtime documentation for freshness behavior, automatic republish, invi
 
 ---
 
-## Runtime Boundary Alignment
+## Entry Points
 
-The application enforces a strict runtime boundary between `publicMVP` and `debugInternal` modes using the `HiddenRuntimeMode` policy.
+On iPhone and iPad, open **Settings → Sync & Sharing → Family Access** to manage access. Invitees open **Goals → Shared with You** after accepting a CloudKit invitation. Settings also lists **Local Bridge Sync**. On iOS, the bridge can scan a pairing QR code after the user opens the scanner and grants camera access.
 
-- **Public MVP**: Family Sharing and Local Bridge Sync are hidden from public routes. The `SettingsSyncSharingGateway` ensures that these surfaces are not visible and their underlying services (like `FamilyShareAcceptanceCoordinator`) are not instantiated from Settings.
-- **Debug/Internal**: Internal QA and development builds may expose Sync & Sharing features for evidence capture and manual smoke testing.
+On macOS, Family Access shows the share status, scope, and participants. Use iPhone or iPad to send or manage invitations.
 
-### SettingsSyncSharingGateway
-
-The `SettingsSyncSharingGateway` (in `Services/SettingsSyncSharingGateway.swift`) is the authoritative seam for Settings-driven visibility:
-
-- `isSyncSharingSectionEnabled`: Only true when `HiddenRuntimeMode.current.allowsFamilySharing` is true.
-- `rows`: Returns `familyAccess` and `localBridgeSync` rows only when enabled.
-- `makeDestination`: Lazily constructs the destination views only after eligibility is confirmed, preventing side effects in hidden modes.
+`SettingsSyncSharingGateway` provides both Settings destinations and constructs them when they are opened.
 
 ---
 
@@ -135,7 +128,7 @@ Invitee read-only UI
 
 | File | Contents |
 |------|----------|
-| `Utilities/FamilySharing/FamilyShareRollout.swift` | Feature flag (`family_readonly_sharing_enabled`), remote config, debug override, telemetry tracker (27 events), redaction |
+| `Utilities/FamilySharing/FamilyShareTelemetry.swift` | Event tracking and redaction |
 | `Utilities/FamilySharing/FamilyShareCacheStore.swift` | `FamilyShareNamespaceStore`, `FamilyShareNamespaceStoreFactory`, `FamilyShareNamespaceRegistry` (LRU, max 2 open stores) |
 | `Utilities/FamilySharing/FamilyShareAppDelegate.swift` | Scene configuration for share acceptance |
 | `Utilities/FamilySharing/FamilyShareTestSeeder.swift` | 9 test scenarios for UI/integration testing |
@@ -248,28 +241,9 @@ Goal create, update, archive/restore/close, delete; monthly status change; contr
 
 ---
 
-## Feature Flag & Rollout
-
-Flag: `family_readonly_sharing_enabled`
-
-Sources (priority order): debug override > remote config > release default.
-
-The same flag currently gates the freshness pipeline (`isFreshnessPipelineEnabled()`). Kill switch disables new creation and new acceptance first. Existing accepted shares degrade to `stale`/`temporarilyUnavailable`, not silent disappearance.
-
-### Kill-Switch Thresholds
-
-| Metric | Threshold | Window | Minimum Sample |
-|--------|-----------|--------|----------------|
-| `family_share_create_failed` rate | >5.0% | Rolling 6h | 100 creates |
-| `family_share_accept_failed` rate | >5.0% | Rolling 6h | 100 accepts |
-| `family_share_unavailable_viewed` rate | >10.0% | Rolling 24h | 500 opens |
-| Cache bootstrap failure rate | >2.0% | Rolling 24h | 100 bootstraps |
-
----
-
 ## Telemetry
 
-27 events tracked via `FamilyShareTelemetryTracker`. Key events:
+`FamilyShareTelemetryTracker` records sharing lifecycle and freshness events, including:
 
 - `family_share_create_started/succeeded/failed`
 - `family_share_accept_succeeded/failed`
@@ -294,7 +268,6 @@ The same flag currently gates the freshness pipeline (`isFreshnessPipelineEnable
 All family sharing services registered in `DIContainer`:
 
 - `familyShareNamespaceRegistry`
-- `familyShareRollout`
 - `familyShareTelemetryTracker`
 - `familyShareCloudKitStore`
 - `familyShareStateProvider`

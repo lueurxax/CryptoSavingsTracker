@@ -12,12 +12,6 @@ final class PresentationScreenshotUITests: XCTestCase {
             "UITEST_RESET_DATA",
             "UITEST_SEED_MANY_GOALS",
             "UITEST_UI_FLOW",
-            "-visual_system.debug_override.visual_system.wave1_planning",
-            "YES",
-            "-visual_system.debug_override.visual_system.wave2_dashboard",
-            "YES",
-            "-visual_system.debug_override.visual_system.wave3_settings",
-            "YES",
             "-ApplePersistenceIgnoreState",
             "YES"
         ]

@@ -12,6 +12,15 @@ import Foundation
 /// Empty state view for when no goal is selected in detail pane
 struct EmptyDetailView: View {
     var body: some View {
+        #if os(macOS)
+        ContentUnavailableView(
+            "Select a Goal",
+            systemImage: "flag",
+            description: Text("Choose a goal to view its balances, assets and transactions.")
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(SystemBackgrounds.base)
+        #else
         ScrollView {
             VStack(spacing: 32) {
                 // Empty state content
@@ -46,5 +55,6 @@ struct EmptyDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        #endif
     }
 }

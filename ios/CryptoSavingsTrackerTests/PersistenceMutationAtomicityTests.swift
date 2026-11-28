@@ -1648,7 +1648,7 @@ private final class AtomicityAllowAllAccessGuard: FamilyShareAccessChecking {
 @MainActor
 private final class AtomicityNotificationManager: NotificationManager {
     init() {
-        super.init(runtimeMode: .publicMVP, isUITestRunProvider: { false })
+        super.init(suppressNotifications: { true })
     }
 
     override func cancelNotifications(for goal: Goal) async {}

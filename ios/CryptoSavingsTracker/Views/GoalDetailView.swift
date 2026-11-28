@@ -9,6 +9,38 @@ import SwiftUI
 import SwiftData
 import Foundation
 
+private enum GoalDetailAppearance {
+    #if os(macOS)
+    static var secondary: Color { .secondary }
+    static var link: Color { .accentColor }
+    #else
+    static var secondary: Color { AccessibleColors.secondaryText }
+    static var link: Color { AccessibleColors.primaryInteractive }
+    #endif
+}
+
+private extension View {
+    @ViewBuilder
+    func goalDetailListSurface() -> some View {
+        #if os(macOS)
+        listStyle(.inset)
+            .scrollContentBackground(.hidden)
+            .background(SystemBackgrounds.base)
+        #else
+        listStyle(.insetGrouped)
+        #endif
+    }
+
+    @ViewBuilder
+    func goalDetailRowSurface() -> some View {
+        #if os(macOS)
+        listRowBackground(AccessibleColors.surfaceSubtle)
+        #else
+        self
+        #endif
+    }
+}
+
 enum GoalDetailDestructiveAction: Equatable {
     case delete
     case cancel
@@ -116,11 +148,7 @@ struct GoalDetailView: View {
                 linkSection
             }
         }
-        #if os(macOS)
-        .listStyle(.inset)
-        #else
-        .listStyle(.insetGrouped)
-        #endif
+        .goalDetailListSurface()
         .navigationTitle(goal.name)
     }
 
@@ -144,6 +172,7 @@ struct GoalDetailView: View {
         Section("Notes") {
             Text(goal.goalDescription ?? "")
                 .foregroundStyle(AccessibleColors.primaryText)
+                .goalDetailRowSurface()
         }
     }
 
@@ -154,7 +183,8 @@ struct GoalDetailView: View {
                 Link(destination: url) {
                     Label(url.host ?? linkString, systemImage: "link")
                 }
-                .foregroundStyle(AccessibleColors.primaryInteractive)
+                .foregroundStyle(GoalDetailAppearance.link)
+                .goalDetailRowSurface()
             }
         }
     }
@@ -229,6 +259,7 @@ struct GoalDetailView: View {
     @ViewBuilder
     private func summaryRow(label: String, value: String) -> some View {
         AdaptiveSummaryRow(label: label, value: value)
+            .goalDetailRowSurface()
     }
 
     private func deleteGoal() {
@@ -271,6 +302,20 @@ struct GoalDetailView: View {
 }
 
 private struct ActiveGoalDetailContent: View {
+    #if os(macOS)
+    private struct RefreshInputs: Equatable {
+        let goalID: UUID
+        let goalModificationDate: Date
+        let assetIDs: Set<UUID>
+        let transactionIDs: Set<UUID>
+        let revision: Int
+    }
+
+    private static let refreshOriginKey = "activeGoalDetail.refreshOrigin"
+    @State private var refreshOrigin = UUID()
+    @State private var refreshRevision = 0
+    #endif
+
     private enum AssetMutationAction {
         case deleteSingle(Asset)
         case deleteMultiple([Asset])
@@ -289,7 +334,7 @@ private struct ActiveGoalDetailContent: View {
     let goal: Goal
 
     @Query private var allAssets: [Asset]
-    @Query private var allTransactions: [Transaction]
+    @Query(sort: \Transaction.date, order: .reverse) private var allTransactions: [Transaction]
     @State private var showingAddAsset = false
     @State private var showingTransactionAssetPicker = false
     @State private var selectedAssetForAddTransaction: Asset?
@@ -317,19 +362,17 @@ private struct ActiveGoalDetailContent: View {
 
     private var goalTransactions: [Transaction] {
         let goalAssetIDs = Set(goalAssets.map(\.id))
-        return allTransactions
-            .filter { transaction in
-                guard let assetID = transaction.asset?.id else { return false }
-                return goalAssetIDs.contains(assetID)
-            }
-            .sorted { $0.date > $1.date }
+        return allTransactions.filter { transaction in
+            guard let assetID = transaction.asset?.id else { return false }
+            return goalAssetIDs.contains(assetID)
+        }
     }
 
     private var goalSummarySection: some View {
         Section("Goal Summary") {
             summaryRow(label: "Target", value: currencyAmount(goal.targetAmount))
             summaryRow(label: "Current", value: currencyAmount(goalViewModel.currentTotal))
-            AdaptiveSummaryRow(
+            summaryRow(
                 label: "Progress",
                 value: "\(Int((goalViewModel.progress * 100).rounded()))%"
             )
@@ -341,6 +384,15 @@ private struct ActiveGoalDetailContent: View {
             summaryRow(label: "Suggested deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
 
             HStack(alignment: .firstTextBaseline) {
+                #if os(macOS)
+                if let lastRefresh {
+                    Text("Updated \(lastRefresh, format: .relative(presentation: .named))")
+                        .foregroundStyle(GoalDetailAppearance.secondary)
+                } else {
+                    Text("Refresh balances")
+                        .foregroundStyle(GoalDetailAppearance.secondary)
+                }
+                #else
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Refresh balances")
                     if let lastRefresh {
@@ -349,6 +401,7 @@ private struct ActiveGoalDetailContent: View {
                             .foregroundStyle(AccessibleColors.secondaryText)
                     }
                 }
+                #endif
                 Spacer()
                 Button { Task { await refreshBalances() } } label: {
                     Label("Refresh", systemImage: goalViewModel.isLoading ? "arrow.clockwise.circle.fill" : "arrow.clockwise.circle")
@@ -356,6 +409,7 @@ private struct ActiveGoalDetailContent: View {
                 .disabled(goalViewModel.isLoading)
                 .buttonStyle(.bordered)
             }
+            .goalDetailRowSurface()
 
             if let balanceRefreshError = goalViewModel.balanceRefreshError {
                 ErrorBannerView(
@@ -363,31 +417,33 @@ private struct ActiveGoalDetailContent: View {
                     onRetry: { await refreshBalances() },
                     onDismiss: { goalViewModel.balanceRefreshError = nil }
                 )
+                .goalDetailRowSurface()
             }
         }
     }
 
-    private var activeAssetsSection: some View {
+    private func activeAssetsSection(assets: [Asset]) -> some View {
         Section("Assets") {
-            if goalAssets.isEmpty {
+            if assets.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("No assets added").font(.headline)
                     Text("Add an asset to start tracking real progress toward this goal.")
                         .font(.subheadline)
-                        .foregroundStyle(AccessibleColors.secondaryText)
+                        .foregroundStyle(GoalDetailAppearance.secondary)
                     Button("Add Asset") { showingAddAsset = true }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("addAssetButton")
                 }
                 .padding(.vertical, 8)
+                .goalDetailRowSurface()
             } else {
-                ForEach(goalAssets) { asset in
+                ForEach(assets) { asset in
                     AssetRowView(
                         asset: asset,
                         goal: goal,
                         isExpanded: expandedAssets.contains(asset.id),
                         onToggleExpanded: {
-                            withAnimation(.default) {
+                            withAnimation(assetExpansionAnimation) {
                                 if expandedAssets.contains(asset.id) {
                                     expandedAssets.remove(asset.id)
                                 } else {
@@ -400,40 +456,47 @@ private struct ActiveGoalDetailContent: View {
                         }
                     )
                     .listRowInsets(EdgeInsets())
+                    .goalDetailRowSurface()
                 }
                 .onDelete(perform: deleteAssets)
-                .animation(.default, value: goalAssets.count)
+                #if !os(macOS)
+                .animation(.default, value: assets.count)
+                #endif
 
                 Button("Add Asset") { showingAddAsset = true }
                     .accessibilityIdentifier("addAssetButton")
+                    .goalDetailRowSurface()
             }
         }
     }
 
-    private var transactionsSection: some View {
+    private func transactionsSection(transactions: [Transaction], hasAssets: Bool) -> some View {
         Section("Transactions") {
-            if goalTransactions.isEmpty {
+            if transactions.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("No transactions yet").font(.headline)
                     Text("Record a deposit when you add funds toward this goal.")
                         .font(.subheadline)
-                        .foregroundStyle(AccessibleColors.secondaryText)
+                        .foregroundStyle(GoalDetailAppearance.secondary)
                     Button { presentAddTransaction() } label: {
-                        Label(goalAssets.isEmpty ? "Add Asset First" : "Add Transaction", systemImage: "plus.circle")
+                        Label(hasAssets ? "Add Transaction" : "Add Asset First", systemImage: "plus.circle")
                     }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("goalDetailAddTransactionButton")
                 }
                 .padding(.vertical, 8)
                 .accessibilityIdentifier("goalDetailZeroTransactions")
+                .goalDetailRowSurface()
             } else {
-                ForEach(goalTransactions) { transaction in
+                ForEach(transactions) { transaction in
                     transactionRow(transaction)
+                        .goalDetailRowSurface()
                 }
                 Button { presentAddTransaction() } label: {
                     Label("Add Transaction", systemImage: "plus.circle")
                 }
                 .accessibilityIdentifier("goalDetailAddTransactionButton")
+                .goalDetailRowSurface()
             }
         }
     }
@@ -442,6 +505,7 @@ private struct ActiveGoalDetailContent: View {
         Section("Notes") {
             Text(goal.goalDescription ?? "")
                 .foregroundStyle(AccessibleColors.primaryText)
+                .goalDetailRowSurface()
         }
     }
 
@@ -452,25 +516,35 @@ private struct ActiveGoalDetailContent: View {
                 Link(destination: url) {
                     Label(url.host ?? linkString, systemImage: "link")
                 }
-                .foregroundStyle(AccessibleColors.primaryInteractive)
+                .foregroundStyle(GoalDetailAppearance.link)
+                .goalDetailRowSurface()
             }
         }
     }
 
     var body: some View {
+        let assets = goalAssets
+        let transactions = goalTransactions
         List {
             goalSummarySection
-            activeAssetsSection
-            transactionsSection
+            activeAssetsSection(assets: assets)
+            transactionsSection(transactions: transactions, hasAssets: !assets.isEmpty)
             if let description = goal.goalDescription, !description.isEmpty { descriptionSection }
             if let linkString = goal.link, !linkString.isEmpty { linkSection }
         }
-        #if os(macOS)
-        .listStyle(.inset)
-        #else
-        .listStyle(.insetGrouped)
-        #endif
+        .goalDetailListSurface()
         .navigationTitle(goal.name)
+        #if os(macOS)
+        .task(id: RefreshInputs(
+            goalID: goal.id,
+            goalModificationDate: goal.lastModifiedDate,
+            assetIDs: Set(assets.map(\.id)),
+            transactionIDs: Set(transactions.map(\.id)),
+            revision: refreshRevision
+        )) {
+            await loadBalances()
+        }
+        #else
         .onChange(of: goal.id) { _, _ in
             goalViewModel.updateGoal(goal)
             goalViewModel.setModelContext(modelContext)
@@ -491,6 +565,10 @@ private struct ActiveGoalDetailContent: View {
                 await goalViewModel.refreshValues()
             }
         }
+        .task(id: goal.id) {
+            await loadBalances()
+        }
+        #endif
 #if os(macOS)
         // NAV-MOD: MOD-01
         .popover(isPresented: $showingAddAsset) {
@@ -522,7 +600,7 @@ private struct ActiveGoalDetailContent: View {
                             Spacer()
                             Text("\((asset.transactions ?? []).count) transactions")
                                 .font(.footnote)
-                                .foregroundStyle(AccessibleColors.secondaryText)
+                                .foregroundStyle(GoalDetailAppearance.secondary)
                         }
                     }
                     .accessibilityIdentifier("goalDetailTransactionAsset-\(asset.currency)")
@@ -535,16 +613,16 @@ private struct ActiveGoalDetailContent: View {
                 }
             }
         }
-        .task(id: goal.id) {
-            goalViewModel.updateGoal(goal)
-            goalViewModel.setModelContext(modelContext)
-            await goalViewModel.refreshValues()
-        }
         .onReceive(NotificationCenter.default.publisher(for: .goalProgressRefreshed)) { notification in
             if let changedGoal = notification.object as? Goal, changedGoal.id != goal.id {
                 return
             }
+            #if os(macOS)
+            guard notification.userInfo?[Self.refreshOriginKey] as? UUID != refreshOrigin else { return }
+            refreshRevision &+= 1
+            #else
             Task { await goalViewModel.refreshValues() }
+            #endif
         }
         .alert(
             "Asset Not Deleted",
@@ -562,12 +640,34 @@ private struct ActiveGoalDetailContent: View {
         }
     }
 
+    private var assetExpansionAnimation: Animation? {
+        #if os(macOS)
+        nil
+        #else
+        .default
+        #endif
+    }
+
+    private func loadBalances() async {
+        goalViewModel.updateGoal(goal)
+        goalViewModel.setModelContext(modelContext)
+        await goalViewModel.refreshValues()
+    }
+
     private func refreshBalances() async {
         BalanceCacheManager.shared.clearCache()
         await goalViewModel.refreshValues()
         await MainActor.run {
             lastRefresh = Date()
+            #if os(macOS)
+            NotificationCenter.default.post(
+                name: .goalProgressRefreshed,
+                object: goal,
+                userInfo: [Self.refreshOriginKey: refreshOrigin]
+            )
+            #else
             NotificationCenter.default.post(name: .goalProgressRefreshed, object: goal)
+            #endif
         }
     }
 
@@ -578,6 +678,7 @@ private struct ActiveGoalDetailContent: View {
     @ViewBuilder
     private func summaryRow(label: String, value: String) -> some View {
         AdaptiveSummaryRow(label: label, value: value)
+            .goalDetailRowSurface()
     }
 
     @ViewBuilder
@@ -591,7 +692,7 @@ private struct ActiveGoalDetailContent: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text(transaction.date.formatted(date: .abbreviated, time: .omitted))
                     .font(.footnote)
-                    .foregroundStyle(AccessibleColors.secondaryText)
+                    .foregroundStyle(GoalDetailAppearance.secondary)
             }
             Spacer(minLength: 12)
             Text("\(String(format: "%.6f", transaction.amount)) \(transaction.asset?.currency ?? goal.currency)")
@@ -656,7 +757,7 @@ private struct ActiveGoalDetailContent: View {
     }
 
     private func removeExpandedAssetIDs(_ assetIDs: [UUID]) {
-        withAnimation(.default) {
+        withAnimation(assetExpansionAnimation) {
             for assetID in assetIDs {
                 expandedAssets.remove(assetID)
             }

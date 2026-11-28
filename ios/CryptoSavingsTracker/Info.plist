@@ -17,10 +17,14 @@
 	</dict>
 	<key>CKSharingSupported</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_cstbridge._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan a pairing QR code from your Mac for Local Bridge Sync.</string>
 	<key>TatumEnvironment</key>
 	<string>$(TATUM_ENVIRONMENT)</string>
 	<key>UIBackgroundModes</key>

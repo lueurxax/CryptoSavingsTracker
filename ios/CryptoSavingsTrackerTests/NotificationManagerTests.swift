@@ -11,9 +11,11 @@ final class NotificationManagerTests: XCTestCase {
         var removedIdentifiers: [String] = []
         var stubPendingRequests: [UNNotificationRequest] = []
 
-        init(runtimeMode: HiddenRuntimeMode) {
-            super.init(runtimeMode: runtimeMode, isUITestRunProvider: { false })
+        init(suppressNotifications: Bool = false) {
+            super.init(suppressNotifications: { suppressNotifications })
         }
+
+        override func notificationsAreAuthorized() async -> Bool { true }
 
         override func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool {
             requestAuthorizationCallCount += 1
@@ -33,8 +35,17 @@ final class NotificationManagerTests: XCTestCase {
         }
     }
 
-    func testRequestPermissionSkipsAuthorizationWhenPublicMVPHiddenRuntimeIsOff() async {
-        let manager = SpyNotificationManager(runtimeMode: .publicMVP)
+    func testExplicitPermissionRequestCallsSystemAuthorization() async {
+        let manager = SpyNotificationManager()
+
+        let granted = await manager.requestPermission()
+
+        XCTAssertTrue(granted)
+        XCTAssertEqual(manager.requestAuthorizationCallCount, 1)
+    }
+
+    func testTestHarnessSuppressesPermissionPrompts() async {
+        let manager = SpyNotificationManager(suppressNotifications: true)
 
         let granted = await manager.requestPermission()
 
@@ -42,8 +53,8 @@ final class NotificationManagerTests: XCTestCase {
         XCTAssertEqual(manager.requestAuthorizationCallCount, 0)
     }
 
-    func testScheduleRemindersCancelsExistingRequestsButDoesNotCreateNewOnesInPublicMVP() async {
-        let manager = SpyNotificationManager(runtimeMode: .publicMVP)
+    func testScheduleRemindersReplacesExistingRequestsWithConfiguredDates() async {
+        let manager = SpyNotificationManager()
         let goal = TestDataFactory.createSampleGoal(name: "Reminder Goal")
         let futureDate = Date().addingTimeInterval(3600)
         goal.reminderFrequency = ReminderFrequency.weekly.rawValue
@@ -58,7 +69,31 @@ final class NotificationManagerTests: XCTestCase {
         await manager.scheduleReminders(for: goal)
 
         XCTAssertEqual(manager.removedIdentifiers, ["\(goal.id.uuidString)-reminder-existing"])
-        XCTAssertTrue(manager.addedRequests.isEmpty)
+        XCTAssertFalse(manager.addedRequests.isEmpty)
+    }
+
+    func testPaymentReminderCanFallInPreviousMonthWithoutPermissionPrompt() async throws {
+        let manager = SpyNotificationManager()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let now = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 1, day: 23)))
+        let expectedDate = try XCTUnwrap(
+            calendar.date(from: DateComponents(year: 2026, month: 1, day: 29, hour: 9))
+        )
+
+        await manager.refreshMonthlyPaymentReminders(
+            enabled: true,
+            paymentDay: 1,
+            daysBefore: 3,
+            now: now,
+            calendar: calendar
+        )
+
+        let first = try XCTUnwrap(manager.addedRequests.first)
+        XCTAssertEqual(first.identifier, "monthly-payment-2-2026")
+        let trigger = try XCTUnwrap(first.trigger as? UNCalendarNotificationTrigger)
+        XCTAssertEqual(calendar.date(from: trigger.dateComponents), expectedDate)
+        XCTAssertEqual(manager.requestAuthorizationCallCount, 0)
     }
 
     private func makeRequest(identifier: String) -> UNNotificationRequest {

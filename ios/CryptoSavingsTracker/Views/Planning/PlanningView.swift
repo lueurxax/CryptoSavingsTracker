@@ -1039,13 +1039,17 @@ struct macOSPlanningView: View {
     let goalNamesByID: [UUID: String]
     let onAddGoal: (() -> Void)?
     @Environment(\.modelContext) private var modelContext
+    #if os(macOS)
+    @State private var displayedMonth: String?
+    #endif
 
     var body: some View {
         #if os(macOS)
         macOSLayout
-            .onAppear {
-            }
-            .onChange(of: viewModel.monthlyRequirements.count) { oldValue, newValue in
+            .onChange(of: viewModel.isLoading, initial: true) { _, isLoading in
+                if !isLoading {
+                    displayedMonth = viewModel.planningMonthLabel
+                }
             }
         #else
         iosLayout
@@ -1058,11 +1062,12 @@ struct macOSPlanningView: View {
         HSplitView {
             // Left sidebar - Summary and controls
             macOSControlsPanel(viewModel: viewModel)
-                .frame(minWidth: 320, maxWidth: 400)
+                .frame(minWidth: 280, idealWidth: 320, maxWidth: 380)
 
-            // Main content - Goals list (removed NavigationStack wrapper)
             Group {
-                if viewModel.isLoading {
+                if viewModel.isLoading && (
+                    viewModel.monthlyRequirements.isEmpty || displayedMonth != viewModel.planningMonthLabel
+                ) {
                     ProgressView("Loading monthly requirements...")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if viewModel.monthlyRequirements.isEmpty {
@@ -1091,7 +1096,7 @@ struct macOSPlanningView: View {
                                 .padding(.bottom)
                             }
 
-                            ForEach(viewModel.monthlyRequirements) { requirement in
+                            ForEach(viewModel.monthlyRequirements, id: \.goalId) { requirement in
                                 GoalRequirementRow(
                                     requirement: requirement,
                                     flexState: viewModel.getFlexState(for: requirement.goalId),
@@ -1114,10 +1119,23 @@ struct macOSPlanningView: View {
                             }
                         }
                         .padding()
+                        .disabled(viewModel.isLoading)
                     }
-                    .frame(minWidth: 400)
+                    .overlay(alignment: .topTrailing) {
+                        if viewModel.isLoading {
+                            ProgressView()
+                                .controlSize(.small)
+                                .padding(8)
+                                .background(.background, in: Circle())
+                                .padding(8)
+                                .accessibilityLabel("Updating monthly requirements")
+                                .allowsHitTesting(false)
+                        }
+                    }
                 }
             }
+            .frame(minWidth: 400, maxHeight: .infinity)
+            .background(SystemBackgrounds.base)
         }
     }
     #endif
@@ -1205,13 +1223,17 @@ private struct PlanningRequirementsEmptyState: View {
 
 // MARK: - macOS Controls Panel
 
+#if os(macOS)
 struct macOSControlsPanel: View {
     @ObservedObject var viewModel: MonthlyPlanningViewModel
     @State private var showingBudgetSheet = false
-    
+    @State private var flexDraft: Double?
+    @State private var isEditingFlexSlider = false
+    @State private var flexCommitID: UUID?
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 24) {
+            VStack(spacing: 12) {
                 BudgetHealthCard(
                     state: viewModel.budgetHealthState,
                     budgetAmount: viewModel.hasBudget ? viewModel.budgetAmount : nil,
@@ -1224,23 +1246,19 @@ struct macOSControlsPanel: View {
                     onEdit: { showingBudgetSheet = true }
                 )
 
-                // Summary section
                 summarySection
-                
-                // Flex controls section
+
                 if viewModel.hasFlexibleGoals {
                     flexControlsSection
                 }
-                
-                // Quick actions section
                 quickActionsSection
-                
-                // Statistics section
+
                 statisticsSection
             }
             .padding()
+            .disabled(viewModel.isLoading)
         }
-        .background(AccessibleColors.lightBackground)
+        .background(SystemBackgrounds.base)
         // NAV-MOD: MOD-02
         .sheet(isPresented: $showingBudgetSheet) {
             BudgetCalculatorSheet(viewModel: viewModel)
@@ -1252,26 +1270,21 @@ struct macOSControlsPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Monthly Summary")
                 .font(.headline)
-                .fontWeight(.semibold)
-            
-            VStack(alignment: .leading, spacing: 8) {
-                summaryRow("Total Required", value: formatAmount(viewModel.totalRequired, currency: viewModel.displayCurrency))
-                
-                if viewModel.flexAdjustment != 1.0 {
-                    summaryRow("Adjusted Total", value: formatAmount(viewModel.adjustedTotal, currency: viewModel.displayCurrency))
-                        .foregroundColor(AccessibleColors.primaryInteractive)
-                }
-                
-                summaryRow("Active Goals", value: "\(viewModel.statistics.totalGoals)")
 
-                if let deadline = viewModel.statistics.shortestDeadline {
+            let statistics = viewModel.statistics
+            VStack(alignment: .leading, spacing: 8) {
+                summaryRow(
+                    viewModel.flexAdjustment == 1 ? "Total Required" : "Adjusted Total",
+                    value: formatAmount(viewModel.totalRequired, currency: viewModel.displayCurrency)
+                )
+                summaryRow("Active Goals", value: "\(statistics.totalGoals)")
+
+                if let deadline = statistics.shortestDeadline {
                     summaryRow("Next Deadline", value: deadline.formatted(.dateTime.month(.abbreviated).day().year()))
                 }
             }
         }
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .modifier(PlanningControlsCard())
     }
     
     @ViewBuilder
@@ -1279,130 +1292,111 @@ struct macOSControlsPanel: View {
         HStack {
             Text(title)
                 .font(.subheadline)
+                .foregroundStyle(.secondary)
             Spacer()
             Text(value)
                 .font(.subheadline)
                 .fontWeight(.medium)
+                .monospacedDigit()
         }
     }
     
     @ViewBuilder
     private var flexControlsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Payment Adjustment")
-                .font(.headline)
-                .fontWeight(.semibold)
-            
-            VStack(spacing: 16) {
-                HStack {
-                    Text("Amount")
-                    Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("\(Int(viewModel.flexAdjustment * 100))%")
-                            .fontWeight(.medium)
-                            .foregroundColor(AccessibleColors.primaryInteractive)
-                        if viewModel.hasBudget {
-                            Text("of budget \(formatAmount(viewModel.budgetAmount, currency: viewModel.budgetCurrency))")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
+            HStack {
+                Text("Payment Adjustment")
+                    .font(.headline)
+                Spacer()
+                Text(adjustment.formatted(.percent.precision(.fractionLength(0))))
+                    .font(.headline.monospacedDigit())
+            }
+
+            Slider(
+                value: Binding(get: { adjustment }, set: { value in
+                    flexDraft = value
+                    if !isEditingFlexSlider {
+                        commitFlexDraft()
+                    }
+                }),
+                in: 0...1.5,
+                step: 0.05,
+                onEditingChanged: { editing in
+                    isEditingFlexSlider = editing
+                    if editing {
+                        flexCommitID = nil
+                    } else {
+                        commitFlexDraft()
                     }
                 }
-                
-                Slider(value: Binding(
-                    get: { viewModel.flexAdjustment },
-                    set: { newValue in
-                        Task {
-                            await viewModel.applyFlexAdjustment(newValue)
-                        }
-                    }
-                ), in: 0...1.5, step: 0.05)
-                .accentColor(AccessibleColors.primaryInteractive)
-                
-                HStack {
-                    Text("0%")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text("150%")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+            ) { Text("Payment Adjustment") }
+            .labelsHidden()
+            .accessibilityIdentifier("planning.mac.paymentAdjustment")
+            .onChange(of: viewModel.planningMonthLabel) { _, _ in
+                flexCommitID = nil
+                flexDraft = nil
+            }
 
-                // Impact summary
-                if viewModel.flexAdjustment != 1.0 {
-                    Divider().padding(.vertical, 4)
+            HStack {
+                Text("0%")
+                Spacer()
+                Text("150%")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
 
-                    VStack(spacing: 8) {
-                        HStack {
-                            Text("Adjusted Total")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            Spacer()
-                            Text(formatAmount(viewModel.adjustedTotal, currency: viewModel.displayCurrency))
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .foregroundColor(AccessibleColors.primaryInteractive)
-                        }
+            summaryRow("Flexible Goals", value: viewModel.affectedGoalsCount.formatted())
+        }
+        .modifier(PlanningControlsCard())
+    }
 
-                        if viewModel.affectedGoalsCount > 0 {
-                            HStack {
-                                Text("Goals Affected")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                Text("\(viewModel.affectedGoalsCount)")
-                                    .font(.subheadline)
-                                    .fontWeight(.semibold)
-                                    .foregroundColor(viewModel.flexAdjustment < 1.0 ? AccessibleColors.warning : AccessibleColors.success)
-                            }
-                        }
-                    }
-                }
+    private var adjustment: Double {
+        flexDraft ?? viewModel.flexAdjustment
+    }
+
+    private func commitFlexDraft() {
+        guard let value = flexDraft else { return }
+        let month = viewModel.planningMonthLabel
+        let commitID = UUID()
+        flexCommitID = commitID
+
+        // A completed edit still needs to save if the user leaves Planning immediately.
+        Task {
+            guard flexCommitID == commitID, viewModel.planningMonthLabel == month else { return }
+            if value != viewModel.flexAdjustment {
+                await viewModel.applyFlexAdjustment(value)
+            }
+            if flexCommitID == commitID {
+                flexCommitID = nil
+                flexDraft = nil
             }
         }
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
-    
+
     @ViewBuilder
     private var quickActionsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Quick Actions")
                 .font(.headline)
-                .fontWeight(.semibold)
-            
-            VStack(spacing: 8) {
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                 ForEach([QuickAction.payExact, .payHalf, .skipMonth, .reset], id: \.title) { action in
-                    Button(action: {
+                    Button {
+                        flexCommitID = nil
+                        flexDraft = nil
                         Task {
                             await viewModel.applyQuickAction(action)
                         }
-                    }) {
-                        HStack {
-                            Image(systemName: action.systemImage)
-                                .frame(width: 16)
-                                .foregroundColor(AccessibleColors.primaryInteractive)
-                            
-                            Text(action.title)
-                                .font(.subheadline)
-                            
-                            Spacer()
-                        }
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 12)
-                        .background(.quaternary)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    } label: {
+                        Label(action.title, systemImage: action.systemImage)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.bordered)
                     .help(action.description)
                 }
             }
         }
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .modifier(PlanningControlsCard())
     }
     
     @ViewBuilder
@@ -1410,18 +1404,16 @@ struct macOSControlsPanel: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Statistics")
                 .font(.headline)
-                .fontWeight(.semibold)
-            
+
+            let statistics = viewModel.statistics
             VStack(alignment: .leading, spacing: 8) {
-                statisticRow("On Track", count: viewModel.statistics.onTrackCount, color: AccessibleColors.success)
-                statisticRow("Need Attention", count: viewModel.statistics.attentionCount, color: AccessibleColors.warning)
-                statisticRow("Critical", count: viewModel.statistics.criticalCount, color: AccessibleColors.error)
-                statisticRow("Completed", count: viewModel.statistics.completedCount, color: AccessibleColors.success)
+                statisticRow("On Track", count: statistics.onTrackCount, color: AccessibleColors.success)
+                statisticRow("Need Attention", count: statistics.attentionCount, color: AccessibleColors.warning)
+                statisticRow("Critical", count: statistics.criticalCount, color: AccessibleColors.error)
+                statisticRow("Completed", count: statistics.completedCount, color: AccessibleColors.success)
             }
         }
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .modifier(PlanningControlsCard())
     }
     
     @ViewBuilder
@@ -1439,17 +1431,25 @@ struct macOSControlsPanel: View {
             Text("\(count)")
                 .font(.subheadline)
                 .fontWeight(.medium)
-                .foregroundColor(color)
+                .monospacedDigit()
         }
     }
     
     private func formatAmount(_ amount: Double, currency: String) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.currencyCode = currency
-        formatter.maximumFractionDigits = 0
-        return formatter.string(from: NSNumber(value: amount)) ?? "\(currency) \(Int(amount))"
+        CurrencyFormatter.format(amount: amount, currency: currency)
     }
 }
+
+private struct PlanningControlsCard: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius)
+        content
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AccessibleColors.surfaceSubtle, in: shape)
+            .overlay { shape.strokeBorder(VisualComponentTokens.financeSurfaceStroke) }
+    }
+}
+#endif
 
 // MARK: - Preview

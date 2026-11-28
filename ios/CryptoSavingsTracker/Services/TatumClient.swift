@@ -41,6 +41,11 @@ final class TatumClient {
     
     init() {
         session = .shared
+        guard KeychainManager.usesProviderCredentials else {
+            apiKey = "YOUR_TATUM_API_KEY"
+            return
+        }
+
         // Try to get API key from Keychain first
         if let keychainKey = KeychainManager.tatumAPIKey {
             apiKey = keychainKey

@@ -31,7 +31,7 @@ Authoritative architecture record:
 - Successful migration persists `cloudKitPrimary` for the next launch and requires app relaunch before the CloudKit-backed runtime becomes active. No in-session hot-swap is part of the accepted contract.
 - Local diagnostics and repair are part of the production migration flow because real source stores may contain unresolved `AllocationHistory` or similar integrity blockers.
 - Failed-attempt cleanup uses deferred deletion for `cloud-primary` and `cloud-primary-staging` residue instead of unlinking sqlite files while they are still open.
-- Phase 1.5 hard cutover decision is accepted: authoritative runtime data is CloudKit-only, legacy local-primary runtime is unsupported, and residual local-primary store files are deleted on launch.
+- Phase 1.5 hard cutover makes CloudKit the authoritative runtime. On launch, the app removes the retired local-primary store after saving a complete copy with its SQLite sidecars in `StoreBackups` under Application Support. If the backup fails, the app keeps the original files.
 - Phase 2A signed file bridge surface work is now unblocked by storage policy; QR/Multipeer transport hardening remains later work and no authoritative local-primary fallback is supported.
 
 ### Phase 1 Evidence and Release Gate (Repository Truth)
@@ -52,7 +52,7 @@ Minimum repository-truth expectations:
 
 The sections below this heading are retained for traceability of pre-cutover planning and model-hardening work.  
 They are **not** the active runtime contract for persistence policy.  
-Current authoritative policy is CloudKit-only durable state, legacy local-primary deletion on launch, and local persistence only for caches/scratch artifacts.
+CloudKit remains the authoritative store. The app retains local caches, scratch files, and recovery backups of retired stores.
 
 ## CloudKit Requirements
 

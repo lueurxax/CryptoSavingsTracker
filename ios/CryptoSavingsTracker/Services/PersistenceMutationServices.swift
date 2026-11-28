@@ -143,14 +143,14 @@ final class GoalMutationService: GoalMutationServiceProtocol {
 
     func createGoal(_ goal: Goal) async throws {
         try await persist(goal, insertIfNeeded: true)
-        await notificationManager.cancelNotifications(for: goal)
+        await notificationManager.scheduleReminders(for: goal)
         postSharedGoalDataDidChange(goalIDs: [goal.id])
     }
 
     func saveGoal(_ goal: Goal) async throws {
         try accessGuard.assertOwnerWritable(goal: goal)
         try await persist(goal, insertIfNeeded: true)
-        await notificationManager.cancelNotifications(for: goal)
+        await notificationManager.scheduleReminders(for: goal)
         postSharedGoalDataDidChange(goalIDs: [goal.id])
     }
 
@@ -173,9 +173,8 @@ final class GoalMutationService: GoalMutationServiceProtocol {
         try accessGuard.assertOwnerWritable(goal: goal)
         try persistLifecycleMutation(for: goal, operation: "Unable to restore goal") {
             goal.restore()
-            clearReminderState(for: goal)
         }
-        await notificationManager.cancelNotifications(for: goal)
+        await notificationManager.scheduleReminders(for: goal)
         postSharedGoalDataDidChange(goalIDs: [goal.id])
     }
 
@@ -183,14 +182,9 @@ final class GoalMutationService: GoalMutationServiceProtocol {
         try accessGuard.assertOwnerWritable(goal: goal)
         try persistLifecycleMutation(for: goal, operation: "Unable to resume goal") {
             goal.restoreToActive()
-            clearReminderState(for: goal)
         }
-        await notificationManager.cancelNotifications(for: goal)
+        await notificationManager.scheduleReminders(for: goal)
         postSharedGoalDataDidChange(goalIDs: [goal.id])
-    }
-
-    private func clearReminderState(for goal: Goal) {
-        goal.clearRetiredReminderState()
     }
 
     private func postSharedGoalDataDidChange(goalIDs: [UUID]) {
@@ -212,11 +206,8 @@ final class GoalMutationService: GoalMutationServiceProtocol {
             allowing: goal.modelContext == nil ? [] : [goal]
         )
 
-        // Goal forms can hand us a managed model that already has unsaved
-        // field edits. Installing a fresh UndoManager at that point crashes
-        // SwiftData on iOS 26.5 when reminder cleanup creates its first undo
-        // snapshot. This mutation only owns reminder cleanup and, for create,
-        // one pending insert, so a narrow snapshot is sufficient.
+        // The form can hand us a managed goal with pending edits. Preserve the
+        // caller's undo manager while saving and rolling back service-owned changes.
         let previousUndoManager = modelContext.undoManager
         modelContext.undoManager = nil
         defer {
@@ -225,7 +216,6 @@ final class GoalMutationService: GoalMutationServiceProtocol {
 
         do {
             goal.lastModifiedDate = now()
-            clearReminderState(for: goal)
             if shouldInsert {
                 modelContext.insert(goal)
             }
@@ -1936,7 +1926,6 @@ final class OnboardingMutationService: OnboardingMutationServiceProtocol {
                 PersistenceOperationTransaction.discardInserted([goal], from: modelContext)
             }
         ) {
-            goal.clearRetiredReminderState()
             modelContext.insert(goal)
 
             let normalizedSelection = Set(
@@ -1956,7 +1945,7 @@ final class OnboardingMutationService: OnboardingMutationServiceProtocol {
     }
 
     private func finishSuccessfulMutation(for goal: Goal) async {
-        await notificationManager.cancelNotifications(for: goal)
+        await notificationManager.scheduleReminders(for: goal)
         NotificationCenter.default.post(
             name: .sharedGoalDataDidChange,
             object: nil,

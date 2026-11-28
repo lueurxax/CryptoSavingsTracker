@@ -48,7 +48,6 @@ actor FamilyShareProjectionAutoRepublishCoordinator {
     private let contentHasher: FamilyShareContentHasher
     private let dirtyStateStore: FamilyShareDirtyStateStore
     private let calculator: GoalProgressCalculator
-    private let rollout: FamilyShareRollout
 
     // MARK: - State
 
@@ -88,8 +87,7 @@ actor FamilyShareProjectionAutoRepublishCoordinator {
         policy: FamilyShareFreshnessPolicy = FamilyShareFreshnessPolicy(),
         contentHasher: FamilyShareContentHasher = FamilyShareContentHasher(),
         dirtyStateStore: FamilyShareDirtyStateStore = FamilyShareDirtyStateStore(),
-        calculator: GoalProgressCalculator = GoalProgressCalculator(),
-        rollout: FamilyShareRollout = .shared
+        calculator: GoalProgressCalculator = GoalProgressCalculator()
     ) {
         self.namespaceKey = namespaceKey
         self.clock = clock
@@ -98,14 +96,12 @@ actor FamilyShareProjectionAutoRepublishCoordinator {
         self.contentHasher = contentHasher
         self.dirtyStateStore = dirtyStateStore
         self.calculator = calculator
-        self.rollout = rollout
     }
 
     // MARK: - Public API
 
     /// Receive a dirty event and start the debounce/publish pipeline.
     func markDirty(reason: FamilyShareProjectionDirtyReason) {
-        guard rollout.isFreshnessPipelineEnabled() else { return }
         guard acceptsAutomaticEvents else { return }
         guard !reason.isEmptyScopedMutation else { return }
 
@@ -135,7 +131,6 @@ actor FamilyShareProjectionAutoRepublishCoordinator {
     /// Persist an automatic publication obligation even while lifecycle teardown
     /// temporarily rejects observer events. Activation/rehydration will schedule it.
     func retainDirtyForLater(reason: FamilyShareProjectionDirtyReason) {
-        guard rollout.isFreshnessPipelineEnabled() else { return }
         guard !reason.isEmptyScopedMutation else { return }
 
         isDirty = true
@@ -341,7 +336,6 @@ actor FamilyShareProjectionAutoRepublishCoordinator {
     /// without reintroducing direct publish bypasses.
     @discardableResult
     func publishNow(reason: FamilyShareProjectionDirtyReason) async throws -> FamilySharePublishReceipt? {
-        guard rollout.isFreshnessPipelineEnabled() else { return nil }
         guard !reason.isEmptyScopedMutation else { return nil }
 
         isDirty = true
@@ -370,7 +364,6 @@ actor FamilyShareProjectionAutoRepublishCoordinator {
         reason: FamilyShareProjectionDirtyReason,
         action: @escaping () async throws -> FamilySharePublishReceipt?
     ) async throws -> FamilySharePublishReceipt? {
-        guard rollout.isFreshnessPipelineEnabled() else { return nil }
         guard !reason.isEmptyScopedMutation else { return nil }
 
         await waitUntilPublishIsIdle()
@@ -518,7 +511,6 @@ actor FamilyShareProjectionAutoRepublishCoordinator {
 
     @discardableResult
     private func executePublishSynchronously() async throws -> FamilySharePublishReceipt? {
-        guard rollout.isFreshnessPipelineEnabled() else { return nil }
         guard isDirty else { return nil }
 
         if isPublishInFlight {

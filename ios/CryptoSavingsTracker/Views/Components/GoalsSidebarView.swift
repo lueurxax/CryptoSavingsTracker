@@ -35,6 +35,11 @@ struct GoalsSidebarView: View {
                 Button(action: {
                     selectedGoal = nil
                 }) {
+                    #if os(macOS)
+                    Label("Portfolio Overview", systemImage: "chart.pie")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    #else
                     HStack {
                         Image(systemName: "chart.pie.fill")
                             .foregroundStyle(AccessibleColors.primaryInteractive)
@@ -47,6 +52,7 @@ struct GoalsSidebarView: View {
                     .padding(.horizontal, 8)
                     .background(AccessibleColors.primaryInteractiveBackground)
                     .cornerRadius(8)
+                    #endif
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Portfolio overview")
@@ -74,14 +80,14 @@ struct GoalsSidebarView: View {
                     ForEach(archivedGoals) { goal in
                         HStack(spacing: 12) {
                             Image(systemName: "archivebox.fill")
-                                .foregroundStyle(AccessibleColors.secondaryText)
+                                .foregroundStyle(Color.secondary)
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(goal.name)
                                     .font(.body.weight(.medium))
                                 Text("\(goal.currency) target: \(goal.targetAmount.formatted())")
                                     .font(.caption)
-                                    .foregroundStyle(AccessibleColors.secondaryText)
+                                    .foregroundStyle(Color.secondary)
                             }
 
                             Spacer()
@@ -98,6 +104,9 @@ struct GoalsSidebarView: View {
                 }
             }
         }
+        #if os(macOS)
+        .listStyle(.sidebar)
+        #endif
         .navigationTitle("Goals")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

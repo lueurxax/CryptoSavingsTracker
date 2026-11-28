@@ -15,13 +15,12 @@ struct UnifiedGoalRowView: View {
     // MARK: - Properties
     let goal: Goal
     let style: GoalRowStyle
-    let refreshTrigger: UUID
+    let refreshTrigger: UUID?
     
     @StateObject private var viewModel: GoalRowViewModel
-    @Environment(\.colorScheme) private var colorScheme
     
     // MARK: - Initialization
-    init(goal: Goal, style: GoalRowStyle = .detailed, refreshTrigger: UUID = UUID()) {
+    init(goal: Goal, style: GoalRowStyle = .detailed, refreshTrigger: UUID? = UUID()) {
         self.goal = goal
         self.style = style
         self.refreshTrigger = refreshTrigger
@@ -30,6 +29,41 @@ struct UnifiedGoalRowView: View {
     
     // MARK: - Body
     var body: some View {
+        rowContent
+            .contentShape(Rectangle())
+            .task {
+                await viewModel.loadAsyncProgress()
+            }
+            .onChange(of: refreshTrigger) { _, _ in
+                Task {
+                    await viewModel.refreshData()
+                }
+            }
+            .onChange(of: goal.allocatedAssets.count) { _, _ in
+                Task {
+                    await viewModel.refreshData()
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(accessibilityLabel)
+            .accessibilityValue(accessibilityValue)
+            .accessibilityHint(goal.goalDescription ?? "Tap to view goal details")
+    }
+
+    @ViewBuilder
+    private var rowContent: some View {
+        #if os(macOS)
+        if style == .compact {
+            desktopSidebarRow
+        } else {
+            standardRow
+        }
+        #else
+        standardRow
+        #endif
+    }
+
+    private var standardRow: some View {
         HStack(spacing: style == .compact ? 8 : 12) {
             // Emoji or icon
             emojiView
@@ -54,25 +88,44 @@ struct UnifiedGoalRowView: View {
             }
         }
         .padding(.vertical, style.verticalPadding)
-        .contentShape(Rectangle())
-        .task {
-            await viewModel.loadAsyncProgress()
-        }
-        .onChange(of: refreshTrigger) { _, _ in
-            Task {
-                await viewModel.refreshData()
-            }
-        }
-        .onChange(of: goal.allocatedAssets.count) { _, _ in
-            Task {
-                await viewModel.refreshData()
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityValue(accessibilityValue)
-        .accessibilityHint(goal.goalDescription ?? "Tap to view goal details")
     }
+
+    #if os(macOS)
+    private var desktopSidebarRow: some View {
+        HStack(spacing: 8) {
+            emojiView
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(goal.name)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                Text(viewModel.timeRemainingText)
+                    .font(.caption)
+                    .foregroundStyle(viewModel.isUrgent ? AccessibleColors.warning : Color.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            if viewModel.hasError {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(AccessibleColors.warning)
+            } else {
+                ProgressView(value: max(0, min(1, viewModel.asyncProgress)))
+                    .controlSize(.mini)
+                    .tint(viewModel.asyncProgress >= 1 ? AccessibleColors.success : Color.accentColor)
+                    .frame(width: 48)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding(.vertical, style.verticalPadding)
+        .help("\(goal.name) · Target: \(desktopTargetAmount)")
+    }
+
+    private var desktopTargetAmount: String {
+        goal.targetAmount.formatted(.currency(code: goal.currency).precision(.fractionLength(0)))
+    }
+    #endif
     
     // MARK: - View Components
     
@@ -240,14 +293,21 @@ struct UnifiedGoalRowView: View {
     }
 
     private var accessibilityValue: String {
+        var value: String
         if viewModel.hasError {
-            return "Financial progress unavailable, \(viewModel.timeRemainingText)"
+            value = "Financial progress unavailable, \(viewModel.timeRemainingText)"
+        } else {
+            let progress = Int(viewModel.asyncProgress * 100)
+            value = "\(progress) percent complete, \(viewModel.timeRemainingText)"
+            if let badge = viewModel.statusBadge {
+                value += ", \(badge.text)"
+            }
         }
-        let progress = Int(viewModel.asyncProgress * 100)
-        var value = "\(progress) percent complete, \(viewModel.timeRemainingText)"
-        if let badge = viewModel.statusBadge {
-            value += ", \(badge.text)"
+        #if os(macOS)
+        if style == .compact {
+            value += ", target \(desktopTargetAmount)"
         }
+        #endif
         return value
     }
 }
@@ -261,7 +321,7 @@ extension UnifiedGoalRowView {
     }
     
     /// macOS-specific compact sidebar style
-    static func macOS(goal: Goal, refreshTrigger: UUID = UUID()) -> UnifiedGoalRowView {
+    static func macOS(goal: Goal, refreshTrigger: UUID? = nil) -> UnifiedGoalRowView {
         UnifiedGoalRowView(goal: goal, style: .compact, refreshTrigger: refreshTrigger)
     }
     

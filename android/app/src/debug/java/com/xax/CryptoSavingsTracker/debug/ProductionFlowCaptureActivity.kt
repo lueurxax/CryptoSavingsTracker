@@ -16,7 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.rememberNavController
 import com.xax.CryptoSavingsTracker.presentation.dashboard.DashboardScreen
-import com.xax.CryptoSavingsTracker.presentation.planning.PlanningScreen
+import com.xax.CryptoSavingsTracker.presentation.planning.MonthlyPlanningContainer
 import com.xax.CryptoSavingsTracker.presentation.settings.SettingsScreen
 import com.xax.CryptoSavingsTracker.presentation.theme.CryptoSavingsTrackerTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -72,7 +72,7 @@ private fun ProductionFlowCaptureScreen(flow: ProductionFlow, state: ProductionS
 
     Box(modifier = Modifier.fillMaxSize()) {
         when (flow) {
-            ProductionFlow.Planning -> PlanningScreen(navController = navController)
+            ProductionFlow.Planning -> MonthlyPlanningContainer(navController = navController)
             ProductionFlow.Dashboard -> DashboardScreen(navController = navController)
             ProductionFlow.Settings -> SettingsScreen(navController = navController)
         }

@@ -59,6 +59,8 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
     }
     
     private static func loadAPIKey() -> String {
+        guard KeychainManager.usesProviderCredentials else { return "YOUR_COINGECKO_API_KEY" }
+
         // Try to get API key from Keychain first
         if let keychainKey = KeychainManager.coinGeckoAPIKey {
             return keychainKey

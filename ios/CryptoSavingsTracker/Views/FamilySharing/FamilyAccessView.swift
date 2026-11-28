@@ -6,33 +6,25 @@
 import SwiftUI
 
 struct FamilyAccessView: View {
-    let model: FamilyAccessModel
-    let onShareWithFamily: () -> Void
-    let onRefresh: () -> Void
-    let onShowScopePreview: () -> Void
-    let onShowParticipants: () -> Void
+    let activeGoals: [Goal]
+    @ObservedObject var coordinator: FamilyShareAcceptanceCoordinator
 
     @State private var isShowingScopePreview = false
     @State private var isShowingParticipants = false
-
-    init(
-        model: FamilyAccessModel,
-        onShareWithFamily: @escaping () -> Void,
-        onRefresh: @escaping () -> Void,
-        onShowScopePreview: @escaping () -> Void,
-        onShowParticipants: @escaping () -> Void
-    ) {
-        self.model = model
-        self.onShareWithFamily = onShareWithFamily
-        self.onRefresh = onRefresh
-        self.onShowScopePreview = onShowScopePreview
-        self.onShowParticipants = onShowParticipants
-    }
+    @State private var isPerformingOwnerAction = false
+    @State private var errorMessage: String?
+    #if os(iOS)
+    @State private var confirmedScope = false
+    @State private var cloudSharingError: String?
+    @State private var didStopSharing = false
+    #endif
 
     var body: some View {
+        let model = coordinator.makeFamilyAccessModel(currentGoals: activeGoals)
+
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                header
+                header(model: model)
 
                 FamilySharingStateBanner(
                     title: model.state.displayTitle,
@@ -41,45 +33,107 @@ struct FamilyAccessView: View {
                     tint: model.state.tint
                 )
 
-                scopePreviewCard
-                participantPreviewCard
-                sharedGoalsPreviewCard
+                scopePreviewCard(model: model)
+                participantPreviewCard(model: model)
+                sharedGoalsPreviewCard(model: model)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 20)
         }
         .background(SystemBackgrounds.grouped)
-        .sheet(isPresented: $isShowingScopePreview) {
+        // NAV-MOD: MOD-01
+        .sheet(isPresented: $isShowingScopePreview, onDismiss: finishScopePreview) {
             FamilyShareScopePreviewSheet(
                 model: model.scopePreview,
-                onContinue: {
-                    isShowingScopePreview = false
-                    onShareWithFamily()
-                },
-                onCancel: {
-                    isShowingScopePreview = false
-                }
+                onContinue: scopeConfirmation,
+                onCancel: { isShowingScopePreview = false }
             )
         }
+        // NAV-MOD: MOD-01
         .sheet(isPresented: $isShowingParticipants) {
             FamilyShareParticipantsView(
                 participants: model.participants,
-                onRevokeParticipant: { _ in
-                    isShowingParticipants = false
-                    onShowParticipants()
+                onDismiss: { isShowingParticipants = false }
+            )
+        }
+        #if os(iOS)
+        // NAV-MOD: MOD-01
+        .sheet(item: $coordinator.pendingCloudSharingRequest, onDismiss: finishCloudSharing) { request in
+            FamilyCloudSharingControllerSheet(
+                request: request,
+                onDidSave: { Task { await coordinator.noteOwnerParticipantsDidChange() } },
+                onDidFail: { message in
+                    cloudSharingError = message
+                    coordinator.dismissPendingCloudSharingRequest()
                 },
-                onRetryParticipant: { _ in
-                    isShowingParticipants = false
-                    onShowParticipants()
-                },
-                onDismiss: {
-                    isShowingParticipants = false
+                onDidStopSharing: {
+                    didStopSharing = true
+                    coordinator.dismissPendingCloudSharingRequest()
                 }
             )
         }
+        #endif
+        .alert("Family Access", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
     }
 
-    private var header: some View {
+    private var scopeConfirmation: (() -> Void)? {
+        #if os(iOS)
+        return {
+            confirmedScope = true
+            isShowingScopePreview = false
+        }
+        #else
+        return nil
+        #endif
+    }
+
+    private func finishScopePreview() {
+        #if os(iOS)
+        guard confirmedScope else { return }
+        confirmedScope = false
+        performOwnerAction { await coordinator.shareAllGoals(activeGoals) }
+        #endif
+    }
+
+    #if os(iOS)
+    private func finishCloudSharing() {
+        if let cloudSharingError {
+            errorMessage = cloudSharingError
+            self.cloudSharingError = nil
+        }
+        if didStopSharing {
+            didStopSharing = false
+            Task {
+                await coordinator.revokeOwnerShare()
+                if let message = coordinator.latestErrorMessage {
+                    errorMessage = message
+                }
+            }
+        }
+    }
+    #endif
+
+    private func performOwnerAction(_ action: @escaping () async -> Void) {
+        guard !isPerformingOwnerAction else { return }
+        isPerformingOwnerAction = true
+        Task {
+            defer { isPerformingOwnerAction = false }
+            coordinator.latestErrorMessage = nil
+            await action()
+            if let message = coordinator.latestErrorMessage {
+                errorMessage = message
+            }
+        }
+    }
+
+    private func header(model: FamilyAccessModel) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Family Access")
                 .font(.largeTitle.bold())
@@ -88,27 +142,36 @@ struct FamilyAccessView: View {
                 .font(.body)
                 .foregroundStyle(.secondary)
 
+            #if !os(iOS)
+            Text("Use Family Access on iPhone or iPad to invite family members or manage access.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            #endif
+
             HStack(spacing: 10) {
+                #if os(iOS)
                 Button {
                     isShowingScopePreview = true
-                    onShowScopePreview()
                 } label: {
                     Label("Share with Family", systemImage: "person.2.fill")
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(isPerformingOwnerAction)
+                #endif
 
                 Button {
-                    onRefresh()
+                    performOwnerAction { await coordinator.refreshFamilyAccessOwnerData(currentGoals: activeGoals) }
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.bordered)
+                .disabled(isPerformingOwnerAction)
             }
             .padding(.top, 4)
         }
     }
 
-    private var scopePreviewCard: some View {
+    private func scopePreviewCard(model: FamilyAccessModel) -> some View {
         FamilySharingCard(
             title: "Scope Preview",
             systemImage: "eye",
@@ -124,14 +187,14 @@ struct FamilyAccessView: View {
 
                 Button("Review details") {
                     isShowingScopePreview = true
-                    onShowScopePreview()
                 }
                 .font(.subheadline.weight(.semibold))
+                .disabled(isPerformingOwnerAction)
             }
         }
     }
 
-    private var participantPreviewCard: some View {
+    private func participantPreviewCard(model: FamilyAccessModel) -> some View {
         FamilySharingCard(
             title: "Participants",
             systemImage: "person.3.fill",
@@ -178,29 +241,27 @@ struct FamilyAccessView: View {
                     }
                 }
 
-                if model.participants.isEmpty {
-                    Button("Manage Participants") {
-                        onShowParticipants()
-                    }
-                    .font(.subheadline.weight(.semibold))
-                } else {
-                    HStack(spacing: 16) {
+                HStack(spacing: 16) {
+                    if !model.participants.isEmpty {
                         Button("View Participants") {
                             isShowingParticipants = true
                         }
                         .font(.subheadline.weight(.semibold))
-
-                        Button("Manage Participants") {
-                            onShowParticipants()
-                        }
-                        .font(.subheadline.weight(.semibold))
                     }
+
+                    #if os(iOS)
+                    Button("Manage Participants") {
+                        performOwnerAction { await coordinator.manageParticipants() }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .disabled(isPerformingOwnerAction)
+                    #endif
                 }
             }
         }
     }
 
-    private var sharedGoalsPreviewCard: some View {
+    private func sharedGoalsPreviewCard(model: FamilyAccessModel) -> some View {
         FamilySharingCard(
             title: "Shared Goals",
             systemImage: "tray.full",

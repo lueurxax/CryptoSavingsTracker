@@ -17,11 +17,11 @@ body:
       required: true
 
   - type: input
-    id: affected_wave
+    id: affected_surfaces
     attributes:
-      label: Affected wave flag(s)
-      description: e.g. visual_system.wave1_planning
-      placeholder: visual_system.wave1_planning
+      label: Affected screens
+      description: List the impacted screens and platforms.
+      placeholder: Planning on Android
     validations:
       required: true
 
@@ -30,7 +30,7 @@ body:
     attributes:
       label: Rollback action
       description: What was rolled back and when
-      placeholder: Include timestamp, owner, and flags disabled.
+      placeholder: Include timestamp, owner, and recovery build version.
     validations:
       required: true
 
@@ -42,7 +42,7 @@ body:
       placeholder: |
         - Gate failure links
         - Before/after screenshots
-        - Telemetry marker vsu_wave_rollback_completed
+        - Recovery build verification results
     validations:
       required: true
 

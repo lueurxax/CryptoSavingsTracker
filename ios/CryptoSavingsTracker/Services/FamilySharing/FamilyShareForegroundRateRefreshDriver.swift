@@ -9,7 +9,6 @@ final class FamilyShareForegroundRateRefreshDriver {
 
     private let exchangeRateService: ExchangeRateServiceProtocol
     private let scheduler: FamilyShareScheduler
-    private let rollout: FamilyShareRollout
     private let hasActiveSharing: @Sendable () -> Bool
     private let clock: FamilyShareClock
 
@@ -22,19 +21,16 @@ final class FamilyShareForegroundRateRefreshDriver {
         exchangeRateService: ExchangeRateServiceProtocol,
         clock: FamilyShareClock = SystemClock(),
         scheduler: FamilyShareScheduler = GCDScheduler(),
-        rollout: FamilyShareRollout = .shared,
         hasActiveSharing: @escaping @Sendable () -> Bool = { true }
     ) {
         self.exchangeRateService = exchangeRateService
         self.clock = clock
         self.scheduler = scheduler
-        self.rollout = rollout
         self.hasActiveSharing = hasActiveSharing
     }
 
     /// Start the refresh driver. Called on foreground entry when sharing is active.
     func start() {
-        guard rollout.isFreshnessPipelineEnabled() else { return }
         guard hasActiveSharing() else { return }
         guard !isActive else { return }
         isActive = true
@@ -76,7 +72,7 @@ final class FamilyShareForegroundRateRefreshDriver {
     // MARK: - Private
 
     private func performRefresh() async {
-        guard isActive, rollout.isFreshnessPipelineEnabled() else { return }
+        guard isActive else { return }
         guard hasActiveSharing() else {
             suspend()
             return
@@ -86,7 +82,7 @@ final class FamilyShareForegroundRateRefreshDriver {
     }
 
     private func performGuardCheck() async {
-        guard isActive, rollout.isFreshnessPipelineEnabled() else { return }
+        guard isActive else { return }
         guard hasActiveSharing() else {
             suspend()
             return

@@ -11,7 +11,7 @@ struct BootstrapLaunchContext: Equatable, Sendable {
     let arguments: [String]
     let environment: [String: String]
 
-    init(
+    nonisolated init(
         arguments: [String],
         environment: [String: String]
     ) {
@@ -19,18 +19,18 @@ struct BootstrapLaunchContext: Equatable, Sendable {
         self.environment = environment
     }
 
-    static func current(processInfo: ProcessInfo = .processInfo) -> Self {
+    nonisolated static func current(processInfo: ProcessInfo = .processInfo) -> Self {
         Self(
             arguments: processInfo.arguments,
             environment: processInfo.environment
         )
     }
 
-    var isXCTestRun: Bool {
+    nonisolated var isXCTestRun: Bool {
         environment["XCTestConfigurationFilePath"] != nil
     }
 
-    var isUITestRun: Bool {
+    nonisolated var isUITestRun: Bool {
         #if DEBUG
         arguments.contains(where: { $0.hasPrefix("UITEST") })
         #else
@@ -38,12 +38,15 @@ struct BootstrapLaunchContext: Equatable, Sendable {
         #endif
     }
 
-    var isPreviewRun: Bool {
+    nonisolated var isPreviewRun: Bool {
         environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }
 
-    var skipsStartupThrottle: Bool {
-        isXCTestRun || isUITestRun || isPreviewRun
+    nonisolated var runsProductionFeatures: Bool {
+        !isXCTestRun && !isUITestRun && !isPreviewRun
+            && environment["VISUAL_CAPTURE_MODE"] == nil
+            && environment["VISUAL_CAPTURE_COMPONENT"] == nil
+            && environment["UITEST_FAMILY_SHARE_SCENARIO"] == nil
     }
 
     var captureMode: String? {
@@ -71,7 +74,6 @@ struct AppBootstrapPlan: Sendable {
     let launchContext: BootstrapLaunchContext
     let persistenceBootstrap: PersistenceBootstrap
     let monitoringPlan: MonitoringPlan
-    let platformBridgePlan: PlatformBridgePlan
     let testHarnessPlan: TestHarnessPlan
     let visualCapturePlan: VisualCapturePlan
     let rootShellPlan: RootShellPlan
@@ -115,12 +117,6 @@ struct AppBootstrapPlan: Sendable {
                 startMonitoring()
             }
         }
-    }
-
-    struct PlatformBridgePlan: Sendable {
-        let shouldEnableAppDelegateBridge: Bool
-
-        static let retainedPublicDefault = Self(shouldEnableAppDelegateBridge: false)
     }
 
     struct TestHarnessPlan: Sendable {
@@ -226,10 +222,9 @@ enum BootstrapPolicyResolver {
                 shouldPerformLegacyLocalCleanup: true
             ),
             monitoringPlan: .init(
-                shouldDelayUntilStartupSettles: !launchContext.skipsStartupThrottle,
-                shouldStartCloudMonitoring: !launchContext.skipsStartupThrottle
+                shouldDelayUntilStartupSettles: launchContext.runsProductionFeatures,
+                shouldStartCloudMonitoring: launchContext.runsProductionFeatures
             ),
-            platformBridgePlan: .retainedPublicDefault,
             testHarnessPlan: testHarnessPlan,
             visualCapturePlan: .init(destination: visualCaptureDestination),
             rootShellPlan: .init(destination: rootShellDestination)

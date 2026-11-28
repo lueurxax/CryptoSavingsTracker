@@ -74,28 +74,35 @@ struct FamilyShareReconciliationBarrier: Sendable {
 
     /// Last observed import event timestamp. Updated by observing
     /// `NSPersistentCloudKitContainer.eventChangedNotification`.
+    private nonisolated static let importLock = NSLock()
     private nonisolated(unsafe) static var lastObservedImportDate: Date?
     private nonisolated(unsafe) static var importObserver: NSObjectProtocol?
 
-    /// Start observing CloudKit import events. Call once at app launch.
     nonisolated static func startObservingImports() {
-        importObserver = NotificationCenter.default.addObserver(
-            forName: NSNotification.Name("NSPersistentCloudKitContainer.eventChangedNotification"),
-            object: nil,
-            queue: nil
-        ) { notification in
-            // Extract event type from notification — import events update the timestamp
-            // In production, check event.type == .import and event.succeeded
-            lastObservedImportDate = Date()
+        importLock.withLock {
+            guard importObserver == nil else { return }
+            importObserver = NotificationCenter.default.addObserver(
+                forName: NSPersistentCloudKitContainer.eventChangedNotification,
+                object: nil,
+                queue: nil
+            ) { notification in
+                let value = notification.userInfo?[NSPersistentCloudKitContainer.eventNotificationUserInfoKey]
+                guard let event = value as? NSPersistentCloudKitContainer.Event,
+                      event.type == .import, event.succeeded,
+                      let completedAt = event.endDate else { return }
+                importLock.withLock {
+                    lastObservedImportDate = max(lastObservedImportDate ?? .distantPast, completedAt)
+                }
+            }
         }
     }
 
     nonisolated static func resetObservedImportsForTesting() {
-        lastObservedImportDate = nil
+        importLock.withLock { lastObservedImportDate = nil }
     }
 
     nonisolated static func recordImportObservedForTesting(at date: Date) {
-        lastObservedImportDate = date
+        importLock.withLock { lastObservedImportDate = date }
     }
 
     /// Best-effort check for the last successful CloudKit import timestamp.
@@ -105,7 +112,7 @@ struct FamilyShareReconciliationBarrier: Sendable {
     /// Returns `nil` if no import history is available (barrier is satisfied
     /// when no remote change date is known — conservative default).
     private nonisolated func lastLocalImportDate() -> Date? {
-        return Self.lastObservedImportDate
+        Self.importLock.withLock { Self.lastObservedImportDate }
     }
 
     private nonisolated func waitForTimeout() async {

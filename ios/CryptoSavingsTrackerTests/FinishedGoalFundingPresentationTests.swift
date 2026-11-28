@@ -167,7 +167,8 @@ struct FinishedGoalFundingPresentationTests {
         #expect(!rootSource.contains("goalTransactions"))
         #expect(!rootSource.contains("showingAddAsset"))
         #expect(activeChildSource.contains("@Query private var allAssets"))
-        #expect(activeChildSource.contains("@Query private var allTransactions"))
+        let transactionQuery = #"@Query(?:\([^\n]*\))?\s+private var allTransactions\b"#
+        #expect(activeChildSource.range(of: transactionQuery, options: .regularExpression) != nil)
         #expect(activeChildSource.contains("private var goalAssets: [Asset]"))
         #expect(activeChildSource.contains("private var goalTransactions: [Transaction]"))
     }

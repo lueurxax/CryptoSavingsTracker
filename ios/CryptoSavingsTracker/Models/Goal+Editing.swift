@@ -54,7 +54,7 @@ extension Goal {
         lastModifiedDate = timestamp
     }
 
-    func clearRetiredReminderState() {
+    func clearReminderConfiguration() {
         reminderFrequency = nil
         reminderTime = nil
         firstReminderDate = nil
@@ -68,6 +68,7 @@ extension Goal {
                startDate != snapshot.startDate ||
                reminderFrequency != snapshot.reminderFrequency ||
                reminderTime != snapshot.reminderTime ||
+               firstReminderDate != snapshot.firstReminderDate ||
                emoji != snapshot.emoji ||
                goalDescription != snapshot.goalDescription ||
                link != snapshot.link
@@ -161,6 +162,7 @@ struct GoalSnapshot: Codable {
     let currency: String
     let reminderFrequency: String?
     let reminderTime: Date?
+    let firstReminderDate: Date?
     let emoji: String?
     let goalDescription: String?
     let link: String?
@@ -175,6 +177,7 @@ struct GoalSnapshot: Codable {
         self.currency = goal.currency
         self.reminderFrequency = goal.reminderFrequency
         self.reminderTime = goal.reminderTime
+        self.firstReminderDate = goal.firstReminderDate
         self.emoji = goal.emoji
         self.goalDescription = goal.goalDescription
         self.link = goal.link

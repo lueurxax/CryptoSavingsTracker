@@ -119,6 +119,7 @@ def main() -> int:
         if not str(production_manifest.get("capturedAt", "")).strip():
             issues.append("production manifest missing capturedAt")
 
+    out_path = repo_root / args.report_out
     validator_runs: list[dict[str, Any]] = []
     validators = [
         (
@@ -129,7 +130,7 @@ def main() -> int:
                 "--report",
                 str(wave_dir / "ux-metrics-report.json"),
                 "--report-out",
-                "artifacts/visual-system/ux-metrics-validation-wave-bundle.json",
+                str(out_path.with_name("ux-metrics-validation-wave-bundle.json")),
             ],
         ),
         (
@@ -140,7 +141,7 @@ def main() -> int:
                 "--report",
                 str(wave_dir / "performance-report.json"),
                 "--report-out",
-                "artifacts/visual-system/performance-report-validation-wave-bundle.json",
+                str(out_path.with_name("performance-report-validation-wave-bundle.json")),
             ],
         ),
         (
@@ -151,7 +152,7 @@ def main() -> int:
                 "--report",
                 str(wave_dir / "rollback-drill-report.json"),
                 "--report-out",
-                "artifacts/visual-system/rollback-drill-validation-wave-bundle.json",
+                str(out_path.with_name("rollback-drill-validation-wave-bundle.json")),
             ],
         ),
     ]
@@ -190,7 +191,6 @@ def main() -> int:
         "issues": issues,
     }
 
-    out_path = repo_root / args.report_out
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

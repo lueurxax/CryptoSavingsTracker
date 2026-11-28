@@ -27,7 +27,6 @@ final class FamilySharingUITests: XCTestCase {
             "-ApplePersistenceIgnoreState",
             "YES"
         ]
-        app.launchEnvironment["CST_RUNTIME_MODE"] = "debug_internal"
         if let familyShareScenario {
             app.launchEnvironment["UITEST_FAMILY_SHARE_SCENARIO"] = familyShareScenario
         }
@@ -123,6 +122,7 @@ final class FamilySharingUITests: XCTestCase {
         XCTAssertTrue(familyAccessRow.waitForExistence(timeout: 5), "Family Access row should be visible in Sync settings")
         XCTAssertTrue(localBridgeRow.waitForExistence(timeout: 5), "Local Bridge Sync row should remain visible in Sync settings")
         XCTAssertLessThan(familyAccessRow.frame.minY, localBridgeRow.frame.minY, "Family Access should appear before Local Bridge Sync")
+        XCTAssertFalse(app.buttons["settings.previewFeaturesButton"].exists)
     }
 
     func testInviteeScenarioShowsSharedWithYouAndReadOnlyDetail() {
@@ -241,6 +241,23 @@ final class FamilySharingUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5), "Scope preview must keep Continue discoverable")
         XCTAssertTrue(app.buttons["Cancel"].exists, "Scope preview must keep Cancel discoverable")
+    }
+
+    func testContinuingFromScopePreviewShowsSharingErrorWhenThereAreNoGoals() {
+        launchApp()
+        openSettings()
+        app.buttons["settings.cloudkit.familyAccessRow"].tap()
+        let shareButton = app.buttons["Share with Family"]
+        XCTAssertTrue(shareButton.waitForExistence(timeout: 5))
+        shareButton.tap()
+
+        let continueButton = app.buttons["Continue"]
+        XCTAssertTrue(continueButton.waitForExistence(timeout: 5))
+        continueButton.tap()
+
+        let error = app.alerts["Family Access"]
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertTrue(error.staticTexts["Add at least one goal before sharing with family."].exists)
     }
 
     func testNoSharedNamespacesSuppressesFreshnessChrome() {

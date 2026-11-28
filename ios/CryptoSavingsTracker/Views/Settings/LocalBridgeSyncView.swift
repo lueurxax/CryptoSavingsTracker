@@ -5,6 +5,13 @@ import UIKit
 #endif
 
 struct LocalBridgeSyncView: View {
+    #if os(iOS)
+    private enum QRScanOutcome {
+        case scanned(String)
+        case unavailable(String)
+    }
+    #endif
+
     let persistenceSnapshot: PersistenceRuntimeSnapshot
 
     @StateObject private var controller = LocalBridgeSyncController.shared
@@ -15,7 +22,10 @@ struct LocalBridgeSyncView: View {
     @State private var pairingMethod: BridgePairingMethod = .enterCodeManually
     @State private var pairingTokenInput = ""
     @State private var revealBootstrapToken = false
+    #if os(iOS)
     @State private var presentsQRScanner = false
+    @State private var pendingQRScanOutcome: QRScanOutcome?
+    #endif
 
     private var bridgeSnapshot: LocalBridgeSyncStatusSnapshot {
         controller.statusSnapshot(persistenceSnapshot: persistenceSnapshot)
@@ -718,24 +728,19 @@ struct LocalBridgeSyncView: View {
                 }
             }
         }
-        #if DEBUG && os(iOS)
-        .sheet(isPresented: $presentsQRScanner) {
+        #if os(iOS)
+        // NAV-MOD: MOD-01
+        .sheet(isPresented: $presentsQRScanner, onDismiss: finishQRScan) {
             NavigationStack {
                 LocalBridgeQRScannerView(
-                    onCodeScanned: { scannedValue in
-                        handleScannedBootstrapToken(scannedValue)
-                        presentsQRScanner = false
-                    },
-                    onFailure: { message in
-                        bridgeNotice = message
-                        presentsQRScanner = false
-                    }
+                    onCodeScanned: { dismissQRScanner(with: .scanned($0)) },
+                    onFailure: { dismissQRScanner(with: .unavailable($0)) }
                 )
                 .ignoresSafeArea()
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close") {
-                            presentsQRScanner = false
+                            dismissQRScanner(with: nil)
                         }
                     }
                 }
@@ -844,9 +849,7 @@ struct LocalBridgeSyncView: View {
     }
 
     private var pairingMethods: [BridgePairingMethod] {
-#if os(macOS)
-        [.enterCodeManually, .pasteBootstrapToken]
-#elseif DEBUG
+#if os(iOS)
         [.enterCodeManually, .scanQR, .pasteBootstrapToken]
 #else
         [.enterCodeManually, .pasteBootstrapToken]
@@ -912,9 +915,10 @@ struct LocalBridgeSyncView: View {
             pairingTokenInput = ""
             presentsPairingTokenEntry = true
         case .scanQR:
-            #if DEBUG && os(iOS)
+            #if os(iOS)
             presentsQRScanner = true
             #else
+            pairingMethod = .enterCodeManually
             pairingTokenInput = ""
             presentsPairingTokenEntry = true
             #endif
@@ -951,11 +955,28 @@ struct LocalBridgeSyncView: View {
         }
     }
 
-    private func handleScannedBootstrapToken(_ token: String) {
-        pairingMethod = .scanQR
-        controller.pairMac(using: .scanQR, bootstrapTokenString: token)
-        bridgeNotice = controller.operatorMessage
+    #if os(iOS)
+    private func dismissQRScanner(with outcome: QRScanOutcome?) {
+        guard presentsQRScanner else { return }
+        pendingQRScanOutcome = outcome
+        presentsQRScanner = false
     }
+
+    private func finishQRScan() {
+        let outcome = pendingQRScanOutcome
+        pendingQRScanOutcome = nil
+        switch outcome {
+        case .scanned(let token):
+            pairingMethod = .scanQR
+            controller.pairMac(using: .scanQR, bootstrapTokenString: token)
+            bridgeNotice = controller.operatorMessage
+        case .unavailable(let message):
+            bridgeNotice = message
+        case nil:
+            break
+        }
+    }
+    #endif
 
     private func consumeNearbyBootstrapToken() {
         guard let token = nearbyTransport.consumeReceivedBootstrapToken() else { return }
