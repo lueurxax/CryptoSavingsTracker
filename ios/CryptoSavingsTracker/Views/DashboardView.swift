@@ -397,12 +397,10 @@ struct DashboardView: View {
     var body: some View {
         ScrollView {
             #if os(macOS)
-            LazyVStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: VisualComponentTokens.desktopSectionSpacing) {
                 dashboardContent(goals: activeGoals)
             }
-            .frame(maxWidth: 960)
-            .padding(18)
-            .frame(maxWidth: .infinity)
+            .padding(VisualComponentTokens.desktopContentInset)
             #else
             VStack(alignment: .leading, spacing: 20) {
                 dashboardContent(goals: activeGoals)
@@ -459,7 +457,13 @@ struct DashboardView: View {
             Text("Active Goals")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            ActiveGoalLinks(goals: goals, snapshots: goalSnapshots)
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 270), spacing: 12, alignment: .topLeading)],
+                alignment: .leading,
+                spacing: 12
+            ) {
+                ActiveGoalLinks(goals: goals, snapshots: goalSnapshots)
+            }
             #else
             VStack(alignment: .leading, spacing: 12) {
                 Text("Active Goals")
@@ -468,8 +472,23 @@ struct DashboardView: View {
             }
             #endif
 
-            DashboardTrendCard(state: visibleTrend(in: visibleSummary))
-            RecentActivityCard(transactions: Array(recentTransactions(for: assets).prefix(4)))
+            let trend = DashboardTrendCard(state: visibleTrend(in: visibleSummary))
+            let activity = RecentActivityCard(transactions: Array(recentTransactions(for: assets).prefix(4)))
+            #if os(macOS)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: VisualComponentTokens.desktopSectionSpacing) {
+                    trend.frame(minWidth: 280)
+                    activity.frame(minWidth: 280)
+                }
+                VStack(spacing: VisualComponentTokens.desktopSectionSpacing) {
+                    trend
+                    activity
+                }
+            }
+            #else
+            trend
+            activity
+            #endif
             DashboardActionStrip(primaryAction: primaryAction(for: goals, assets: assets))
         }
     }

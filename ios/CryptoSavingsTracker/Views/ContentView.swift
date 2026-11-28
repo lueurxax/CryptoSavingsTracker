@@ -117,28 +117,34 @@ struct MacOSContentView: View {
     @State private var goalSelection: GoalSidebarSelection = .initial
 
     var body: some View {
-        NavigationSplitView {
-            List(AppleRootSurface.allCases, id: \.self, selection: $shellState.selectedRootSurface) { surface in
-                Label(surface.title, systemImage: surface.systemImage)
-                    .tag(surface)
+        if shellState.selectedRootSurface == .goals {
+            GoalsSidebarContainer(
+                selection: $goalSelection,
+                selectedView: $shellState.selectedGoalDetailView
+            ) {
+                appSidebar
             }
-            .navigationTitle("CryptoSavingsTracker")
-            .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 300)
-        } detail: {
-            switch shellState.selectedRootSurface {
-            case .dashboard:
-                DashboardView()
-            case .goals:
-                GoalsSidebarContainer(
-                    selection: $goalSelection,
-                    selectedView: $shellState.selectedGoalDetailView
-                )
-            case .monthlyPlanning:
-                MonthlyPlanningContainer()
-            case .settings:
-                SettingsView()
+        } else {
+            NavigationSplitView {
+                appSidebar
+            } detail: {
+                switch shellState.selectedRootSurface {
+                case .dashboard: DashboardView()
+                case .goals: EmptyView()
+                case .monthlyPlanning: MonthlyPlanningContainer()
+                case .settings: SettingsView()
+                }
             }
         }
+    }
+
+    private var appSidebar: some View {
+        List(AppleRootSurface.allCases, id: \.self, selection: $shellState.selectedRootSurface) { surface in
+            Label(surface.title, systemImage: surface.systemImage)
+                .tag(surface)
+        }
+        .navigationTitle("CryptoSavingsTracker")
+        .navigationSplitViewColumnWidth(min: 150, ideal: 180, max: 240)
     }
 }
 #endif

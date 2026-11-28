@@ -13,7 +13,8 @@ final class CashFlowUITests: XCTestCase {
 
         let cashAsset = app.buttons["assetRow-EUR"].firstMatch
         XCTAssertTrue(cashAsset.waitForExistence(timeout: 10))
-        waitUntilShowingAllocation("180", on: cashAsset)
+        waitUntilShowingAllocation("180.00", on: cashAsset)
+        XCTAssertTrue(cashAsset.label.contains("360.00"))
         openReplacement(fromCash: "EUR", in: app)
 
         let confirm = app.buttons["cashFlowConfirmReplacement"]
@@ -24,7 +25,8 @@ final class CashFlowUITests: XCTestCase {
         activate(confirm)
 
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
-        waitUntilShowingAllocation("130", on: cashAsset)
+        waitUntilShowingAllocation("130.00", on: cashAsset)
+        XCTAssertTrue(cashAsset.label.contains("360.00"))
         XCTAssertTrue(app.buttons["assetRow-USDT"].firstMatch.waitForExistence(timeout: 10))
     }
 
@@ -75,9 +77,90 @@ final class CashFlowUITests: XCTestCase {
         waitUntilShowingAllocation("180", on: euroCash)
         let bitcoinRow = app.buttons["assetRow-BTC"].firstMatch
         XCTAssertTrue(bitcoinRow.waitForExistence(timeout: 10))
-        waitUntilShowingAllocation("0.0010", on: bitcoinRow)
+        waitUntilShowingAllocation("0.001", on: bitcoinRow)
+        XCTAssertFalse(bitcoinRow.label.contains("0.0010"))
         XCTAssertFalse(app.buttons["assetRow-ETH"].exists)
     }
+
+    #if os(iOS)
+    @MainActor
+    func testGoalCashAssetsFitInDarkMode() {
+        verifyFullyAllocatedCashRows(
+            textSize: "UICTContentSizeCategoryL",
+            screenshotName: "Goal cash assets · dark · standard"
+        )
+    }
+
+    @MainActor
+    func testGoalCashAssetsFitAtAccessibilityTextSize() {
+        verifyFullyAllocatedCashRows(
+            textSize: "UICTContentSizeCategoryAccessibilityXL",
+            screenshotName: "Goal cash assets · dark · accessibility XL"
+        )
+    }
+
+    @MainActor
+    private func verifyFullyAllocatedCashRows(textSize: String, screenshotName: String) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA", "UITEST_SEED_CASH_REPLACEMENT_PAIRS", "UITEST_SEED_FULL_CASH_ASSET_ROWS",
+            "UITEST_START_ON_GOALS", "UITEST_UI_FLOW", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
+            "-mvp.settings.appearance", "dark", "-UIPreferredContentSizeCategoryName", textSize
+        ]
+        app.launch()
+        openGoal("Mixed-currency trip", in: app)
+
+        for (currency, amount) in [("EUR", "3,000.00"), ("GBP", "493.00")] {
+            let asset = app.buttons["assetRow-\(currency)"].firstMatch
+            let action = app.descendants(matching: .any)["goalCashActions-\(currency)"].firstMatch
+            reveal(action, in: app)
+            waitUntilShowingAllocation(amount, on: asset)
+
+            let label = asset.label
+            XCTAssertEqual(label.components(separatedBy: amount).count - 1, 1, label)
+            XCTAssertEqual(label.components(separatedBy: currency).count - 1, 1, label)
+            XCTAssertFalse(label.contains(amount + "0"), label)
+            XCTAssertFalse(label.localizedCaseInsensitiveContains("total"), label)
+            XCTAssertTrue(action.label.localizedCaseInsensitiveContains("Manage cash"), action.label)
+            assertHorizontallyVisible(asset, in: app)
+            assertHorizontallyVisible(action, in: app)
+            XCTAssertFalse(asset.frame.intersects(action.frame), "Asset and cash actions overlap for \(currency)")
+        }
+        attachScreen(screenshotName, in: app)
+
+        let addTransaction = app.buttons["goalDetailAddTransactionButton"].firstMatch
+        reveal(addTransaction, in: app)
+        XCTAssertTrue(addTransaction.isEnabled)
+        assertHorizontallyVisible(addTransaction, in: app)
+        attachScreen("\(screenshotName) · add transaction", in: app)
+    }
+
+    @MainActor
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        for _ in 0..<6 {
+            if element.exists && element.isHittable { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "Could not reach \(element)")
+    }
+
+    @MainActor
+    private func assertHorizontallyVisible(_ element: XCUIElement, in app: XCUIApplication) {
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(element.frame.width, 0, element.label)
+        XCTAssertGreaterThanOrEqual(element.frame.minX, window.minX, element.label)
+        XCTAssertLessThanOrEqual(element.frame.maxX, window.maxX, element.label)
+    }
+
+    @MainActor
+    private func attachScreen(_ name: String, in app: XCUIApplication) {
+        let snapshot = XCTAttachment(screenshot: app.screenshot())
+        snapshot.name = name
+        snapshot.lifetime = .keepAlways
+        add(snapshot)
+    }
+    #endif
 
     @MainActor
     func testSalaryReplacementAndExchangeFromCashPlan() throws {
@@ -143,9 +226,9 @@ final class CashFlowUITests: XCTestCase {
 
     @MainActor
     private func openReplacement(fromCash currency: String, in app: XCUIApplication) {
-        let goalCash = app.descendants(matching: .any)["goalCashActions-\(currency)"].firstMatch
-        XCTAssertTrue(goalCash.waitForExistence(timeout: 10))
-        activate(goalCash)
+        let manageCash = app.descendants(matching: .any)["goalCashActions-\(currency)"].firstMatch
+        XCTAssertTrue(manageCash.waitForExistence(timeout: 10))
+        activate(manageCash)
         tapMenuItem("Replace goal cash", in: app)
     }
 

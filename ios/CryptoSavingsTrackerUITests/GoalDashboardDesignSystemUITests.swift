@@ -1,0 +1,162 @@
+import XCTest
+
+final class GoalDashboardDesignSystemUITests: XCTestCase {
+    @MainActor
+    func testGoalDashboardRoutesToContributionAndFirstAsset() {
+        let (app, screen) = launchDashboardTestApp(seed: "UITEST_SEED_CASH_FLOW")
+        selectGoal(named: "Holiday", in: screen)
+        openDashboard(in: screen)
+
+        let snapshot = element("goal_snapshot", in: screen)
+        XCTAssertTrue(snapshot.waitForExistence(timeout: 8))
+        let primaryAction = screen.buttons["goalDashboardPrimaryAction"].firstMatch
+        XCTAssertTrue(primaryAction.waitForExistence(timeout: 8))
+        attachScreenshot(of: screen, named: "Goal dashboard")
+        #if os(macOS)
+        let sidebarRow = element("goalRow-Holiday", in: screen)
+        let gap = snapshot.frame.minX - sidebarRow.frame.maxX
+        XCTAssertTrue((0..<64).contains(gap), "The snapshot should start just after the Goals sidebar. Gap: \(gap)")
+        #endif
+
+        assertText(
+            #"(?<![0-9])18\s*(?:%|percent\b)"#,
+            in: element("goalDashboardProgress", in: screen),
+            "The dashboard should expose Holiday's 18% progress."
+        )
+        XCTAssertTrue(element("next_action", in: screen).exists)
+
+        XCTAssertTrue(primaryAction.isHittable, "The primary contribution action should be visible without scrolling.")
+        activate(primaryAction)
+
+        let depositAmount = app.textFields["transactionAmountField"].firstMatch
+        XCTAssertTrue(depositAmount.waitForExistence(timeout: 8), "The next action should open the contribution form.")
+        XCTAssertTrue(app.buttons["saveTransactionButton"].firstMatch.exists)
+        activate(app.buttons["Cancel"].firstMatch)
+        XCTAssertTrue(depositAmount.waitForNonExistence(timeout: 8))
+
+        let goalDetails = screen.buttons["openGoalDetails"].firstMatch
+        XCTAssertTrue(goalDetails.waitForExistence(timeout: 8))
+        activate(goalDetails)
+        #if os(iOS)
+        let backToGoals = app.navigationBars["Holiday"].buttons.firstMatch
+        XCTAssertTrue(backToGoals.waitForExistence(timeout: 8))
+        backToGoals.tap()
+        #endif
+
+        selectGoal(named: "Home repairs", in: screen)
+        openDashboard(in: screen)
+        assertText("Add First Asset", in: primaryAction, "A goal with no assets should offer to add its first asset.")
+        XCTAssertTrue(primaryAction.isHittable)
+        attachScreenshot(of: screen, named: "Goal dashboard without assets")
+        activate(primaryAction)
+        #if os(macOS)
+        let assetFormControl = app.staticTexts["New Asset"].firstMatch
+        #else
+        let assetFormControl = app.buttons["saveAssetButton"].firstMatch
+        #endif
+        XCTAssertTrue(
+            assetFormControl.waitForExistence(timeout: 8),
+            "The empty dashboard should open the existing asset form."
+        )
+    }
+
+    @MainActor
+    func testGoalDashboardOpensContributionForPickedAsset() {
+        let (app, screen) = launchDashboardTestApp(seed: "UITEST_SEED_CASH_REPLACEMENT_PAIRS")
+        selectGoal(named: "Mixed-currency trip", in: screen)
+        openDashboard(in: screen)
+
+        let primaryAction = screen.buttons["goalDashboardPrimaryAction"].firstMatch
+        assertText("Add Contribution", in: primaryAction, "The goal should offer to log a contribution.")
+        activate(primaryAction)
+        let picker = app.buttons["dashboard.asset_picker.dismiss"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 8), "The goal's assets should be offered for selection.")
+        let asset = app.buttons["GBP asset"].firstMatch
+        XCTAssertTrue(asset.waitForExistence(timeout: 8))
+        activate(asset)
+
+        let depositAmount = app.textFields["transactionAmountField"].firstMatch
+        XCTAssertTrue(depositAmount.waitForExistence(timeout: 8), "Selecting an asset should open its contribution form.")
+        assertText("GBP", in: element("transactionAssetCurrencyLabel", in: app), "The form should use the chosen asset.")
+    }
+
+    @MainActor
+    private func launchDashboardTestApp(seed: String) -> (XCUIApplication, XCUIElement) {
+        continueAfterFailure = false
+        #if os(iOS)
+        XCUIDevice.shared.orientation = .portrait
+        #endif
+
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA",
+            seed,
+            "UITEST_UI_FLOW",
+            "UITEST_START_ON_GOALS",
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+            "-ApplePersistenceIgnoreState", "YES",
+            "-mvp.settings.appearance", "dark",
+            "-mvp.settings.displayCurrency", "EUR"
+        ]
+        app.launch()
+
+        #if os(macOS)
+        return (app, app.openMainTestWindow())
+        #else
+        return (app, app)
+        #endif
+    }
+
+    private func selectGoal(named name: String, in screen: XCUIElement) {
+        let row = element("goalRow-\(name)", in: screen)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "Expected to find \(name) in Goals.")
+        activate(row)
+    }
+
+    private func openDashboard(in screen: XCUIElement) {
+        let openDashboard = screen.buttons["openGoalDashboard"].firstMatch
+        XCTAssertTrue(openDashboard.waitForExistence(timeout: 8), "Goal details should offer the dashboard.")
+        activate(openDashboard)
+    }
+
+    private func element(_ identifier: String, in screen: XCUIElement) -> XCUIElement {
+        screen.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    private func assertText(
+        _ pattern: String,
+        in element: XCUIElement,
+        _ message: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let expectedText = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard element.exists else { return false }
+            let text = [element.label, String(describing: element.value ?? "")].joined(separator: " ")
+            return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }, object: nil)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [expectedText], timeout: 8),
+            .completed,
+            "\(message) \(element.debugDescription)",
+            file: file,
+            line: line
+        )
+    }
+
+    private func activate(_ element: XCUIElement) {
+        #if os(macOS)
+        element.click()
+        #else
+        element.tap()
+        #endif
+    }
+
+    private func attachScreenshot(of screen: XCUIElement, named name: String) {
+        let attachment = XCTAttachment(screenshot: screen.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

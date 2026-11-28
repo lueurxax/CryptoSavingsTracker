@@ -34,6 +34,7 @@ REQUIRED_FIXTURE_FILES = [
 ]
 
 IOS_SCREEN_PATH = "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift"
+IOS_SNAPSHOT_PATH = "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardSnapshotContent.swift"
 IOS_COPY_CATALOG_PATH = "ios/CryptoSavingsTracker/Utilities/GoalDashboardCopyCatalog.swift"
 ANDROID_SCREEN_PATH = "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/dashboard/GoalDashboardScreen.kt"
 ANDROID_COPY_CATALOG_PATH = "android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/dashboard/GoalDashboardCopyCatalog.kt"
@@ -139,47 +140,64 @@ def gate_ui_contracts(repo_root: Path) -> list[GateResult]:
         ]
 
     ios_text = ios_source_path.read_text(encoding="utf-8")
+    ios_snapshot_path = repo_root / IOS_SNAPSHOT_PATH
+    ios_snapshot_text = ios_snapshot_path.read_text(encoding="utf-8") if ios_snapshot_path.is_file() else ""
     android_text = android_source_path.read_text(encoding="utf-8")
     results: list[GateResult] = []
 
-    ios_required_tokens = [
-        "VisualComponentTokens.dashboardCardPrimaryFill",
-        "VisualComponentTokens.dashboardCardSecondaryFill",
-        "VisualComponentTokens.dashboardCardEmphasisFill",
-        "VisualComponentTokens.dashboardCardStroke",
+    ios_screen_requirements = [
+        (".designSystemCard(role)", r"^\s*\.designSystemCard\(\s*role\s*\)"),
+        (
+            "featured goal snapshot",
+            r"^\s*dashboardCard\s*\(\s*moduleID\s*:\s*\.goalSnapshot\b[^)]*\brole\s*:\s*\.featured\b",
+        ),
+        (
+            ".buttonStyle(DesignSystemPrimaryButtonStyle())",
+            r"^\s*\.buttonStyle\(\s*DesignSystemPrimaryButtonStyle\(\s*\)\s*\)",
+        ),
+        ("GoalDashboardSnapshotContent use", r"^\s*GoalDashboardSnapshotContent\s*\("),
     ]
+    ios_missing_tokens = [
+        name
+        for name, pattern in ios_screen_requirements
+        if not re.search(pattern, ios_text, flags=re.MULTILINE)
+    ]
+    if not ios_snapshot_path.is_file():
+        ios_missing_tokens.append(IOS_SNAPSHOT_PATH)
+    elif not re.search(r"^\s*DesignSystemProgressRing\s*\(", ios_snapshot_text, flags=re.MULTILINE):
+        ios_missing_tokens.append("DesignSystemProgressRing in GoalDashboardSnapshotContent.swift")
+
     android_required_tokens = [
         "VisualComponentDefaults.goalDashboardPrimaryCardColors()",
         "VisualComponentDefaults.goalDashboardSecondaryCardColors()",
         "VisualComponentDefaults.goalDashboardEmphasisCardColors()",
         "VisualComponentDefaults.goalDashboardCardBorder()",
     ]
-    ios_missing_tokens = [token for token in ios_required_tokens if token not in ios_text]
     android_missing_tokens = [token for token in android_required_tokens if token not in android_text]
     results.append(
         GateResult(
             "DASH-LINT-001",
             not ios_missing_tokens and not android_missing_tokens,
-            "Token-only surfaces verified on iOS + Android."
+            "Apple shared cards, primary button and progress ring verified alongside Android surface tokens."
             if not ios_missing_tokens and not android_missing_tokens
             else (
-                f"iOS missing: {', '.join(ios_missing_tokens) if ios_missing_tokens else 'none'}; "
+                f"Apple missing: {', '.join(ios_missing_tokens) if ios_missing_tokens else 'none'}; "
                 f"Android missing: {', '.join(android_missing_tokens) if android_missing_tokens else 'none'}"
             ),
         )
     )
 
     forbidden = [".shadow(", ".regularMaterial"]
-    ios_offenders = [item for item in forbidden if item in ios_text]
+    ios_offenders = [item for item in forbidden if item in ios_text or item in ios_snapshot_text]
     android_offenders = [item for item in forbidden if item in android_text]
     results.append(
         GateResult(
             "DASH-LINT-002",
             not ios_offenders and not android_offenders,
-            "No ad-hoc shadow/material usage in GoalDashboardScreen on iOS + Android."
+            "No ad-hoc shadow/material usage in Apple or Android goal dashboard views."
             if not ios_offenders and not android_offenders
             else (
-                f"iOS offenders: {', '.join(ios_offenders) if ios_offenders else 'none'}; "
+                f"Apple offenders: {', '.join(ios_offenders) if ios_offenders else 'none'}; "
                 f"Android offenders: {', '.join(android_offenders) if android_offenders else 'none'}"
             ),
         )

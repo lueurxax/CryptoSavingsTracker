@@ -10,6 +10,13 @@ import Foundation
 /// Utility for consistent currency formatting across the app
 struct CurrencyFormatter {
 
+    static func assetNumber(_ amount: Decimal, currency: String, locale: Locale) -> String {
+        guard !amount.isNaN else { return "—" }
+        let units = MoneyQuantizer.minorUnits(for: currency)
+        let minimum = Asset.isFiatCurrency(currency) ? units : 0
+        return amount.formatted(.number.precision(.fractionLength(minimum...units)).locale(locale))
+    }
+
     static func format(amount: MoneyAmount) -> String {
         format(amount: amount.value, currency: amount.currency, fractionDigits: amount.minorUnits)
     }

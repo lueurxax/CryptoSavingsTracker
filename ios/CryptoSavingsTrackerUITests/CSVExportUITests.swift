@@ -23,7 +23,7 @@ final class CSVExportUITests: XCTestCase {
         if settingsButton.waitForExistence(timeout: 5) {
             settingsButton.tap()
         } else {
-            let settingsTab = app.tabBars.buttons["Settings"]
+            let settingsTab = app.rootTab(named: "Settings")
             XCTAssertTrue(settingsTab.waitForExistence(timeout: 5), "Settings tab should be visible")
             settingsTab.tap()
         }

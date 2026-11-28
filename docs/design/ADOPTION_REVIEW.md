@@ -9,7 +9,7 @@ Reviewed 2026-11-28 against the Apple app and the restored v1 checks on main. Th
 | Apple navigation | `ContentView` uses Dashboard, Goals, Planning, and Settings in native tabs or in the macOS split view. | Keep the native shell. Apply branded content roles within the destinations and verify narrow window and iPad layouts. |
 | Goals | The active list, savings summary, progress and status rows, empty state, and archived rows use the shared roles. On macOS the summary sits above native sidebar rows with system selection. | Migrate the remaining goal detail screens and check larger text and additional accessibility states. |
 | Log Contribution | `AddTransactionView` is the first form migrated to shared SwiftUI surfaces and controls. It keeps the selected asset visible, uses one amber Save action, and retains native `DatePicker`, focus, and Cancel. The flow from goal details passed on iOS and macOS. | Cover the remaining entry routes and accessibility states during wider adoption. |
-| Goal Dashboard and goal detail | `GoalDashboardScreen` consumes its scene model and the v1 surface/status roles. | Migrate the dashboard modules and remaining detail forms. Preserve the scene model and action and recovery paths. |
+| Goal Dashboard and goal detail | The toolbar opens the Goal Dashboard from details. The dashboard uses shared cards, a progress ring, and primary and secondary actions. Existing scene-model states provide the copy and recovery routes. | Migrate the remaining detail forms. |
 | Planning and execution | `BudgetSummaryCard` and `CommitDock` use shared legacy styling, and some actions inherit a status hue. | Give the summary, rows, alerts, and action dock shared roles. Test stale drafts, tracking and history, keyboard access, and spacing above navigation. |
 | Portfolio Dashboard and Cash Flow | Cash Flow consumes the shared SwiftUI colors, surfaces, actions, and financial emphasis. `DashboardView` embeds its hero among v1 cards. | Migrate the rest of Portfolio Dashboard and verify Cash Flow edit and recovery states. |
 | Settings, onboarding, assets, and history | Existing form, row, dialog, and status treatments vary by feature. | Apply the component roles to these flows and to their reachable subflows, including Family Access and Sync. Preserve platform controls and the current feature boundaries. |
@@ -24,7 +24,7 @@ Reviewed 2026-11-28 against the Apple app and the restored v1 checks on main. Th
 ## Adoption order and completion
 
 1. Use the shared Apple primitives now consumed by Cash Flow and Log Contribution. Extend them as the remaining flows require additional roles and states.
-2. Migrate Goal Dashboard and Monthly Planning with their connected edit, empty, error, and recovery states.
+2. Migrate Monthly Planning with its connected edit, empty, error, and recovery states.
 3. Migrate the remaining Portfolio Dashboard, Planning execution/history, Settings/Sync/Family, onboarding, and asset/transaction flows. Inventory reachable routes and states, including auxiliary screens and feature-gated surfaces.
 4. Verify Apple on iPhone, iPad, and macOS. Capture light and dark states, and exercise larger text, increased contrast, Reduce Transparency, Reduce Motion, VoiceOver, and keyboard navigation where supported. Check task completion, visible status cues, and consistency through forms and recovery.
 5. Carry the semantic roles into Material 3 and verify Android independently in both appearances and both color modes.

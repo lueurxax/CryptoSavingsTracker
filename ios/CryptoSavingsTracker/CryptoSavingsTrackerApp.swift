@@ -141,9 +141,16 @@ struct CryptoSavingsTrackerApp: App {
     private static func seedUITestCashReplacementPairs(context: ModelContext) {
         do {
             let deadline = Date().addingTimeInterval(30 * 86_400)
-            let goal = Goal(name: "Mixed-currency trip", currency: "GBP", targetAmount: 1_000, deadline: deadline)
+            let fullCashRows = ProcessInfo.processInfo.arguments.contains("UITEST_SEED_FULL_CASH_ASSET_ROWS")
+            let goal = Goal(
+                name: "Mixed-currency trip", currency: "GBP",
+                targetAmount: fullCashRows ? 5_000 : 1_000, deadline: deadline
+            )
             context.insert(goal)
-            for (currency, balance, allocation) in [("EUR", 360.0, 180.0), ("GBP", 240.0, 120.0)] {
+            let cashHoldings = fullCashRows
+                ? [("EUR", 3_000.0, 3_000.0), ("GBP", 493.0, 493.0)]
+                : [("EUR", 360.0, 180.0), ("GBP", 240.0, 120.0)]
+            for (currency, balance, allocation) in cashHoldings {
                 let cash = Asset(currency: currency)
                 context.insert(cash)
                 context.insert(Transaction(amount: balance, asset: cash))

@@ -11,6 +11,10 @@ import UIKit
 #endif
 
 enum VisualComponentTokens {
+    #if os(macOS)
+    static let desktopContentInset: CGFloat = 18
+    static let desktopSectionSpacing: CGFloat = 14
+    #endif
     static let planningCardCornerRadius: CGFloat = 12
     static let planningRowCornerRadius: CGFloat = 12
     static let dashboardSummaryCornerRadius: CGFloat = 12

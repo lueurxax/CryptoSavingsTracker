@@ -14,19 +14,22 @@ enum GoalSidebarSelection {
     case goal(UUID)
 }
 
-/// macOS-specific goals sidebar container with split view navigation
-struct GoalsSidebarContainer: View {
+/// Places the goals list between the app sidebar and the selected goal.
+struct GoalsSidebarContainer<AppSidebar: View>: View {
     @Query private var goals: [Goal]
     @Query private var archivedGoals: [Goal]
     @Binding var selection: GoalSidebarSelection
     @Binding var selectedView: DetailViewType
+    private let appSidebar: AppSidebar
 
     init(
         selection: Binding<GoalSidebarSelection>,
-        selectedView: Binding<DetailViewType>
+        selectedView: Binding<DetailViewType>,
+        @ViewBuilder appSidebar: () -> AppSidebar
     ) {
         _selection = selection
         _selectedView = selectedView
+        self.appSidebar = appSidebar()
         _goals = Query(
             filter: GoalListQuery.activePredicate,
             sort: \Goal.deadline,
@@ -53,12 +56,14 @@ struct GoalsSidebarContainer: View {
 
     var body: some View {
         NavigationSplitView {
+            appSidebar
+        } content: {
             GoalsSidebarView(
                 goals: goals,
                 archivedGoals: archivedGoals,
                 selectedGoal: sidebarSelection
             )
-            .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 400)
+            .navigationSplitViewColumnWidth(min: 195, ideal: 244, max: 340)
         } detail: {
             if let goal = selectedGoal {
                 DetailContainerView(
@@ -66,6 +71,8 @@ struct GoalsSidebarContainer: View {
                     selectedView: $selectedView
                 )
                 .id(goal.id)
+            } else if case .overview = selection {
+                DashboardView()
             } else {
                 EmptyDetailView()
             }

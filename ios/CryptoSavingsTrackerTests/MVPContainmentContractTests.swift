@@ -184,10 +184,11 @@ struct MVPContainmentContractTests {
         let dashboard = try readSource(root, "\(views)/Dashboard/GoalDashboardScreen.swift")
         let assetRow = try readSource(root, "\(views)/AssetRowView.swift")
         let transactionHistory = try readSource(root, "\(views)/TransactionHistoryView.swift")
+        let normalizedDashboard = dashboard.split(whereSeparator: \.isWhitespace).joined(separator: " ")
 
         #expect(goalDetail.contains(".sheet(item: $historyAsset) { asset in"))
         #expect(goalDetail.contains("NavigationStack { TransactionHistoryView(asset: asset) }"))
-        #expect(dashboard.contains("TransactionHistoryView(asset: selectedAsset)"))
+        #expect(normalizedDashboard.contains("NavigationStack { TransactionHistoryView(asset: asset) }"))
         #expect(assetRow.contains(".sheet(isPresented: $showingAddTransaction)"))
         #expect(assetRow.contains("AddTransactionView(asset: asset, suggestedGoalID: goal?.id)"))
         #expect(transactionHistory.contains(".sheet(isPresented: $showingAddTransaction)"))

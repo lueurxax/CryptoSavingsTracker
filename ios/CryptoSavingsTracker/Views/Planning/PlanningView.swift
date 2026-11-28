@@ -980,7 +980,7 @@ struct IOSRegularPlanningView: View {
             .frame(minWidth: 300)
 
             // Right panel - Controls and statistics
-            MacOSControlsPanel(viewModel: viewModel)
+            ScrollView { MacOSControlsPanel(viewModel: viewModel) }
                 .frame(minWidth: 350)
         }
     }
@@ -1061,6 +1061,7 @@ struct MacOSPlanningView: View {
     @Environment(\.modelContext) private var modelContext
     #if os(macOS)
     @State private var displayedMonth: String?
+    @State private var showsCompactControls = false
     #endif
 
     var body: some View {
@@ -1077,85 +1078,102 @@ struct MacOSPlanningView: View {
     }
     
     #if os(macOS)
-    @ViewBuilder
     private var macOSLayout: some View {
-        HSplitView {
-            // Left sidebar - Summary and controls
-            MacOSControlsPanel(viewModel: viewModel)
-                .frame(minWidth: 280, idealWidth: 320, maxWidth: 380)
+        GeometryReader { pane in
+            if pane.size.width >= 700 {
+                HSplitView {
+                    ScrollView { MacOSControlsPanel(viewModel: viewModel) }
+                        .frame(minWidth: 270, idealWidth: 290, maxWidth: 350)
 
-            Group {
-                if viewModel.isLoading && (
-                    viewModel.monthlyRequirements.isEmpty || displayedMonth != viewModel.planningMonthLabel
-                ) {
-                    ProgressView("Loading monthly requirements...")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if viewModel.monthlyRequirements.isEmpty {
-                    emptyStateView
-                } else {
                     ScrollView {
-                        LazyVStack(spacing: 8) {
-                            // Stale Draft Banner (macOS)
-                            if !staleDrafts.isEmpty {
-                                StaleDraftBanner(
-                                    stalePlans: staleDrafts,
-                                    goalNamesByID: goalNamesByID,
-                                    onMarkCompleted: { plan in
-                                        try? DIContainer.shared.makePlanningMutationService(modelContext: modelContext)
-                                            .markPlanCompleted(plan)
-                                    },
-                                    onMarkSkipped: { plan in
-                                        try? DIContainer.shared.makePlanningMutationService(modelContext: modelContext)
-                                            .markPlanSkipped(plan)
-                                    },
-                                    onDelete: { plan in
-                                        try? DIContainer.shared.makePlanningMutationService(modelContext: modelContext)
-                                            .deletePlan(plan)
-                                    }
-                                )
-                                .padding(.bottom)
-                            }
-
-                            ForEach(viewModel.monthlyRequirements, id: \.goalId) { requirement in
-                                GoalRequirementRow(
-                                    requirement: requirement,
-                                    flexState: viewModel.getFlexState(for: requirement.goalId),
-                                    adjustedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
-                                    showBudgetIndicator: viewModel.hasBudget && viewModel.hasCustomAmount(for: requirement.goalId),
-                                    onToggleProtection: {
-                                        Task {
-                                            await viewModel.toggleProtection(for: requirement.goalId)
-                                        }
-                                    },
-                                    onToggleSkip: {
-                                        Task {
-                                            await viewModel.toggleSkip(for: requirement.goalId)
-                                        }
-                                    },
-                                    onSetCustomAmount: { amount in
-                                        viewModel.setCustomAmount(for: requirement.goalId, amount: amount)
-                                    }
-                                )
-                            }
-                        }
-                        .padding()
-                        .disabled(viewModel.isLoading)
+                        requirementsContent
+                            .frame(minHeight: pane.size.height, alignment: .top)
                     }
-                    .overlay(alignment: .topTrailing) {
-                        if viewModel.isLoading {
-                            ProgressView()
-                                .controlSize(.small)
-                                .padding(8)
-                                .background(.background, in: Circle())
-                                .padding(8)
-                                .accessibilityLabel("Updating monthly requirements")
-                                .allowsHitTesting(false)
+                    .frame(minWidth: 390, maxWidth: .infinity)
+                }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        DisclosureGroup("Budget and adjustments", isExpanded: $showsCompactControls) {
+                            MacOSControlsPanel(viewModel: viewModel)
                         }
+                        .padding([.horizontal, .top], VisualComponentTokens.desktopContentInset)
+                        requirementsContent
                     }
                 }
             }
-            .frame(minWidth: 400, maxHeight: .infinity)
-            .background(SystemBackgrounds.base)
+        }
+        .background(SystemBackgrounds.base)
+        .overlay(alignment: .topTrailing) {
+            if viewModel.isLoading && !isLoadingMonth {
+                ProgressView()
+                    .controlSize(.small)
+                    .padding(8)
+                    .background(.background, in: Circle())
+                    .padding(8)
+                    .accessibilityLabel("Updating monthly requirements")
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var isLoadingMonth: Bool {
+        viewModel.isLoading && (viewModel.monthlyRequirements.isEmpty || displayedMonth != viewModel.planningMonthLabel)
+    }
+
+    @ViewBuilder
+    private var requirementsContent: some View {
+        if isLoadingMonth {
+            ProgressView("Loading monthly requirements...")
+                .frame(maxWidth: .infinity, minHeight: 140)
+        } else if viewModel.monthlyRequirements.isEmpty {
+            emptyStateView
+        } else {
+            LazyVStack(spacing: 8) {
+                if !staleDrafts.isEmpty {
+                    StaleDraftBanner(
+                        stalePlans: staleDrafts,
+                        goalNamesByID: goalNamesByID,
+                        onMarkCompleted: { plan in
+                            try? DIContainer.shared.makePlanningMutationService(modelContext: modelContext)
+                                .markPlanCompleted(plan)
+                        },
+                        onMarkSkipped: { plan in
+                            try? DIContainer.shared.makePlanningMutationService(modelContext: modelContext)
+                                .markPlanSkipped(plan)
+                        },
+                        onDelete: { plan in
+                            try? DIContainer.shared.makePlanningMutationService(modelContext: modelContext)
+                                .deletePlan(plan)
+                        }
+                    )
+                    .padding(.bottom)
+                }
+
+                ForEach(viewModel.monthlyRequirements, id: \.goalId) { requirement in
+                    GoalRequirementRow(
+                        requirement: requirement,
+                        flexState: viewModel.getFlexState(for: requirement.goalId),
+                        adjustedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
+                        showBudgetIndicator: viewModel.hasBudget && viewModel.hasCustomAmount(for: requirement.goalId),
+                        onToggleProtection: {
+                            Task {
+                                await viewModel.toggleProtection(for: requirement.goalId)
+                            }
+                        },
+                        onToggleSkip: {
+                            Task {
+                                await viewModel.toggleSkip(for: requirement.goalId)
+                            }
+                        },
+                        onSetCustomAmount: { amount in
+                            viewModel.setCustomAmount(for: requirement.goalId, amount: amount)
+                        }
+                    )
+                }
+            }
+            .padding()
+            .disabled(viewModel.isLoading)
         }
     }
     #endif
@@ -1252,32 +1270,30 @@ struct MacOSControlsPanel: View {
     @State private var flexCommitID: UUID?
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 12) {
-                BudgetHealthCard(
-                    state: viewModel.budgetHealthState,
-                    budgetAmount: viewModel.hasBudget ? viewModel.budgetAmount : nil,
-                    budgetCurrency: viewModel.budgetCurrency,
-                    minimumRequired: viewModel.budgetFeasibility.minimumRequired > 0 ? viewModel.budgetFeasibility.minimumRequired : nil,
-                    nextConstrainedGoal: viewModel.budgetFocusGoalName,
-                    nextDeadline: viewModel.budgetFocusGoalDeadline,
-                    conversionContext: viewModel.budgetConversionContext,
-                    onPrimaryAction: { showingBudgetSheet = true },
-                    onEdit: { showingBudgetSheet = true }
-                )
+        VStack(spacing: 12) {
+            BudgetHealthCard(
+                state: viewModel.budgetHealthState,
+                budgetAmount: viewModel.hasBudget ? viewModel.budgetAmount : nil,
+                budgetCurrency: viewModel.budgetCurrency,
+                minimumRequired: viewModel.budgetFeasibility.minimumRequired > 0 ? viewModel.budgetFeasibility.minimumRequired : nil,
+                nextConstrainedGoal: viewModel.budgetFocusGoalName,
+                nextDeadline: viewModel.budgetFocusGoalDeadline,
+                conversionContext: viewModel.budgetConversionContext,
+                onPrimaryAction: { showingBudgetSheet = true },
+                onEdit: { showingBudgetSheet = true }
+            )
 
-                summarySection
+            summarySection
 
-                if viewModel.hasFlexibleGoals {
-                    flexControlsSection
-                }
-                quickActionsSection
-
-                statisticsSection
+            if viewModel.hasFlexibleGoals {
+                flexControlsSection
             }
-            .padding()
-            .disabled(viewModel.isLoading)
+            quickActionsSection
+
+            statisticsSection
         }
+        .padding()
+        .disabled(viewModel.isLoading)
         .background(SystemBackgrounds.base)
         // NAV-MOD: MOD-02
         .sheet(isPresented: $showingBudgetSheet) {
