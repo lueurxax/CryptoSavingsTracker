@@ -158,6 +158,19 @@ private struct DesignSystemAmountModifier: ViewModifier {
     }
 }
 
+private struct DesignSystemSecondaryButtonModifier: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(.bordered)
+            .tint(DesignSystemColors.primaryText(scheme))
+            #if !os(macOS)
+            .controlSize(.large)
+            #endif
+    }
+}
+
 extension View {
     func designSystemCard(_ role: DesignSystemCardRole = .card) -> some View {
         modifier(DesignSystemCardModifier(role: role))
@@ -165,6 +178,10 @@ extension View {
 
     func designSystemAmount(_ font: Font = .largeTitle.bold()) -> some View {
         modifier(DesignSystemAmountModifier(font: font))
+    }
+
+    func designSystemSecondaryButton() -> some View {
+        modifier(DesignSystemSecondaryButtonModifier())
     }
 
     @ViewBuilder

@@ -52,7 +52,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/AddAssetView.swift",
         "line": 19
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 749 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 700 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -125,9 +125,9 @@
       "location": {
         "character": 1,
         "file": "/ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift",
-        "line": 15
+        "line": 34
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 715 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 663 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -262,7 +262,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift",
         "line": 103
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 683 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 701 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -275,9 +275,9 @@
       "location": {
         "character": 1,
         "file": "/ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift",
-        "line": 1455
+        "line": 1475
       },
-      "reason": "File should contain 1000 lines or less: currently contains 1455",
+      "reason": "File should contain 1000 lines or less: currently contains 1475",
       "ruleDescription": "Files should not span too many lines.",
       "ruleIdentifier": "file_length",
       "ruleName": "File Length",

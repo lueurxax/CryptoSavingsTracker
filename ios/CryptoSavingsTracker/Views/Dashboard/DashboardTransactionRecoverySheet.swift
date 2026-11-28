@@ -12,12 +12,14 @@ struct DashboardTransactionRecoverySheet: View {
     let onPrimaryAction: () -> Void
     let onDismiss: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 20) {
                 Image(systemName: hasAssets ? "list.bullet.circle" : "bitcoinsign.circle")
                     .font(.system(size: 40, weight: .medium))
-                    .foregroundStyle(AccessibleColors.primaryInteractive)
+                    .foregroundStyle(DesignSystemColors.link(colorScheme))
 
                 VStack(spacing: 8) {
                     Text(DashboardAccessibilityCopy.transactionRecoveryTitle(hasAssets: hasAssets))
@@ -31,7 +33,7 @@ struct DashboardTransactionRecoverySheet: View {
                         )
                     )
                     .font(.subheadline)
-                    .foregroundStyle(AccessibleColors.secondaryText)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .multilineTextAlignment(.center)
                     .accessibilityLabel(
                         DashboardAccessibilityCopy.transactionRecoveryMessage(
@@ -44,19 +46,20 @@ struct DashboardTransactionRecoverySheet: View {
                 Button(primaryActionTitle) {
                     onPrimaryAction()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
                 .accessibilityLabel(primaryActionTitle)
                 .accessibilityHint(DashboardAccessibilityCopy.transactionRecoveryPrimaryActionHint(hasAssets: hasAssets))
                 .accessibilityIdentifier("dashboard.transaction_recovery.primary")
 
                 Text(DashboardAccessibilityCopy.transactionRecoveryFooter(hasAssets: hasAssets))
                     .font(.footnote)
-                    .foregroundStyle(AccessibleColors.secondaryText)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .multilineTextAlignment(.center)
                     .accessibilityLabel(DashboardAccessibilityCopy.transactionRecoveryFooter(hasAssets: hasAssets))
             }
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .background(DesignSystemColors.canvas(colorScheme))
             .navigationTitle("Add Transaction")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

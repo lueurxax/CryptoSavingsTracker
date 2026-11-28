@@ -25,6 +25,10 @@ import SwiftData
     return GoalsSidebarContainer(
         selection: .constant(.goal(goal1.id)),
         selectedView: .constant(DetailViewType.details)
-    )
+    ) {
+        List {
+            Label("Goals", systemImage: "flag")
+        }
+    }
     .modelContainer(container)
 }

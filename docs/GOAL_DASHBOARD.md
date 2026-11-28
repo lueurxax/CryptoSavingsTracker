@@ -13,7 +13,7 @@
 
 ## Overview
 
-The Goal Dashboard is a per-goal screen accessed from Goal Detail. It answers four questions:
+Open the per-goal Dashboard using the toolbar action in Goal Details. On macOS, the app sidebar, goals list, and detail pane use one native three-column layout. The active detail view is kept while switching goals. The Dashboard answers four questions:
 
 1. Where am I relative to target and deadline?
 2. What is the best next action now?
@@ -35,7 +35,7 @@ All size classes use the same semantic order:
 5. `allocation_health` - over-allocation and concentration warnings
 6. `utilities` - secondary actions and settings
 
-**Layout:** iPhone uses single column; iPad/macOS uses adaptive two-column. `next_action` is always above fold.
+On Apple platforms, the snapshot uses the shared featured card and progress ring. The next action uses the shared amber primary button, and other modules use shared cards and native secondary actions. Narrow panes and accessibility text sizes use one column. Wider panes place the snapshot and next action side by side. The module order remains consistent across layouts.
 
 ---
 

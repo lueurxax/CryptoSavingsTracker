@@ -23,12 +23,7 @@ final class GoalsDesignSystemUITests: XCTestCase {
         app.launch()
 
         #if os(macOS)
-        app.activate()
-        let screen = app.windows.firstMatch
-        if !screen.waitForExistence(timeout: 4) {
-            app.typeKey("n", modifierFlags: .command)
-        }
-        XCTAssertTrue(screen.waitForExistence(timeout: 8), "The test app should open a main window.")
+        let screen = app.openMainTestWindow()
         #else
         let screen = app
         #endif
@@ -75,6 +70,15 @@ final class GoalsDesignSystemUITests: XCTestCase {
         assertText(#"\b0\s*%"#, in: progress, "Changing the sidebar selection should update the detail panel.")
         #endif
         attachScreenshot(of: screen, named: "Goal details")
+
+        #if os(macOS)
+        let sidebarLabels = screen.outlines.firstMatch.staticTexts
+        sidebarLabels.matching(NSPredicate(format: "value == %@", "Planning")).firstMatch.click()
+        XCTAssertTrue(summary.waitForNonExistence(timeout: 8), "Planning should open from the same app sidebar.")
+        sidebarLabels.matching(NSPredicate(format: "value == %@", "Goals")).firstMatch.click()
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        assertText(#"\b0\s*%"#, in: progress, "Returning to Goals should preserve the selected goal.")
+        #endif
     }
 
     private func element(_ identifier: String, in screen: XCUIElement) -> XCUIElement {

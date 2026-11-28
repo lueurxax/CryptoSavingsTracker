@@ -3,18 +3,38 @@
 //  CryptoSavingsTracker
 //
 
+import Combine
 import SwiftUI
 import SwiftData
 
-private enum GoalDashboardAssetIntent {
+private enum GoalDashboardAssetIntent: String {
     case addContribution
     case reviewActivity
     case rebalanceAllocations
 }
 
+private enum GoalDashboardSheet: Identifiable {
+    case addAsset
+    case pickAsset(GoalDashboardAssetIntent)
+    case assetAction(UUID, GoalDashboardAssetIntent)
+    case editGoal
+    case diagnostics
+
+    var id: String {
+        switch self {
+        case .addAsset: "addAsset"
+        case .pickAsset(let intent): "pickAsset-\(intent.rawValue)"
+        case .assetAction(let assetID, let intent): "asset-\(assetID)-\(intent.rawValue)"
+        case .editGoal: "editGoal"
+        case .diagnostics: "diagnostics"
+        }
+    }
+}
+
 struct GoalDashboardScreen: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @AppStorage("dashboard_widgets") private var legacyWidgetsJSON: String = ""
 
@@ -22,29 +42,21 @@ struct GoalDashboardScreen: View {
 
     @StateObject private var viewModel = GoalDashboardViewModel()
 
-    @State private var showingAddAsset = false
-    @State private var showingAddTransaction = false
-    @State private var showingTransactionHistory = false
-    @State private var showingAllocationWorkspace = false
-    @State private var showingAssetPicker = false
-    @State private var showingEditGoal = false
-    @State private var showingDiagnostics = false
-    @State private var selectedAsset: Asset?
-    @State private var pendingAssetIntent: GoalDashboardAssetIntent = .addContribution
+    @State private var activeSheet: GoalDashboardSheet?
+    @State private var nextSheet: GoalDashboardSheet?
     @State private var actionInfoMessage: String?
     @State private var dashboardOpenedTracked = false
     @State private var lastPrimaryCTAFingerprint: String?
 
     private var sceneModel: GoalDashboardSceneModel? { viewModel.sceneModel }
-    private var goalAssets: [Asset] { goal.allocatedAssets }
-    private var isRegularLayout: Bool { horizontalSizeClass == .regular }
+    private var goalAssets: [Asset] { goal.uniqueAllocatedAssets }
     private var telemetryTracker: NavigationTelemetryTracker { DIContainer.shared.navigationTelemetryTracker }
     private var primaryCtaTrackingFingerprint: String? {
         guard let next = sceneModel?.nextAction else { return nil }
         return "\(next.resolverState.rawValue)|\(next.primaryCta.id)"
     }
-    private var sceneTransitionAnimation: Animation {
-        accessibilityReduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.22)
+    private var sceneTransitionAnimation: Animation? {
+        accessibilityReduceMotion ? nil : .easeOut(duration: 0.22)
     }
 
     var body: some View {
@@ -60,6 +72,15 @@ struct GoalDashboardScreen: View {
             .onChange(of: goal.lifecycleStatus) { _, _ in reloadScene() }
             .onChange(of: goal.targetAmount) { _, _ in reloadScene() }
             .onChange(of: goal.deadline) { _, _ in reloadScene() }
+            .onReceive(
+                NotificationCenter.default.publisher(for: .goalProgressRefreshed)
+                    .receive(on: RunLoop.main)
+            ) { notification in
+                if let changedGoal = notification.object as? Goal, changedGoal.id != goal.id {
+                    return
+                }
+                reloadScene()
+            }
             .onChange(of: sceneModel?.goalId) { _, newGoalID in
                 guard !dashboardOpenedTracked, newGoalID != nil else { return }
                 telemetryTracker.goalDashboardOpened(goalID: goal.id.uuidString.lowercased(), entryPoint: "goal_detail")
@@ -76,30 +97,11 @@ struct GoalDashboardScreen: View {
                 lastPrimaryCTAFingerprint = newFingerprint
             }
 
-        let presented = observed
-            .sheet(isPresented: $showingAddAsset) {
-                AddAssetView(goal: goal)
+        return observed
+            // NAV-MOD: MOD-01
+            .sheet(item: $activeSheet, onDismiss: presentNextSheet) { sheet in
+                sheetContent(for: sheet)
             }
-            .sheet(isPresented: $showingAddTransaction) {
-                assetIntentSheet(for: .addContribution)
-            }
-            .sheet(isPresented: $showingTransactionHistory) {
-                assetIntentSheet(for: .reviewActivity)
-            }
-            .sheet(isPresented: $showingAllocationWorkspace) {
-                assetIntentSheet(for: .rebalanceAllocations)
-            }
-            .sheet(isPresented: $showingAssetPicker) {
-                assetPickerSheet
-            }
-            .sheet(isPresented: $showingEditGoal) {
-                EditGoalView(goal: goal, modelContext: modelContext)
-            }
-            .sheet(isPresented: $showingDiagnostics) {
-                diagnosticsSheet
-            }
-
-        return presented
             .alert("Action Info", isPresented: Binding(
                 get: { actionInfoMessage != nil },
                 set: { if !$0 { actionInfoMessage = nil } }
@@ -112,45 +114,63 @@ struct GoalDashboardScreen: View {
     }
 
     private var dashboardContent: some View {
-        ScrollView {
-            if isRegularLayout {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 16) {
-                    snapshotCard
-                    nextActionCard
-                    forecastRiskCard
-                    contributionActivityCard
-                    allocationHealthCard
-                    utilitiesCard
+        GeometryReader { viewport in
+            let spacing = DesignSystemLayout.contentInset
+            let width = min(viewport.size.width, 1_120)
+            let showsTwoColumns = width >= 700 && !dynamicTypeSize.isAccessibilitySize
+
+            ScrollView {
+                Group {
+                    if showsTwoColumns {
+                        let column = GridItem(.flexible(), spacing: spacing, alignment: .top)
+                        LazyVGrid(columns: [column, column], spacing: spacing) {
+                            dashboardModules
+                        }
+                    } else {
+                        VStack(spacing: spacing) {
+                            dashboardModules
+                        }
+                    }
                 }
-                .padding(16)
-            } else {
-                VStack(spacing: 16) {
-                    snapshotCard
-                    nextActionCard
-                    forecastRiskCard
-                    contributionActivityCard
-                    allocationHealthCard
-                    utilitiesCard
-                }
-                .padding(16)
+                .frame(width: max(0, width - 2 * spacing), alignment: .leading)
+                .padding(spacing)
+                .frame(width: viewport.size.width)
             }
+        }
+        .background(DesignSystemColors.canvas(colorScheme))
+    }
+
+    @ViewBuilder
+    private var dashboardModules: some View {
+        snapshotCard
+        nextActionCard
+        forecastRiskCard
+        contributionActivityCard
+        allocationHealthCard
+        utilitiesCard
+    }
+
+    @ViewBuilder
+    private func sheetContent(for sheet: GoalDashboardSheet) -> some View {
+        switch sheet {
+        case .addAsset:
+            AddAssetView(goal: goal)
+        case .pickAsset(let intent):
+            assetPickerSheet(for: intent)
+        case .assetAction(let assetID, let intent):
+            assetIntentSheet(assetID: assetID, intent: intent)
+        case .editGoal:
+            EditGoalView(goal: goal, modelContext: modelContext)
+        case .diagnostics:
+            diagnosticsSheet
         }
     }
 
-    private var assetPickerSheet: some View {
+    private func assetPickerSheet(for intent: GoalDashboardAssetIntent) -> some View {
         NavigationStack {
             List(goalAssets, id: \.id) { asset in
                 Button {
-                    selectedAsset = asset
-                    showingAssetPicker = false
-                    switch pendingAssetIntent {
-                    case .addContribution:
-                        showingAddTransaction = true
-                    case .reviewActivity:
-                        showingTransactionHistory = true
-                    case .rebalanceAllocations:
-                        showingAllocationWorkspace = true
-                    }
+                    dismissAndPresent(.assetAction(asset.id, intent))
                 } label: {
                     HStack {
                         Image(systemName: "bitcoinsign.circle")
@@ -159,43 +179,46 @@ struct GoalDashboardScreen: View {
                         if let address = asset.address {
                             Text(address)
                                 .font(.caption2)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
                     }
-                    .accessibilityLabel(
-                        DashboardAccessibilityCopy.assetSelectionLabel(
-                            currency: asset.currency,
-                            address: asset.address
-                        )
-                    )
-                    .accessibilityHint(
-                        DashboardAccessibilityCopy.assetSelectionHint(currency: asset.currency)
-                    )
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(
+                    DashboardAccessibilityCopy.assetSelectionLabel(
+                        currency: asset.currency,
+                        address: asset.address
+                    )
+                )
+                .accessibilityHint(DashboardAccessibilityCopy.assetSelectionHint(currency: asset.currency))
             }
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Select Asset")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { showingAssetPicker = false }
+                    Button("Close") { activeSheet = nil }
                         .accessibilityIdentifier("dashboard.asset_picker.dismiss")
                         .accessibilityHint(DashboardAccessibilityCopy.assetPickerDismissHint)
                 }
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 400, minHeight: 300)
+        #endif
     }
 
     @ViewBuilder
-    private func assetIntentSheet(for intent: GoalDashboardAssetIntent) -> some View {
-        if let selectedAsset {
+    private func assetIntentSheet(assetID: UUID, intent: GoalDashboardAssetIntent) -> some View {
+        if let asset = goalAssets.first(where: { $0.id == assetID }) {
             switch intent {
             case .addContribution:
-                AddTransactionView(asset: selectedAsset, suggestedGoalID: goal.id)
+                AddTransactionView(asset: asset, suggestedGoalID: goal.id)
             case .reviewActivity:
                 NavigationStack {
-                    TransactionHistoryView(asset: selectedAsset)
+                    TransactionHistoryView(asset: asset)
                 }
             case .rebalanceAllocations:
-                AssetSharingView(asset: selectedAsset, currentGoalId: goal.id)
+                AssetSharingView(asset: asset, currentGoalId: goal.id)
             }
         } else {
             DashboardTransactionRecoverySheet(
@@ -203,20 +226,9 @@ struct GoalDashboardScreen: View {
                 hasAssets: !goalAssets.isEmpty,
                 primaryActionTitle: goalAssets.isEmpty ? "Add Asset" : "Choose Asset"
             ) {
-                if goalAssets.isEmpty {
-                    showingAddAsset = true
-                } else {
-                    showingAssetPicker = true
-                }
+                dismissAndPresent(goalAssets.isEmpty ? .addAsset : .pickAsset(intent))
             } onDismiss: {
-                switch intent {
-                case .addContribution:
-                    showingAddTransaction = false
-                case .reviewActivity:
-                    showingTransactionHistory = false
-                case .rebalanceAllocations:
-                    showingAllocationWorkspace = false
-                }
+                activeSheet = nil
             }
         }
     }
@@ -230,7 +242,7 @@ struct GoalDashboardScreen: View {
             moduleID: .goalSnapshot,
             title: "Goal Snapshot",
             systemImage: "target",
-            surface: .primary
+            role: .featured
         ) {
             if let scene = sceneModel {
                 switch scene.snapshot.moduleState {
@@ -240,42 +252,14 @@ struct GoalDashboardScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Snapshot is not up to date.")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         moduleRecoveryButton(
                             title: scene.snapshot.moduleState == .error ? "Retry Data Sync" : "Refresh Snapshot",
                             actionID: "refresh_data"
                         )
                     }
                 case .ready, .empty:
-                    VStack(alignment: .leading, spacing: 10) {
-                        let currentText = CurrencyFormatter.format(
-                            amount: scene.snapshot.currentAmount,
-                            currency: scene.currency,
-                            fractionDigits: 2
-                        )
-                        let targetText = CurrencyFormatter.format(
-                            amount: scene.snapshot.targetAmount,
-                            currency: scene.currency,
-                            fractionDigits: 2
-                        )
-                        Text("\(currentText) of \(targetText)")
-                            .font(.headline)
-
-                        ProgressView(value: min(max(scene.snapshot.progressRatio, 0), 1.0))
-                            .tint(VisualComponentTokens.statusInfo)
-
-                        HStack {
-                            Text("Remaining \(CurrencyFormatter.format(amount: scene.snapshot.remainingAmount, currency: scene.currency, fractionDigits: 2))")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            Spacer()
-                            if let days = scene.snapshot.daysRemaining {
-                                Text("\(days) days left")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
+                    GoalDashboardSnapshotContent(snapshot: scene.snapshot, currency: scene.currency)
                 }
             } else {
                 ProgressView()
@@ -287,8 +271,7 @@ struct GoalDashboardScreen: View {
         dashboardCard(
             moduleID: .nextAction,
             title: "Next Action",
-            systemImage: "bolt.fill",
-            surface: .emphasis
+            systemImage: "bolt.fill"
         ) {
             if let next = sceneModel?.nextAction {
                 if next.moduleState == .error, let diagnostics = next.diagnostics {
@@ -296,15 +279,16 @@ struct GoalDashboardScreen: View {
                         Text(diagnostics.userMessage)
                             .font(.subheadline)
                         Button("View Diagnostics") {
-                            showingDiagnostics = true
+                            activeSheet = .diagnostics
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(DesignSystemPrimaryButtonStyle())
+                        .accessibilityIdentifier("goalDashboardPrimaryAction")
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(copy(for: next.reasonCopyKey))
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                         Button {
                             telemetryTracker.goalDashboardPrimaryCtaTapped(
@@ -317,7 +301,8 @@ struct GoalDashboardScreen: View {
                             Label(next.primaryCta.title, systemImage: next.primaryCta.systemImage)
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(DesignSystemPrimaryButtonStyle())
+                        .accessibilityIdentifier("goalDashboardPrimaryAction")
 
                         if let secondary = next.secondaryCta {
                             Button {
@@ -325,7 +310,7 @@ struct GoalDashboardScreen: View {
                             } label: {
                                 Label(secondary.title, systemImage: secondary.systemImage)
                             }
-                            .buttonStyle(.bordered)
+                            .designSystemSecondaryButton()
                         }
                     }
                 }
@@ -339,8 +324,7 @@ struct GoalDashboardScreen: View {
         dashboardCard(
             moduleID: .forecastRisk,
             title: "Forecast and Deadline Risk",
-            systemImage: "chart.line.uptrend.xyaxis",
-            surface: .primary
+            systemImage: "chart.line.uptrend.xyaxis"
         ) {
             if let forecast = sceneModel?.forecastRisk {
                 switch forecast.moduleState {
@@ -349,7 +333,7 @@ struct GoalDashboardScreen: View {
                 case .empty:
                     Text("Add more contributions to generate forecast insights.")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 case .error:
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Forecast data is unavailable right now.")
@@ -362,7 +346,7 @@ struct GoalDashboardScreen: View {
                         Button("Why this status?") {
                             actionInfoMessage = "Forecast error reason: \(forecast.errorReasonCode ?? "unavailable")."
                         }
-                        .buttonStyle(.bordered)
+                        .designSystemSecondaryButton()
                         moduleRecoveryButton(title: "Retry Forecast", actionID: "refresh_data")
                     }
                 case .stale, .ready:
@@ -382,7 +366,7 @@ struct GoalDashboardScreen: View {
                         Button("Why this status?") {
                             actionInfoMessage = statusExplanation(for: forecast.status)
                         }
-                        .buttonStyle(.bordered)
+                        .designSystemSecondaryButton()
                         if forecast.moduleState == .stale {
                             moduleRecoveryButton(title: "Refresh Forecast", actionID: "refresh_data")
                         }
@@ -398,8 +382,7 @@ struct GoalDashboardScreen: View {
         dashboardCard(
             moduleID: .contributionActivity,
             title: "Contributions and Activity",
-            systemImage: "list.bullet.rectangle",
-            surface: .primary
+            systemImage: "list.bullet.rectangle"
         ) {
             if let activity = sceneModel?.contributionActivity {
                 switch activity.moduleState {
@@ -409,7 +392,7 @@ struct GoalDashboardScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Activity data is out of date.")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         moduleRecoveryButton(
                             title: activity.moduleState == .error ? "Reload Activity" : "Refresh Activity",
                             actionID: "refresh_data"
@@ -425,7 +408,7 @@ struct GoalDashboardScreen: View {
                         if activity.recentRows.isEmpty {
                             Text("No recent contributions.")
                                 .font(.subheadline)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         } else {
                             ForEach(activity.recentRows.prefix(5), id: \.id) { row in
                                 HStack {
@@ -435,7 +418,10 @@ struct GoalDashboardScreen: View {
                                         "\(NSDecimalNumber(decimal: row.amount).doubleValue >= 0 ? "+" : "")" +
                                             CurrencyFormatter.format(amount: row.amount, currency: row.assetCurrency, fractionDigits: 2)
                                     )
-                                    .foregroundColor(NSDecimalNumber(decimal: row.amount).doubleValue >= 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError)
+                                    .monospacedDigit()
+                                    .foregroundStyle(row.amount >= 0
+                                        ? DesignSystemColors.success(colorScheme)
+                                        : DesignSystemColors.error(colorScheme))
                                 }
                                 .font(.subheadline)
                             }
@@ -452,8 +438,7 @@ struct GoalDashboardScreen: View {
         dashboardCard(
             moduleID: .allocationHealth,
             title: "Allocation Health",
-            systemImage: "gauge.with.dots.needle.33percent",
-            surface: .primary
+            systemImage: "gauge.with.dots.needle.33percent"
         ) {
             if let allocation = sceneModel?.allocationHealth {
                 switch allocation.moduleState {
@@ -463,7 +448,7 @@ struct GoalDashboardScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Allocation health needs refresh.")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         moduleRecoveryButton(
                             title: allocation.moduleState == .error ? "Recompute Allocation Health" : "Refresh Allocations",
                             actionID: "refresh_data"
@@ -472,21 +457,21 @@ struct GoalDashboardScreen: View {
                 case .empty:
                     Text("No allocations yet.")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 case .ready:
                     VStack(alignment: .leading, spacing: 8) {
                         if allocation.overAllocated {
                             Text("Some assets are over-allocated.")
                                 .font(.subheadline)
-                                .foregroundColor(VisualComponentTokens.statusWarning)
+                                .foregroundStyle(DesignSystemColors.warning(colorScheme))
                         } else if let ratio = allocation.concentrationRatio, ratio > 0.7 {
                             Text("Allocation is concentrated in a single asset.")
                                 .font(.subheadline)
-                                .foregroundColor(VisualComponentTokens.statusWarning)
+                                .foregroundStyle(DesignSystemColors.warning(colorScheme))
                         } else {
                             Text("Allocation looks balanced.")
                                 .font(.subheadline)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
 
                         ForEach(allocation.topAssets, id: \.assetId) { asset in
@@ -494,7 +479,7 @@ struct GoalDashboardScreen: View {
                                 Text(asset.assetCurrency)
                                 Spacer()
                                 Text("\(Int(asset.weightRatio * 100))%")
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
                         }
                     }
@@ -509,8 +494,7 @@ struct GoalDashboardScreen: View {
         dashboardCard(
             moduleID: .utilities,
             title: "Utilities",
-            systemImage: "wrench.and.screwdriver",
-            surface: .secondary
+            systemImage: "wrench.and.screwdriver"
         ) {
             if let utilities = sceneModel?.utilities {
                 switch utilities.moduleState {
@@ -518,14 +502,14 @@ struct GoalDashboardScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Utility actions are temporarily unavailable.")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         moduleRecoveryButton(title: "Open Goal Details", actionID: "edit_goal")
                     }
                 case .stale:
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Showing previous utility actions.")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         moduleRecoveryButton(title: "Continue", actionID: "continue_last_data")
                     }
                 case .loading:
@@ -533,7 +517,7 @@ struct GoalDashboardScreen: View {
                 case .empty:
                     Text("No utility actions available.")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 case .ready:
                     VStack(spacing: 8) {
                         ForEach(utilities.actions, id: \.id) { action in
@@ -545,7 +529,7 @@ struct GoalDashboardScreen: View {
                                     Spacer()
                                 }
                             }
-                            .buttonStyle(.bordered)
+                            .designSystemSecondaryButton()
                         }
                     }
                 }
@@ -563,13 +547,13 @@ struct GoalDashboardScreen: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(assumptionText)
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             Text("Updated \(updatedAt?.formatted(.relative(presentation: .named)) ?? "recently")")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             Text("Confidence: \(confidence?.rawValue.capitalized ?? "Unavailable")")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
     }
 
@@ -577,32 +561,33 @@ struct GoalDashboardScreen: View {
         Button(title) {
             handleAction(id: actionID)
         }
-        .buttonStyle(.bordered)
+        .designSystemSecondaryButton()
     }
 
     private func statusChip(_ status: GoalDashboardRiskStatus) -> some View {
         let style: (icon: String, text: String, color: Color) = {
             switch status {
             case .onTrack:
-                return ("checkmark.circle.fill", "On Track", VisualComponentTokens.statusSuccess)
+                return ("checkmark.circle.fill", "On Track", DesignSystemColors.success(colorScheme))
             case .atRisk:
-                return ("exclamationmark.triangle.fill", "At Risk", VisualComponentTokens.statusWarning)
+                return ("exclamationmark.triangle.fill", "At Risk", DesignSystemColors.warning(colorScheme))
             case .offTrack:
-                return ("xmark.octagon.fill", "Off Track", VisualComponentTokens.statusError)
+                return ("xmark.octagon.fill", "Off Track", DesignSystemColors.error(colorScheme))
             }
         }()
 
         return HStack(spacing: 6) {
             Image(systemName: style.icon)
+                .accessibilityHidden(true)
             Text(style.text)
                 .fontWeight(.semibold)
         }
         .font(.caption)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(style.color.opacity(0.15))
-        .foregroundColor(style.color)
-        .clipShape(Capsule())
+        .background(style.color.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Capsule())
+        .foregroundStyle(style.color)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityStatusLabel(for: status))
     }
 
@@ -612,19 +597,19 @@ struct GoalDashboardScreen: View {
                 if let diagnostics = sceneModel?.nextAction.diagnostics {
                     Text("Reason")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text(diagnostics.reasonCode.replacingOccurrences(of: "_", with: " "))
                         .font(.body)
 
                     Text("Last Successful Refresh")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text(diagnostics.lastSuccessfulRefreshAt?.formatted(date: .abbreviated, time: .shortened) ?? "Unavailable")
                         .font(.body)
 
                     Text("Next Step")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text(copy(for: diagnostics.nextStepCopyKey))
                         .font(.body)
                 } else {
@@ -633,11 +618,12 @@ struct GoalDashboardScreen: View {
 
                 Spacer()
             }
-            .padding(16)
+            .padding(DesignSystemLayout.contentInset)
+            .background(DesignSystemColors.canvas(colorScheme))
             .navigationTitle("Diagnostics")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { showingDiagnostics = false }
+                    Button("Close") { activeSheet = nil }
                 }
             }
         }
@@ -646,17 +632,17 @@ struct GoalDashboardScreen: View {
     private func handleAction(id: String) {
         switch id {
         case "add_first_asset", "add_asset":
-            showingAddAsset = true
+            activeSheet = .addAsset
         case "add_first_contribution", "add_contribution", "log_contribution":
-            openContributionFlow()
+            openAssetFlow(.addContribution)
         case "review_activity":
             openActivityFlow()
         case "edit_goal":
-            showingEditGoal = true
+            activeSheet = .editGoal
         case "retry_data_sync", "refresh_data":
             Task { await viewModel.load() }
         case "view_diagnostics":
-            showingDiagnostics = true
+            activeSheet = .diagnostics
         case "resume_goal":
             Task {
                 try? await DIContainer.shared.makeGoalMutationService(modelContext: modelContext).resumeGoal(goal)
@@ -673,46 +659,36 @@ struct GoalDashboardScreen: View {
         }
     }
 
-    private func openContributionFlow() {
-        pendingAssetIntent = .addContribution
-        if goalAssets.isEmpty {
-            showingAddAsset = true
-            return
-        }
-        if goalAssets.count == 1 {
-            selectedAsset = goalAssets.first
-            showingAddTransaction = selectedAsset != nil
-            return
-        }
-        showingAssetPicker = true
-    }
-
     private func openActivityFlow() {
-        pendingAssetIntent = .reviewActivity
         guard !goalAssets.isEmpty else {
             actionInfoMessage = "Add an asset first to start building goal activity."
             return
         }
-        if goalAssets.count == 1 {
-            selectedAsset = goalAssets.first
-            showingTransactionHistory = selectedAsset != nil
-            return
-        }
-        showingAssetPicker = true
+        openAssetFlow(.reviewActivity)
     }
 
     private func openAllocationFlow() {
-        pendingAssetIntent = .rebalanceAllocations
-        guard !goalAssets.isEmpty else {
-            showingAddAsset = true
+        openAssetFlow(.rebalanceAllocations)
+    }
+
+    private func openAssetFlow(_ intent: GoalDashboardAssetIntent) {
+        let assets = goalAssets
+        guard let firstAsset = assets.first else {
+            activeSheet = .addAsset
             return
         }
-        if goalAssets.count == 1 {
-            selectedAsset = goalAssets.first
-            showingAllocationWorkspace = selectedAsset != nil
-            return
-        }
-        showingAssetPicker = true
+        activeSheet = assets.count == 1 ? .assetAction(firstAsset.id, intent) : .pickAsset(intent)
+    }
+
+    private func dismissAndPresent(_ sheet: GoalDashboardSheet) {
+        nextSheet = sheet
+        activeSheet = nil
+    }
+
+    private func presentNextSheet() {
+        guard let nextSheet else { return }
+        self.nextSheet = nil
+        activeSheet = nextSheet
     }
 
     private func statusExplanation(for status: GoalDashboardRiskStatus?) -> String {
@@ -747,41 +723,18 @@ struct GoalDashboardScreen: View {
         moduleID: GoalDashboardModuleID,
         title: String,
         systemImage: String,
-        surface: DashboardCardSurface,
+        role: DesignSystemCardRole = .card,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(title, systemImage: systemImage)
                 .font(.headline)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                .accessibilityAddTraits(.isHeader)
             content()
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.dashboardCardCornerRadius)
-                .fill(surface.shapeStyle)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.dashboardCardCornerRadius)
-                .stroke(VisualComponentTokens.dashboardCardStroke, lineWidth: 1)
-        )
+        .designSystemCard(role)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier(moduleID.rawValue)
-    }
-}
-
-private enum DashboardCardSurface {
-    case primary
-    case secondary
-    case emphasis
-
-    var shapeStyle: AnyShapeStyle {
-        switch self {
-        case .primary:
-            return VisualComponentTokens.dashboardCardPrimaryFill
-        case .secondary:
-            return VisualComponentTokens.dashboardCardSecondaryFill
-        case .emphasis:
-            return VisualComponentTokens.dashboardCardEmphasisFill
-        }
     }
 }
