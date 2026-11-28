@@ -234,6 +234,14 @@ final class MonthlyPlanningUITests: XCTestCase {
         app.navigationBars["Goal Actions"].buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Goal Actions"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(goalActionsButton.isHittable)
+
+        openGoalActions()
+        editAmount.tap()
+        let amountEditor = app.navigationBars["Set Amount"]
+        XCTAssertTrue(amountEditor.waitForExistence(timeout: 8), "The custom amount should open after Goal Actions closes.")
+        XCTAssertTrue(app.buttons["Save Custom Amount"].exists)
+        amountEditor.buttons["Cancel"].tap()
+        XCTAssertTrue(amountEditor.waitForNonExistence(timeout: 5))
     }
 
     func testFlexStateToggling() throws {

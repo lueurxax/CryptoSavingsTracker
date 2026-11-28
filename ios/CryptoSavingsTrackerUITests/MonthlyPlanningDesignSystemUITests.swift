@@ -1,0 +1,101 @@
+import XCTest
+
+final class MonthlyPlanningDesignSystemUITests: XCTestCase {
+    @MainActor
+    func testMonthlyPlanShowsBudgetAndOpensTrackingConfirmation() {
+        continueAfterFailure = false
+        #if os(iOS)
+        XCUIDevice.shared.orientation = .portrait
+        #endif
+        #if os(macOS)
+        let appearance = "dark"
+        #else
+        let appearance = "light"
+        #endif
+
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA",
+            "UITEST_SEED_GOALS",
+            "UITEST_UI_FLOW",
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+            "-ApplePersistenceIgnoreState", "YES",
+            "-mvp.settings.appearance", appearance,
+            "-MonthlyPlanning.DisplayCurrency", "USD",
+            "-MonthlyPlanning.FlexAdjustment", "1",
+            "-MonthlyPlanning.FixedBudget.Currency", "USD",
+            "-MonthlyPlanning.FixedBudget.MonthlyBudget", "750"
+        ]
+        app.launch()
+
+        #if os(macOS)
+        let screen = app.openMainTestWindow()
+        let planning = screen.outlines.firstMatch.staticTexts.matching(
+            NSPredicate(format: "value == %@ OR label == %@", "Planning", "Planning")
+        ).firstMatch
+        #else
+        let screen = app
+        let planning = app.rootTab(named: "Planning")
+        #endif
+        XCTAssertTrue(planning.waitForExistence(timeout: 8), "Planning should be available from the app navigation.")
+        activate(planning)
+
+        let summary = screen.descendants(matching: .any)["budgetSummaryCard"].firstMatch
+        let editBudget = screen.buttons["editBudgetButton"].firstMatch
+        let goal = screen.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@", "UI Goal Seed", "UI Goal Seed")
+        ).firstMatch
+        let startTracking = screen.buttons["startTrackingButton"].firstMatch
+
+        XCTAssertTrue(summary.waitForExistence(timeout: 10), "Planning should show the seeded budget summary.")
+        XCTAssertTrue(editBudget.isHittable, "The budget edit action should be visible in the summary.")
+        XCTAssertTrue(goal.waitForExistence(timeout: 8), "The seeded goal should be visible in the plan.")
+        XCTAssertTrue(screen.frame.intersects(goal.frame), "The goal row should be in the current viewport.")
+        #if os(iOS)
+        let goalActions = screen.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "goalActionsButton_")
+        ).firstMatch
+        XCTAssertTrue(goalActions.isHittable, "The first goal's actions should be reachable with a budget configured.")
+        #endif
+        XCTAssertTrue(startTracking.waitForExistence(timeout: 8), "Planning should expose the tracking dock.")
+        XCTAssertTrue(startTracking.isHittable, "The tracking action should be reachable without scrolling.")
+
+        let attachment = XCTAttachment(screenshot: screen.screenshot())
+        attachment.name = "Monthly Planning"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        activate(editBudget)
+        let budgetAmount = app.textFields["budgetAmountField"].firstMatch
+        XCTAssertTrue(budgetAmount.waitForExistence(timeout: 8), "Edit should open the budget plan form.")
+        let showsCurrentBudget = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let value = budgetAmount.value as? String ?? ""
+            return value.range(of: #"(?<![0-9])750(?:\.0{1,2})?(?![0-9.,])"#, options: .regularExpression) != nil
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [showsCurrentBudget], timeout: 5), .completed, "The form should show USD 750.")
+        XCTAssertTrue(app.buttons["saveBudgetPlanButton"].firstMatch.exists)
+        let cancel = app.buttons["Cancel"].firstMatch
+        activate(cancel)
+        XCTAssertTrue(budgetAmount.waitForNonExistence(timeout: 8), "Cancel should return to Monthly Planning.")
+
+        activate(startTracking)
+        let confirmTracking = app.buttons.matching(NSPredicate(
+            format: "identifier != %@ AND label BEGINSWITH %@", "startTrackingButton", "Start Tracking"
+        )).firstMatch
+        XCTAssertTrue(confirmTracking.waitForExistence(timeout: 8), "The dock should open the Start Tracking confirmation.")
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8), "Starting tracking should remain cancelable.")
+        activate(cancel)
+        XCTAssertTrue(confirmTracking.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(startTracking.isHittable, "Cancel should keep the current month in planning.")
+        XCTAssertFalse(screen.buttons["finishMonthButton"].exists, "The test must leave contribution tracking unopened.")
+    }
+
+    private func activate(_ element: XCUIElement) {
+        #if os(macOS)
+        element.click()
+        #else
+        element.tap()
+        #endif
+    }
+}

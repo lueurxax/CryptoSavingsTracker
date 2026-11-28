@@ -12,6 +12,7 @@ struct BudgetCalculatorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var viewModel: MonthlyPlanningViewModel
 
@@ -46,11 +47,11 @@ struct BudgetCalculatorSheet: View {
                     }
                     #endif
                 }
-                .padding()
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                .padding(DesignSystemLayout.contentInset)
             }
-            #if os(macOS)
-            .background(SystemBackgrounds.base)
-            #endif
+            .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Budget Plan")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -208,10 +209,8 @@ struct BudgetCalculatorSheet: View {
 
         Label("Saving will update contribution amounts for all active goals.", systemImage: "info.circle")
             .font(.caption)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(budgetSurface, in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            .designSystemCard()
     }
 
     #if os(macOS)
@@ -245,14 +244,6 @@ struct BudgetCalculatorSheet: View {
         displayedDesktopSnapshot?.enteredBudgetCanonical.currency ?? currency
         #else
         currency
-        #endif
-    }
-
-    private var budgetSurface: AnyShapeStyle {
-        #if os(macOS)
-        AnyShapeStyle(AccessibleColors.surfaceSubtle)
-        #else
-        VisualComponentTokens.financeSurfaceFill
         #endif
     }
 
@@ -324,18 +315,8 @@ struct BudgetCalculatorSheet: View {
                         Image(systemName: "chevron.down")
                             .font(.caption)
                     }
-                    #if !os(macOS)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    #endif
                 }
-                #if os(macOS)
-                .buttonStyle(.bordered)
-                #else
-                .buttonStyle(.plain)
-                #endif
+                .designSystemSecondaryButton()
                 .accessibilityIdentifier("budgetCurrencyButton")
                 .accessibilityLabel("Budget currency")
                 .accessibilityHint("Double tap to choose the currency used for this monthly budget plan.")
@@ -351,7 +332,7 @@ struct BudgetCalculatorSheet: View {
                         normalizeDisplayTextIfPossible()
                     }
                     .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.bordered)
+                    .designSystemSecondaryButton()
                     .accessibilityIdentifier("budgetInlineDoneButton")
                     .accessibilityLabel("Finish editing monthly budget amount")
                     .accessibilityHint("Double tap to dismiss the keyboard and keep this budget amount.")
@@ -359,7 +340,7 @@ struct BudgetCalculatorSheet: View {
                 #endif
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .designSystemCard(.groupedFields)
     }
 
     private var budgetAmountField: some View {
@@ -368,6 +349,7 @@ struct BudgetCalculatorSheet: View {
             .keyboardType(.decimalPad)
             #endif
             .textFieldStyle(.roundedBorder)
+            .monospacedDigit()
             .focused($isAmountFieldFocused)
             .accessibilityIdentifier("budgetAmountField")
             .accessibilityLabel("Monthly budget amount")
@@ -388,7 +370,7 @@ struct BudgetCalculatorSheet: View {
                         .controlSize(.small)
                     Text(isApplying ? "Applying…" : "Calculating…")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 } else {
                     feasibilityStatus(feasibility)
                 }
@@ -399,21 +381,21 @@ struct BudgetCalculatorSheet: View {
             if !canApply, showsSaveDisabledReason, let reason = saveDisabledReason {
                 Text(reason)
                     .font(.caption2)
-                    .foregroundStyle(AccessibleColors.warning)
+                    .foregroundStyle(DesignSystemColors.warning(colorScheme))
                     .accessibilityIdentifier("budgetShortfallSaveWarning")
             }
 
             if state == .blockedRates {
                 Text("Rates unavailable for conversion. Refresh rates to validate this budget.")
                     .font(.caption)
-                    .foregroundStyle(AccessibleColors.warning)
+                    .foregroundStyle(DesignSystemColors.warning(colorScheme))
 
                 Button {
                     Task { await refreshPreview(force: true) }
                 } label: {
                     Label("Refresh Rates", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderedProminent)
+                .designSystemSecondaryButton()
             }
 
             if !viewModel.isBudgetPreviewLoading, isSnapshotCurrent, !feasibility.isFeasible {
@@ -427,7 +409,7 @@ struct BudgetCalculatorSheet: View {
 
                 Text("Minimum required: \(minimumFormatted)")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .accessibilityIdentifier("budgetMinimumRequiredText")
 
                 Button {
@@ -449,7 +431,7 @@ struct BudgetCalculatorSheet: View {
                     Label("Use Minimum \(minimumFormatted)", systemImage: "arrow.up.circle.fill")
                 }
                 .accessibilityIdentifier("useMinimumBudgetButton")
-                .buttonStyle(.borderedProminent)
+                .designSystemSecondaryButton()
                 .disabled(viewModel.isBudgetPreviewLoading || !isSnapshotCurrent)
 
                 if !feasibility.infeasibleGoals.isEmpty {
@@ -465,10 +447,10 @@ struct BudgetCalculatorSheet: View {
                                 .fontWeight(.semibold)
                             Text("Needs \(goal.formattedRequired)/mo")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             Text("Shortfall: \(goal.formattedShortfall)")
                                 .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
                     }
                 }
@@ -480,37 +462,20 @@ struct BudgetCalculatorSheet: View {
                         .fontWeight(.semibold)
 
                     ForEach(feasibility.suggestions) { suggestion in
-                        if suggestion.isIncreaseBudget {
-                            Button {
-                                applySuggestion(suggestion)
-                            } label: {
-                                Label(suggestion.title, systemImage: suggestion.icon)
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(isApplyingSuggestion)
-                        } else {
-                            Button {
-                                applySuggestion(suggestion)
-                            } label: {
-                                Label(suggestion.title, systemImage: suggestion.icon)
-                                    .font(.caption)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(isApplyingSuggestion)
+                        Button {
+                            applySuggestion(suggestion)
+                        } label: {
+                            Label(suggestion.title, systemImage: suggestion.icon)
+                                .font(.caption)
                         }
+                        .designSystemSecondaryButton()
+                        .disabled(isApplyingSuggestion)
                     }
                 }
             }
         }
-        .padding()
-        .frame(minHeight: 132, alignment: .topLeading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(budgetSurface, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(.separator.opacity(0.4), lineWidth: 1)
-        )
+        .frame(minHeight: 132 - 2 * DesignSystemLayout.contentInset, alignment: .topLeading)
+        .designSystemCard()
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(!canApply && saveDisabledReason != nil ? "budgetShortfallSaveWarning" : "budgetFeasibilityCard")
         .accessibilityLabel("Budget status")
@@ -535,7 +500,7 @@ struct BudgetCalculatorSheet: View {
             .foregroundStyle(feasibilityColor)
         Text(feasibility.statusDescription)
             .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             .accessibilityIdentifier("budgetFeasibilityStatusText")
     }
 
@@ -557,17 +522,16 @@ struct BudgetCalculatorSheet: View {
                         ))
                         .font(.subheadline)
                         .fontWeight(.semibold)
+                        .monospacedDigit()
                     }
                 }
             } else {
                 Text("Enter a budget to preview contributions.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(budgetSurface, in: RoundedRectangle(cornerRadius: 12))
+        .designSystemCard()
     }
 
     private var timelineSection: some View {
@@ -585,7 +549,7 @@ struct BudgetCalculatorSheet: View {
             if displayedPreviewTimeline.isEmpty {
                 Text("Timeline preview will appear here.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             } else {
                 BudgetTimelineBar(blocks: displayedPreviewTimeline, currency: displayedPreviewCurrency)
 
@@ -609,16 +573,16 @@ struct BudgetCalculatorSheet: View {
                                     if block.isComplete {
                                         Image(systemName: "checkmark.circle.fill")
                                             .font(.caption)
-                                            .foregroundStyle(AccessibleColors.success)
+                                            .foregroundStyle(DesignSystemColors.success(colorScheme))
                                     }
                                 }
                                 Text(block.dateRange)
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 HStack(spacing: 12) {
                                     Text("Total: \(CurrencyFormatter.format(amount: block.totalAmount, currency: displayedPreviewCurrency))")
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                                     if block.paymentCount > 0 {
                                         let monthlyAmount = block.totalAmount / Double(block.paymentCount)
@@ -627,7 +591,7 @@ struct BudgetCalculatorSheet: View {
                                             systemImage: "calendar"
                                         )
                                         .font(.caption2)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     }
                                 }
                             }
@@ -635,10 +599,10 @@ struct BudgetCalculatorSheet: View {
                             VStack(alignment: .trailing, spacing: 2) {
                                 Image(systemName: "chevron.right")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 Text("\(block.paymentCount) payments")
                                     .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
                         }
                         .padding(.vertical, 4)
@@ -648,9 +612,7 @@ struct BudgetCalculatorSheet: View {
                 }
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(budgetSurface, in: RoundedRectangle(cornerRadius: 12))
+        .designSystemCard()
     }
 
     private var errorSection: some View {
@@ -658,17 +620,17 @@ struct BudgetCalculatorSheet: View {
             if let error = viewModel.budgetPreviewError {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(AccessibleColors.error)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .foregroundStyle(DesignSystemColors.error(colorScheme))
+                    .designSystemCard()
             }
         }
     }
 
     private var feasibilityColor: Color {
         switch viewModel.budgetFeasibility.statusLevel {
-        case .achievable: return AccessibleColors.success
-        case .atRisk: return AccessibleColors.warning
-        case .critical: return AccessibleColors.error
+        case .achievable: return DesignSystemColors.success(colorScheme)
+        case .atRisk: return DesignSystemColors.warning(colorScheme)
+        case .critical: return DesignSystemColors.error(colorScheme)
         }
     }
 

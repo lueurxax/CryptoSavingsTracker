@@ -75,11 +75,11 @@ private struct MonthlyPlanningContainerContent: View {
                 planningViewWithStartButton
             }
         }
-        .background(AccessibleColors.surfaceBase.ignoresSafeArea())
+        .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
         .navigationTitle("Monthly Planning")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(AccessibleColors.surfaceBase, for: .navigationBar)
+        .toolbarBackground(DesignSystemColors.canvas(colorScheme), for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .toolbarColorScheme(colorScheme == .dark ? .dark : .light, for: .navigationBar)
         .toolbar {
@@ -264,11 +264,12 @@ private struct MonthlyPlanningContainerContent: View {
                     Text(titleText(for: cycleState))
                         .font(.subheadline)
                         .fontWeight(.semibold)
+                        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                         .accessibilityIdentifier("executionStatusLabel")
 
                     Text(subtitleText(for: cycleState))
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .accessibilityIdentifier("planningMonthLabel")
                 }
 
@@ -293,8 +294,7 @@ private struct MonthlyPlanningContainerContent: View {
                         Label("Finish \(formatMonthLabel(month))", systemImage: "checkmark.circle.fill")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(AccessibleColors.success)
+                    .buttonStyle(DesignSystemPrimaryButtonStyle())
                     .accessibilityIdentifier("finishMonthButton")
 
                     Button {
@@ -303,7 +303,7 @@ private struct MonthlyPlanningContainerContent: View {
                         Label("Back to Planning \(formatMonthLabel(month))", systemImage: "arrow.uturn.backward")
                             .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
+                    .designSystemSecondaryButton()
                     .disabled(!canUndoStart)
                     .accessibilityIdentifier("returnToPlanningButton")
                 }
@@ -316,8 +316,7 @@ private struct MonthlyPlanningContainerContent: View {
                     Label("Undo Finish \(formatMonthLabel(month))", systemImage: "arrow.uturn.backward.circle")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
-                .tint(AccessibleColors.warning)
+                .designSystemSecondaryButton()
                 .accessibilityIdentifier("undoFinishButton")
             }
         }
@@ -385,26 +384,22 @@ private struct MonthlyPlanningContainerContent: View {
     private func iconColor(for state: UiCycleState) -> Color {
         switch state {
         case .planning:
-            return AccessibleColors.secondaryText
+            return DesignSystemColors.secondaryText(colorScheme)
         case .executing:
-            return AccessibleColors.primaryInteractive
+            return DesignSystemColors.info(colorScheme)
         case .closed:
-            return AccessibleColors.success
+            return DesignSystemColors.success(colorScheme)
         case .conflict:
-            return AccessibleColors.warning
+            return DesignSystemColors.warning(colorScheme)
         }
     }
 
     private func backgroundColor(for state: UiCycleState) -> Color {
         switch state {
         case .planning:
-            return AccessibleColors.surfaceSubtle
-        case .executing:
-            return AccessibleColors.primaryInteractiveBackground
-        case .closed:
-            return AccessibleColors.success.opacity(0.08)
-        case .conflict:
-            return AccessibleColors.warning.opacity(0.12)
+            return DesignSystemColors.card(colorScheme)
+        case .executing, .closed, .conflict:
+            return iconColor(for: state).opacity(colorScheme == .dark ? 0.18 : 0.10)
         }
     }
 

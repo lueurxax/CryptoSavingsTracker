@@ -162,7 +162,7 @@ struct IOSCompactPlanningView: View {
         VStack(spacing: 0) {
             perGoalContent
         }
-        .background(.regularMaterial)
+        .background(DesignSystemColors.canvas(colorScheme))
         // Expose the locally-computed dock phase to the parent via preference key.
         // This is the only reliable child→parent data flow during the layout/preference phase.
         .preference(key: DockPhasePreferenceKey.self, value: localDockPhase)
@@ -221,7 +221,7 @@ struct IOSCompactPlanningView: View {
             // Tab Content
             activeTabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .animation(.easeInOut(duration: 0.2), value: selectedTab)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: selectedTab)
         }
         .onChange(of: selectedTab) { _, _ in
             // Apply programmatic reset immediately — don't defer to next scroll callback.
@@ -245,11 +245,11 @@ struct IOSCompactPlanningView: View {
             tabButton(title: "Adjust", tab: .adjust, icon: "slider.horizontal.3")
             tabButton(title: "Stats", tab: .stats, icon: "chart.bar.fill")
         }
-        .background(AccessibleColors.surfaceSubtle)
+        .background(DesignSystemColors.card(colorScheme))
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06), lineWidth: 1)
+                .stroke(DesignSystemColors.surfaceStroke(colorScheme), lineWidth: 1)
         )
     }
 
@@ -312,11 +312,11 @@ struct IOSCompactPlanningView: View {
                         .font(.subheadline)
                         .fontWeight(selectedTab == tab ? .semibold : .regular)
                 }
-                .foregroundColor(selectedTab == tab ? AccessibleColors.primaryInteractive : inactiveTabColor)
+                .foregroundColor(selectedTab == tab ? DesignSystemColors.link(colorScheme) : inactiveTabColor)
 
                 // Underline indicator
                 Rectangle()
-                    .fill(selectedTab == tab ? AccessibleColors.primaryInteractive : Color.clear)
+                    .fill(selectedTab == tab ? DesignSystemColors.link(colorScheme) : Color.clear)
                     .frame(height: 3)
                     .clipShape(Capsule())
             }
@@ -330,84 +330,9 @@ struct IOSCompactPlanningView: View {
     }
 
     private var inactiveTabColor: Color {
-        colorScheme == .dark ? Color.white.opacity(0.72) : .secondary
+        DesignSystemColors.secondaryText(colorScheme)
     }
     
-    // MARK: - Consolidated Header (combines context + summary)
-
-    @ViewBuilder
-    private var consolidatedHeader: some View {
-        VStack(spacing: 16) {
-            // Main stats row
-            HStack(alignment: .top, spacing: 16) {
-                // Total amount (primary)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Monthly Total")
-                        .font(.caption)
-                        .fontWeight(.medium)
-                        .foregroundColor(.secondary)
-
-                    Text(formatAmount(viewModel.adjustedTotal, currency: viewModel.displayCurrency))
-                        .font(.title2)
-                        .fontWeight(.bold)
-                        .foregroundColor(.primary)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    if viewModel.flexAdjustment != 1.0 {
-                        HStack(spacing: 4) {
-                            Text("(\(Int(viewModel.flexAdjustment * 100))% adjusted)")
-                                .font(.caption2)
-                                .foregroundColor(AccessibleColors.secondaryInteractive)
-
-                            Button("Reset") {
-                                Task {
-                                    await viewModel.applyQuickAction(.reset)
-                                }
-                            }
-                            .font(.caption2)
-                            .foregroundColor(AccessibleColors.primaryInteractive)
-                        }
-                    }
-                }
-
-                Spacer()
-
-                // Goals count
-                VStack(alignment: .center, spacing: 4) {
-                    Text("Goals")
-                        .font(.caption)
-                        .fontWeight(.medium)
-                        .foregroundColor(.secondary)
-
-                    Text("\(viewModel.statistics.totalGoals)")
-                        .font(.title2)
-                        .fontWeight(.bold)
-                }
-
-                // Next deadline (with year)
-                if let deadline = viewModel.statistics.shortestDeadline {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        Text("Next Due")
-                            .font(.caption)
-                            .fontWeight(.medium)
-                            .foregroundColor(.secondary)
-
-                        Text(deadline, format: .dateTime.month(.abbreviated).day().year())
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                }
-            }
-
-            // Status summary row with icons (accessible)
-            statusSummaryRow
-        }
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
     @ViewBuilder
     private var compactConsolidatedHeader: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -419,15 +344,13 @@ struct IOSCompactPlanningView: View {
                         .foregroundColor(.secondary)
 
                     Text(formatAmount(viewModel.adjustedTotal, currency: viewModel.displayCurrency))
-                        .font(.title3)
-                        .fontWeight(.bold)
-                        .foregroundColor(.primary)
-                        .fixedSize(horizontal: true, vertical: false)
+                        .designSystemAmount(.title3.bold())
+                        .fixedSize(horizontal: false, vertical: true)
 
                     if viewModel.flexAdjustment != 1.0 {
                         Text("\(Int(viewModel.flexAdjustment * 100))% adjusted")
                             .font(.caption2)
-                            .foregroundColor(AccessibleColors.secondaryInteractive)
+                            .foregroundColor(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
 
@@ -452,10 +375,7 @@ struct IOSCompactPlanningView: View {
                 statusSummaryRow
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .designSystemCard()
     }
 
     // MARK: - Status Summary Row (replaces legend)
@@ -468,7 +388,7 @@ struct IOSCompactPlanningView: View {
                     icon: "checkmark",
                     count: viewModel.statistics.onTrackCount,
                     label: "On Track",
-                    color: AccessibleColors.success
+                    color: DesignSystemColors.success(colorScheme)
                 )
             }
 
@@ -477,7 +397,7 @@ struct IOSCompactPlanningView: View {
                     icon: "exclamationmark",
                     count: viewModel.statistics.attentionCount,
                     label: "Attention",
-                    color: AccessibleColors.warning
+                    color: DesignSystemColors.warning(colorScheme)
                 )
             }
 
@@ -486,7 +406,7 @@ struct IOSCompactPlanningView: View {
                     icon: "exclamationmark.triangle.fill",
                     count: viewModel.statistics.criticalCount,
                     label: "Critical",
-                    color: AccessibleColors.error
+                    color: DesignSystemColors.error(colorScheme)
                 )
             }
 
@@ -511,7 +431,7 @@ struct IOSCompactPlanningView: View {
         .foregroundColor(color)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(color.opacity(0.1))
+        .background(color.opacity(colorScheme == .dark ? 0.18 : 0.10))
         .clipShape(Capsule())
         .accessibilityLabel("\(count) goals \(label.lowercased())")
     }
@@ -592,7 +512,7 @@ struct IOSCompactPlanningView: View {
                             Text("\(Int(viewModel.flexAdjustment * 100))%")
                                 .font(.title2)
                                 .fontWeight(.bold)
-                                .foregroundColor(AccessibleColors.primaryInteractive)
+                                .foregroundColor(DesignSystemColors.link(colorScheme))
                             if viewModel.hasBudget {
                                 Text("of budget \(formatAmount(viewModel.budgetAmount, currency: viewModel.budgetCurrency))")
                                     .font(.caption2)
@@ -619,7 +539,7 @@ struct IOSCompactPlanningView: View {
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
-                    .accentColor(AccessibleColors.primaryInteractive)
+                    .tint(DesignSystemColors.link(colorScheme))
 
                     Text("Drag to adjust payment amounts. Protected goals won't be reduced.")
                         .font(.caption)
@@ -637,7 +557,7 @@ struct IOSCompactPlanningView: View {
                                 Text(formatAmount(viewModel.adjustedTotal, currency: viewModel.displayCurrency))
                                     .font(.title3)
                                     .fontWeight(.bold)
-                                    .foregroundColor(AccessibleColors.primaryInteractive)
+                                    .foregroundColor(DesignSystemColors.link(colorScheme))
                             }
 
                             Spacer()
@@ -651,18 +571,16 @@ struct IOSCompactPlanningView: View {
                                     Text("\(viewModel.affectedGoalsCount)")
                                         .font(.title3)
                                         .fontWeight(.bold)
-                                        .foregroundColor(viewModel.flexAdjustment < 1.0 ? AccessibleColors.warning : AccessibleColors.success)
+                                        .foregroundColor(viewModel.flexAdjustment < 1.0 ? DesignSystemColors.warning(colorScheme) : DesignSystemColors.success(colorScheme))
                                 }
                             }
                         }
                         .padding()
-                        .background(AccessibleColors.primaryInteractive.opacity(0.05))
+                        .background(DesignSystemColors.info(colorScheme).opacity(0.10))
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                 }
-                .padding()
-                .background(.regularMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .designSystemCard()
 
                 // Quick Actions
                 quickActionsGrid
@@ -736,7 +654,7 @@ struct IOSCompactPlanningView: View {
             VStack(spacing: 8) {
                 Image(systemName: action.systemImage)
                     .font(.title2)
-                    .foregroundColor(AccessibleColors.primaryInteractive)
+                    .foregroundColor(DesignSystemColors.link(colorScheme))
                 
                 Text(action.title)
                     .font(.subheadline)
@@ -749,11 +667,9 @@ struct IOSCompactPlanningView: View {
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
-            .padding()
-            .background(.regularMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, 6)
         }
-        .buttonStyle(.plain)
+        .designSystemSecondaryButton()
     }
     
     @ViewBuilder
@@ -767,15 +683,13 @@ struct IOSCompactPlanningView: View {
                 .foregroundColor(.secondary)
             
             HStack(spacing: 16) {
-                statusBadge("On Track", count: viewModel.statistics.onTrackCount, color: AccessibleColors.success)
-                statusBadge("Attention", count: viewModel.statistics.attentionCount, color: AccessibleColors.warning)
-                statusBadge("Critical", count: viewModel.statistics.criticalCount, color: AccessibleColors.error)
+                statusBadge("On Track", count: viewModel.statistics.onTrackCount, color: DesignSystemColors.success(colorScheme))
+                statusBadge("Attention", count: viewModel.statistics.attentionCount, color: DesignSystemColors.warning(colorScheme))
+                statusBadge("Critical", count: viewModel.statistics.criticalCount, color: DesignSystemColors.error(colorScheme))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .designSystemCard()
     }
     
     @ViewBuilder
@@ -805,9 +719,7 @@ struct IOSCompactPlanningView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .designSystemCard()
     }
     
     @ViewBuilder
@@ -859,9 +771,7 @@ struct IOSCompactPlanningView: View {
             metricRow("Completion Rate", value: "\(Int(Double(viewModel.statistics.completedCount) / Double(max(1, viewModel.statistics.totalGoals)) * 100))%")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding()
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .designSystemCard()
     }
     
     @ViewBuilder
@@ -1060,6 +970,7 @@ struct MacOSPlanningView: View {
     let onAddGoal: (() -> Void)?
     @Environment(\.modelContext) private var modelContext
     #if os(macOS)
+    @Environment(\.colorScheme) private var colorScheme
     @State private var displayedMonth: String?
     @State private var showsCompactControls = false
     #endif
@@ -1103,13 +1014,13 @@ struct MacOSPlanningView: View {
                 }
             }
         }
-        .background(SystemBackgrounds.base)
+        .background(DesignSystemColors.canvas(colorScheme))
         .overlay(alignment: .topTrailing) {
             if viewModel.isLoading && !isLoadingMonth {
                 ProgressView()
                     .controlSize(.small)
                     .padding(8)
-                    .background(.background, in: Circle())
+                    .background(DesignSystemColors.elevatedSurface(colorScheme), in: Circle())
                     .padding(8)
                     .accessibilityLabel("Updating monthly requirements")
                     .allowsHitTesting(false)
@@ -1232,30 +1143,32 @@ private struct PlanningRequirementsEmptyState: View {
     let onRefresh: @Sendable () async -> Void
 
     var body: some View {
-        EmptyStateView(
-            icon: "target",
-            title: "No Active Goals",
-            description: "Create savings goals to see monthly requirements for this month.",
-            primaryAction: EmptyStateAction(
-                title: "Add Goal",
-                icon: "plus",
-                color: AccessibleColors.primaryInteractive,
-                accessibilityIdentifier: "planning.empty.addGoal"
-            ) {
-                onAddGoal?()
-            },
-            secondaryAction: EmptyStateAction(
-                title: "Refresh",
-                icon: "arrow.clockwise",
-                color: AccessibleColors.primaryInteractive,
-                accessibilityIdentifier: "planning.empty.refresh"
-            ) {
-                Task {
-                    await onRefresh()
+        VStack(spacing: 8) {
+            EmptyStateView(
+                icon: "target",
+                title: "No Active Goals",
+                description: "Create savings goals to see monthly requirements for this month.",
+                illustration: .goal
+            )
+
+            VStack(spacing: 8) {
+                if let onAddGoal {
+                    Button(action: onAddGoal) {
+                        Label("Add Goal", systemImage: "plus")
+                    }
+                    .designSystemSecondaryButton()
+                    .accessibilityIdentifier("planning.empty.addGoal")
                 }
-            },
-            illustration: .goal
-        )
+
+                Button {
+                    Task { await onRefresh() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .designSystemSecondaryButton()
+                .accessibilityIdentifier("planning.empty.refresh")
+            }
+        }
     }
 }
 
@@ -1264,6 +1177,7 @@ private struct PlanningRequirementsEmptyState: View {
 #if os(macOS)
 struct MacOSControlsPanel: View {
     @ObservedObject var viewModel: MonthlyPlanningViewModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showingBudgetSheet = false
     @State private var flexDraft: Double?
     @State private var isEditingFlexSlider = false
@@ -1294,7 +1208,7 @@ struct MacOSControlsPanel: View {
         }
         .padding()
         .disabled(viewModel.isLoading)
-        .background(SystemBackgrounds.base)
+        .background(DesignSystemColors.canvas(colorScheme))
         // NAV-MOD: MOD-02
         .sheet(isPresented: $showingBudgetSheet) {
             BudgetCalculatorSheet(viewModel: viewModel)
@@ -1320,7 +1234,7 @@ struct MacOSControlsPanel: View {
                 }
             }
         }
-        .modifier(PlanningControlsCard())
+        .designSystemCard()
     }
     
     @ViewBuilder
@@ -1328,7 +1242,7 @@ struct MacOSControlsPanel: View {
         HStack {
             Text(title)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             Spacer()
             Text(value)
                 .font(.subheadline)
@@ -1367,6 +1281,7 @@ struct MacOSControlsPanel: View {
                 }
             ) { Text("Payment Adjustment") }
             .labelsHidden()
+            .tint(DesignSystemColors.link(colorScheme))
             .accessibilityIdentifier("planning.mac.paymentAdjustment")
             .onChange(of: viewModel.planningMonthLabel) { _, _ in
                 flexCommitID = nil
@@ -1379,11 +1294,11 @@ struct MacOSControlsPanel: View {
                 Text("150%")
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
             summaryRow("Flexible Goals", value: viewModel.affectedGoalsCount.formatted())
         }
-        .modifier(PlanningControlsCard())
+        .designSystemCard()
     }
 
     private var adjustment: Double {
@@ -1427,12 +1342,12 @@ struct MacOSControlsPanel: View {
                         Label(action.title, systemImage: action.systemImage)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(.bordered)
+                    .designSystemSecondaryButton()
                     .help(action.description)
                 }
             }
         }
-        .modifier(PlanningControlsCard())
+        .designSystemCard()
     }
     
     @ViewBuilder
@@ -1443,13 +1358,13 @@ struct MacOSControlsPanel: View {
 
             let statistics = viewModel.statistics
             VStack(alignment: .leading, spacing: 8) {
-                statisticRow("On Track", count: statistics.onTrackCount, color: AccessibleColors.success)
-                statisticRow("Need Attention", count: statistics.attentionCount, color: AccessibleColors.warning)
-                statisticRow("Critical", count: statistics.criticalCount, color: AccessibleColors.error)
-                statisticRow("Completed", count: statistics.completedCount, color: AccessibleColors.success)
+                statisticRow("On Track", count: statistics.onTrackCount, color: DesignSystemColors.success(colorScheme))
+                statisticRow("Need Attention", count: statistics.attentionCount, color: DesignSystemColors.warning(colorScheme))
+                statisticRow("Critical", count: statistics.criticalCount, color: DesignSystemColors.error(colorScheme))
+                statisticRow("Completed", count: statistics.completedCount, color: DesignSystemColors.success(colorScheme))
             }
         }
-        .modifier(PlanningControlsCard())
+        .designSystemCard()
     }
     
     @ViewBuilder
@@ -1473,17 +1388,6 @@ struct MacOSControlsPanel: View {
     
     private func formatAmount(_ amount: Double, currency: String) -> String {
         CurrencyFormatter.format(amount: amount, currency: currency)
-    }
-}
-
-private struct PlanningControlsCard: ViewModifier {
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: VisualComponentTokens.planningCardCornerRadius)
-        content
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(AccessibleColors.surfaceSubtle, in: shape)
-            .overlay { shape.strokeBorder(VisualComponentTokens.financeSurfaceStroke) }
     }
 }
 #endif

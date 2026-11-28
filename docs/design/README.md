@@ -46,7 +46,7 @@ Status foreground values by appearance:
 | Surface | Design rule |
 |---|---|
 | Goals and Goal Dashboard | The Goals summary uses complete active-goal balances in the selected display currency and shows an unavailable state if calculation fails. The Goal Dashboard uses the featured card, shared progress ring, and amber next action. Keep the [module order and recovery actions](../GOAL_DASHBOARD.md). |
-| Monthly Planning and execution | Use the summary, warning, row, and action roles together. Keep the current planning and contribution-tracking behavior, including the sticky action area where applicable. |
+| Monthly Planning and execution | Monthly Planning uses the featured budget summary, standard cards and rows, and the amber tracking action. Native controls handle budget editing, adjustments, and confirmations. Keep the sticky dock above navigation and preserve the contribution-tracking behavior. |
 | Log Contribution and related forms | Keep the selected asset visible and preserve amount, date, validation, and retry behavior. Use shared form and sheet roles and one filled amber Save button. Keep native date selection, keyboard focus, and Cancel. |
 | Portfolio Dashboard and Cash Flow | Use the same summary, amount, and action roles across shared dashboard content and Cash Flow. Status styling continues to communicate the financial state. |
 | iOS and iPadOS | Use the native navigation, tab bars, toolbar actions, keyboard, and sheets. The app owns the root destinations and adaptive presentation. |

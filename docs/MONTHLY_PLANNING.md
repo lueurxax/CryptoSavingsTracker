@@ -13,6 +13,8 @@
 
 ## Overview
 
+On iOS and macOS, Monthly Planning uses the shared Midnight and Amber cards, amounts, status colors, and controls. The featured budget summary opens the budget calculator. Each goal row shows the planned amount and its status alongside the existing adjustment actions. The amber **Start Tracking** action stays in the dock. On compact iPhone screens it collapses as you scroll, and on Mac it stays expanded.
+
 ### Cash planning on iOS and macOS
 
 Open **Cash plan** in Monthly Planning to enter everyday spending through a date, count EUR cash and review past cash operations. The forecast shows physical cash separately from designated USDT. The monthly execution record continues to determine when the contribution period closes.
