@@ -13,15 +13,24 @@ struct DashboardCashSpendingCard: View {
         let ledger = CashFlowLedger.projected(in: context)
         let data = CashSpendingData(assets: assets, ledger: ledger)
         if !revisions.isEmpty || assets.contains(where: { $0.isManualFiatCash || $0.isCrypto }) {
-            CashFlowHero(
-                title: "Cash available to spend",
-                amount: data.availableText(locale: locale),
-                icon: .cash
-            )
-            Button("View cash plan") { showsPlan = true }
-                .buttonStyle(.bordered)
-                .accessibilityIdentifier("dashboardCashPlan")
-                .sheet(isPresented: $showsPlan) { CashSpendingSheet() }
+            VStack(alignment: .leading, spacing: 12) {
+                CashFlowValue(
+                    title: "Cash available to spend",
+                    amount: data.availableText(locale: locale),
+                    icon: .cash,
+                    amountFont: .title2.bold()
+                )
+                .accessibilityElement(children: .combine)
+
+                Button("View cash plan") { showsPlan = true }
+                    .designSystemSecondaryButton()
+                    .accessibilityIdentifier("dashboardCashPlan")
+            }
+            .designSystemCard()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("portfolioCashCard")
+            // NAV-MOD: MOD-01
+            .sheet(isPresented: $showsPlan) { CashSpendingSheet() }
         }
     }
 }

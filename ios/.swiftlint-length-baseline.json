@@ -120,21 +120,6 @@
     }
   },
   {
-    "text": "}",
-    "violation": {
-      "location": {
-        "character": 1,
-        "file": "/ios/CryptoSavingsTracker/Views/DashboardView.swift",
-        "line": 1040
-      },
-      "reason": "File should contain 1000 lines or less: currently contains 1040",
-      "ruleDescription": "Files should not span too many lines.",
-      "ruleIdentifier": "file_length",
-      "ruleName": "File Length",
-      "severity": "error"
-    }
-  },
-  {
     "text": "struct EditGoalView: View {",
     "violation": {
       "location": {

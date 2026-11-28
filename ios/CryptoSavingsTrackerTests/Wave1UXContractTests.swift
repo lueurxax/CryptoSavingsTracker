@@ -336,6 +336,7 @@ struct Wave1UXContractTests {
         let root = repositoryRoot()
         let goalDashboardScreen = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift")
         let dashboardView = try readSource(root, "ios/CryptoSavingsTracker/Views/DashboardView.swift")
+        let activityCards = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/PortfolioActivityCards.swift")
 
         #expect(!goalDashboardScreen.contains("print("))
         #expect(goalDashboardScreen.contains("Forecast data is unavailable right now."))
@@ -344,8 +345,8 @@ struct Wave1UXContractTests {
         #expect(goalDashboardScreen.contains(#"moduleRecoveryButton(title: "Refresh Forecast", actionID: "refresh_data")"#))
         #expect(goalDashboardScreen.contains(#"case "retry_data_sync", "refresh_data":"#))
         #expect(goalDashboardScreen.contains("forecastExplainabilityRows"))
-        #expect(dashboardView.contains("Activity unavailable"))
-        #expect(dashboardView.contains("Retry when rates are available."))
+        #expect(activityCards.contains("Activity unavailable"))
+        #expect(activityCards.contains("Retry when rates are available."))
         #expect(dashboardView.contains(".refreshable"))
     }
 
@@ -372,6 +373,8 @@ struct Wave1UXContractTests {
     func wave1SurfacesUseSemanticNeutralColorTokens() throws {
         let root = repositoryRoot()
         let dashboardView = try readSource(root, "ios/CryptoSavingsTracker/Views/DashboardView.swift")
+        let overviewCards = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/PortfolioOverviewCards.swift")
+        let activityCards = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/PortfolioActivityCards.swift")
         let goalDashboardScreen = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift")
         let budgetSummaryCard = try readSource(root, "ios/CryptoSavingsTracker/Views/Planning/BudgetSummaryCard.swift")
         let planningContainer = try readSource(
@@ -384,9 +387,11 @@ struct Wave1UXContractTests {
         )
 
         #expect(!dashboardView.contains("Color.gray.opacity("))
-        #expect(dashboardView.contains("AccessibleColors.surfaceSubtle"))
-        #expect(dashboardView.contains("AccessibleColors.primaryInteractive"))
-        #expect(dashboardView.contains("VisualComponentTokens.financeSurfaceStroke"))
+        #expect(dashboardView.contains("DesignSystemColors.canvas(colorScheme)"))
+        #expect(dashboardView.contains(".buttonStyle(DesignSystemPrimaryButtonStyle())"))
+        #expect(dashboardView.contains(".designSystemSecondaryButton()"))
+        #expect(overviewCards.contains(".designSystemCard(.featured)"))
+        #expect(activityCards.contains(".designSystemCard()"))
 
         #expect(!goalDashboardScreen.contains("Color.gray.opacity("))
         #expect(goalDashboardScreen.contains(".designSystemCard(role)"))

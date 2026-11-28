@@ -11,7 +11,7 @@ Reviewed 2026-11-28 against the Apple app and the restored v1 checks on main. Th
 | Log Contribution | `AddTransactionView` is the first form migrated to shared SwiftUI surfaces and controls. It keeps the selected asset visible, uses one amber Save action, and retains native `DatePicker`, focus, and Cancel. The flow from goal details passed on iOS and macOS. | Cover the remaining entry routes and accessibility states during wider adoption. |
 | Goal Dashboard and goal detail | The toolbar opens the Goal Dashboard from details. The dashboard uses shared cards, a progress ring, and primary and secondary actions. Existing scene-model states provide the copy and recovery routes. | Migrate the remaining detail forms. |
 | Planning and execution | Monthly Planning uses shared SwiftUI roles for budget and tracking controls. Monthly Execution uses the featured summary, shared goal progress and contribution actions. Plan History uses the same roles for frozen month totals, goal progress, and completion events. | Verify additional history states and accessibility configurations on Apple platforms. |
-| Portfolio Dashboard and Cash Flow | Cash Flow consumes the shared SwiftUI colors, surfaces, actions, and financial emphasis. `DashboardView` embeds its hero among v1 cards. | Migrate the rest of Portfolio Dashboard and verify Cash Flow edit and recovery states. |
+| Portfolio Dashboard and Cash Flow | The portfolio opens with a featured balance summary and a contextual next step. Cash, goal, trend, and activity cards use shared SwiftUI roles. The cash plan action sits in its own card. | Verify further Cash Flow edit and recovery states. |
 | Settings, onboarding, assets, and history | Existing form, row, dialog, and status treatments vary by feature. | Apply the component roles to these flows and to their reachable subflows, including Family Access and Sync. Preserve platform controls and the current feature boundaries. |
 | Android | The app uses Material 3. With dynamic color enabled, the scheme follows the system. The fixed scheme uses blue primary. The tracked `origin/main` fixed the conflated Goal Dashboard status colors found in the local checkout. | Adapt the shared roles in the Android theme and reusable components. Keep distinct financial statuses in both fixed and dynamic modes. Verify the core flows on Android as a follow-up. |
 
@@ -24,7 +24,7 @@ Reviewed 2026-11-28 against the Apple app and the restored v1 checks on main. Th
 ## Adoption order and completion
 
 1. Use the shared Apple primitives now consumed by Cash Flow and Log Contribution. Extend them as the remaining flows require additional roles and states.
-2. Migrate the remaining Portfolio Dashboard, Settings/Sync/Family, onboarding, and asset/transaction flows. Inventory reachable routes and states, including auxiliary screens and feature-gated surfaces.
+2. Migrate the remaining Settings/Sync/Family, onboarding, and asset/transaction flows. Inventory reachable routes and states, including auxiliary screens and feature-gated surfaces.
 3. Verify Apple on iPhone, iPad, and macOS. Capture light and dark states, and exercise larger text, increased contrast, Reduce Transparency, Reduce Motion, VoiceOver, and keyboard navigation where supported. Check task completion, visible status cues, and consistency through forms and recovery.
 4. Carry the semantic roles into Material 3 and verify Android independently in both appearances and both color modes.
 
