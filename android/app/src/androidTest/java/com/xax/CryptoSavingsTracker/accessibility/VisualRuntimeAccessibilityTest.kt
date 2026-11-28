@@ -3,7 +3,9 @@ package com.xax.CryptoSavingsTracker.accessibility
 import android.content.Context
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -12,18 +14,25 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.xax.CryptoSavingsTracker.MainActivity
+import com.xax.CryptoSavingsTracker.data.local.database.dao.ExecutionRecordDao
 import com.xax.CryptoSavingsTracker.data.local.database.dao.GoalDao
+import com.xax.CryptoSavingsTracker.data.local.database.dao.MonthlyPlanDao
 import com.xax.CryptoSavingsTracker.data.local.database.entity.GoalEntity
+import com.xax.CryptoSavingsTracker.data.local.database.entity.MonthlyExecutionRecordEntity
+import com.xax.CryptoSavingsTracker.data.local.database.entity.MonthlyPlanEntity
+import com.xax.CryptoSavingsTracker.domain.model.ExecutionStatus
 import com.xax.CryptoSavingsTracker.presentation.onboarding.ONBOARDING_COMPLETED_KEY
 import com.xax.CryptoSavingsTracker.presentation.onboarding.ONBOARDING_PREFS_NAME
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -32,6 +41,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 @HiltAndroidTest
@@ -59,6 +71,12 @@ class VisualRuntimeAccessibilityTest {
     @Inject
     lateinit var goalDao: GoalDao
 
+    @Inject
+    lateinit var monthlyPlanDao: MonthlyPlanDao
+
+    @Inject
+    lateinit var executionRecordDao: ExecutionRecordDao
+
     @Before
     fun setUp() {
         hiltRule.inject()
@@ -70,6 +88,46 @@ class VisualRuntimeAccessibilityTest {
         assertPlanningFlowContract()
         assertDashboardFlowContract()
         assertSettingsFlowContract()
+    }
+
+    @Test
+    fun planning_opens_execution_and_allows_cancel_when_progress_is_unavailable() {
+        val recordId = "unavailable-execution"
+        runBlocking {
+            val month = YearMonth.now(ZoneOffset.UTC).toString()
+            val plan = MonthlyPlanEntity(id = "unavailable-plan", monthLabel = month, status = "executing")
+            val startedAt = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(3)
+            monthlyPlanDao.insert(plan)
+            // Leave snapshots absent so attribution is unavailable after the grace period.
+            executionRecordDao.insert(
+                MonthlyExecutionRecordEntity(
+                    id = recordId,
+                    planId = plan.id,
+                    monthLabel = month,
+                    status = ExecutionStatus.EXECUTING.rawValue,
+                    startedAtUtcMillis = startedAt,
+                    canUndoUntilUtcMillis = startedAt + TimeUnit.DAYS.toMillis(1)
+                )
+            )
+        }
+
+        composeRule.onNode(hasText("Planning") and hasClickAction()).performClick()
+        val activeExecution = hasContentDescription("Execution (Active)") and hasClickAction()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(activeExecution).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(activeExecution).performClick()
+
+        waitForTag("execution_progress_unavailable")
+        composeRule.onNodeWithText("Monthly Execution").assertIsDisplayed()
+        composeRule.onNodeWithTag("execution_progress_unavailable").assertIsDisplayed()
+        composeRule.onAllNodesWithText("goals funded").assertCountEquals(0)
+        composeRule.onNodeWithText("Finish", substring = true).assertIsNotEnabled()
+        composeRule.onNodeWithText("Cancel tracking").assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Not Started").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(ExecutionStatus.DRAFT.rawValue, runBlocking { executionRecordDao.getRecordById(recordId)?.status })
     }
 
     private fun assertPlanningFlowContract() {

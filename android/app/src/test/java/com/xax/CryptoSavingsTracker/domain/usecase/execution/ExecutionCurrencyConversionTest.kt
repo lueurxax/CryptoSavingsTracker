@@ -5,7 +5,7 @@ import com.google.common.truth.Truth.assertThat
 import com.xax.CryptoSavingsTracker.domain.model.*
 import com.xax.CryptoSavingsTracker.domain.repository.*
 import com.xax.CryptoSavingsTracker.presentation.execution.ExecutionViewModel
-import com.xax.CryptoSavingsTracker.presentation.planning.MonthlyExecutionViewModel
+import com.xax.CryptoSavingsTracker.presentation.common.DeadlineTimeSource
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -35,6 +35,24 @@ class ExecutionCurrencyConversionTest {
         assertThat(progress.getValue("usd-goal").contributed).isWithin(0.000001).of(220.0)
         assertThat(progress.getValue("eur-goal").contributed).isWithin(0.000001).of(180.0)
         assertThat(progress.values.all { it.isFulfilled }).isTrue()
+    }
+
+    @Test
+    fun `mixed goal currencies do not expose a monetary summary currency`() = runTest {
+        val fixture = Fixture()
+        val goals = fixture.session.sessionForRecord("record", START).first()
+        val mixed = ExecutionSession(fixture.record.value, goals)
+        assertThat(mixed.summaryCurrency).isNull()
+        assertThat(mixed.totalPlanned).isNull()
+        assertThat(mixed.totalContributed).isNull()
+
+        val usd = goals.first { it.snapshot.currency == "USD" }
+        val single = mixed.copy(goals = listOf(usd))
+        assertThat(single.summaryCurrency).isEqualTo("USD")
+        val sameCurrency = mixed.copy(
+            goals = listOf(usd, usd.copy(snapshot = usd.snapshot.copy(currency = "usd")))
+        )
+        assertThat(sameCurrency.summaryCurrency).isEqualTo("USD")
     }
 
     @Test
@@ -162,7 +180,7 @@ class ExecutionCurrencyConversionTest {
     }
 
     @Test
-    fun `explicit refresh retries legacy FX with unchanged inputs and ends loading`() = runTest {
+    fun `explicit refresh restores live execution after legacy FX backfill recovers without new inputs`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
@@ -170,8 +188,9 @@ class ExecutionCurrencyConversionTest {
             fixture.record.value = fixture.record.value.copy(legacyRateSnapshotPending = true)
             coEvery { fixture.legacyBackfill.resolve(any(), any(), any()) } throws
                 MissingExecutionAssetRateException("btc", "USD")
-            val viewModel = MonthlyExecutionViewModel(fixture.session, mockk(), fixture.complete, mockk(), mockk())
+            val viewModel = fixture.executionViewModel()
             store.put("execution", viewModel)
+            backgroundScope.launch { viewModel.uiState.collect {} }
             runCurrent()
             assertThat(viewModel.uiState.value.isProgressAvailable).isFalse()
             assertThat(viewModel.uiState.value.canComplete).isFalse()
@@ -183,9 +202,10 @@ class ExecutionCurrencyConversionTest {
 
             assertThat(viewModel.uiState.value.isProgressAvailable).isTrue()
             assertThat(viewModel.uiState.value.canComplete).isTrue()
-            assertThat(viewModel.uiState.value.goalProgress.first { it.snapshot.currency == "USD" }.contributed)
+            val restored = checkNotNull(viewModel.uiState.value.session)
+            assertThat(restored.goals.first { it.snapshot.currency == "USD" }.contributed)
                 .isWithin(0.000001).of(220.0)
-            assertThat(viewModel.uiState.value.isLoading).isFalse()
+            assertThat(viewModel.uiState.value.isBusy).isFalse()
         } finally {
             store.clear()
             runCurrent()
@@ -198,27 +218,18 @@ class ExecutionCurrencyConversionTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
-            val fixture = Fixture()
-            val completedRepository = mockk<CompletedExecutionRepository>()
-            every { completedRepository.getAll() } returns flowOf(emptyList())
-            val settings = mockk<MonthlyPlanningSettings>()
-            every { settings.executionDisplayCurrency } returns "USD"
-            val goals = mockk<GoalRepository>()
-            every { goals.getActiveGoals() } returns flowOf(emptyList())
-            val viewModel = ExecutionViewModel(
-                startExecutionUseCase = mockk(), getExecutionSessionUseCase = fixture.session,
-                completeExecutionUseCase = fixture.complete, undoExecutionUseCase = mockk(),
-                undoStartExecutionUseCase = mockk(), completedExecutionRepository = completedRepository,
-                monthlyPlanningSettings = settings,
-                executionContributionCalculator = ExecutionContributionCalculatorUseCase(),
-                getAssetsUseCase = mockk(), allocationRepository = mockk(), goalRepository = goals,
-                deadlineTimeSource = com.xax.CryptoSavingsTracker.presentation.common.DeadlineTimeSource()
-            )
+            val fixture = Fixture(usdRequired = 310.0, eurRequired = 240.0)
+            val viewModel = fixture.executionViewModel()
             store.put("execution", viewModel)
             val job = backgroundScope.launch { viewModel.uiState.collect {} }
             runCurrent()
 
-            assertThat(viewModel.uiState.value.session?.goals).hasSize(2)
+            val state = viewModel.uiState.value
+            assertThat(state.session?.goals).hasSize(2)
+            assertThat(state.session?.totalsCurrency).isNull()
+            assertThat(state.remainingCurrencyByGoalId).containsExactly("usd-goal", "USD", "eur-goal", "USD")
+            assertThat(checkNotNull(state.totalRemainingDisplay)).isWithin(0.000001).of(165.0)
+            assertThat(state.hasRateConversionWarning).isFalse()
             verify(exactly = 1) { fixture.executionRates.getByRecordId("record") }
             coVerify(exactly = 0) { fixture.rates.fetchRate(any(), any()) }
             job.cancel()
@@ -229,7 +240,7 @@ class ExecutionCurrencyConversionTest {
         }
     }
 
-    private class Fixture {
+    private class Fixture(usdRequired: Double = 200.0, eurRequired: Double = 150.0) {
         val records = mockk<ExecutionRecordRepository>(relaxed = true)
         val events = mockk<CompletionEventRepository>(relaxed = true)
         val record = MutableStateFlow(ExecutionRecord(
@@ -253,10 +264,33 @@ class ExecutionCurrencyConversionTest {
         val session: GetExecutionSessionUseCase
         val complete: CompleteExecutionUseCase
 
+        fun executionViewModel(): ExecutionViewModel {
+            val completedRepository = mockk<CompletedExecutionRepository>()
+            every { completedRepository.getAll() } returns flowOf(emptyList())
+            val settings = mockk<MonthlyPlanningSettings>()
+            every { settings.executionDisplayCurrency } returns "USD"
+            val goals = mockk<GoalRepository>()
+            every { goals.getActiveGoals() } returns flowOf(emptyList())
+            return ExecutionViewModel(
+                startExecutionUseCase = mockk(),
+                getExecutionSessionUseCase = session,
+                completeExecutionUseCase = complete,
+                undoExecutionUseCase = mockk(),
+                undoStartExecutionUseCase = mockk(),
+                completedExecutionRepository = completedRepository,
+                monthlyPlanningSettings = settings,
+                executionContributionCalculator = ExecutionContributionCalculatorUseCase(),
+                getAssetsUseCase = mockk(),
+                allocationRepository = mockk(),
+                goalRepository = goals,
+                deadlineTimeSource = DeadlineTimeSource()
+            )
+        }
+
         init {
             val snapshots = mockk<ExecutionSnapshotRepository>()
             every { snapshots.getByRecordId("record") } returns MutableStateFlow(listOf(
-                snapshot("usd-goal", "USD", 200.0), snapshot("eur-goal", "EUR", 150.0)
+                snapshot("usd-goal", "USD", usdRequired), snapshot("eur-goal", "EUR", eurRequired)
             ))
             val txRepository = mockk<TransactionRepository>()
             every { txRepository.getAllTransactions() } returns transactions

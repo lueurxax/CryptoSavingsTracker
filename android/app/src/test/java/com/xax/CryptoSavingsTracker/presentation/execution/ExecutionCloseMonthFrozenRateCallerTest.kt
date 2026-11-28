@@ -1,6 +1,7 @@
 package com.xax.CryptoSavingsTracker.presentation.execution
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import com.google.common.truth.Truth.assertThat
 import com.xax.CryptoSavingsTracker.domain.model.Asset
 import com.xax.CryptoSavingsTracker.domain.model.CompletedExecution
@@ -19,14 +20,11 @@ import com.xax.CryptoSavingsTracker.domain.usecase.allocation.AddAllocationUseCa
 import com.xax.CryptoSavingsTracker.domain.usecase.allocation.AllocationValidationService
 import com.xax.CryptoSavingsTracker.domain.usecase.allocation.AssetAllocationStatus
 import com.xax.CryptoSavingsTracker.domain.usecase.allocation.UpdateAllocationUseCase
-import com.xax.CryptoSavingsTracker.domain.usecase.asset.GetAssetsUseCase
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.CompleteExecutionUseCase
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.ExecutionContributionCalculatorUseCase
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.ExecutionGoalProgress
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.ExecutionSession
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.GetExecutionSessionUseCase
-import com.xax.CryptoSavingsTracker.domain.usecase.execution.StartExecutionUseCase
-import com.xax.CryptoSavingsTracker.domain.usecase.execution.UndoExecutionUseCase
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.UndoStartExecutionUseCase
 import com.xax.CryptoSavingsTracker.presentation.assets.AssetSharingViewModel
 import com.xax.CryptoSavingsTracker.presentation.common.DeadlineTimeSource
@@ -39,11 +37,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -79,31 +79,7 @@ class ExecutionCloseMonthFrozenRateCallerTest {
 
             try {
                 val session = session(assetRates = frozenRates())
-                val sessions = mockk<GetExecutionSessionUseCase>()
-                every { sessions.currentExecuting() } returns flowOf(session)
-                val settings = mockk<MonthlyPlanningSettings>()
-                every { settings.executionDisplayCurrency } returns "USD"
-                val completed = mockk<CompletedExecutionRepository>()
-                every { completed.getAll() } returns flowOf(emptyList())
-                val goals = mockk<GoalRepository>()
-                every { goals.getActiveGoals() } returns flowOf(emptyList())
-
-                val viewModel = ExecutionViewModel(
-                    startExecutionUseCase = mockk<StartExecutionUseCase>(),
-                    getExecutionSessionUseCase = sessions,
-                    completeExecutionUseCase = mockk<CompleteExecutionUseCase>(),
-                    undoExecutionUseCase = mockk<UndoExecutionUseCase>(),
-                    undoStartExecutionUseCase = mockk<UndoStartExecutionUseCase>(),
-                    completedExecutionRepository = completed,
-                    monthlyPlanningSettings = settings,
-                    executionContributionCalculator = ExecutionContributionCalculatorUseCase(),
-                    getAssetsUseCase = mockk<GetAssetsUseCase>(),
-                    allocationRepository = mockk<AllocationRepository>(),
-                    goalRepository = goals,
-                    deadlineTimeSource = mockk {
-                        every { nowMillis() } answers { testScheduler.currentTime }
-                    }
-                )
+                val viewModel = executionViewModel(flowOf(session))
 
                 val suggestion = viewModel.suggestedContributionAmount(
                     goal = session.goals.single(),
@@ -128,33 +104,8 @@ class ExecutionCloseMonthFrozenRateCallerTest {
                     assetRates = frozenRates(),
                     isProgressAvailable = false
                 )
-                val sessions = mockk<GetExecutionSessionUseCase>()
-                every { sessions.currentExecuting() } returns flowOf(unavailable)
-                val settings = mockk<MonthlyPlanningSettings>()
-                every { settings.executionDisplayCurrency } returns "USD"
-                val completed = mockk<CompletedExecutionRepository>()
-                every { completed.getAll() } returns flowOf(emptyList())
-                val goals = mockk<GoalRepository>()
-                every { goals.getActiveGoals() } returns flowOf(emptyList())
                 val complete = mockk<CompleteExecutionUseCase>(relaxed = true)
-                val timeSource = mockk<DeadlineTimeSource> {
-                    every { nowMillis() } answers { testScheduler.currentTime }
-                }
-
-                val viewModel = ExecutionViewModel(
-                    startExecutionUseCase = mockk<StartExecutionUseCase>(),
-                    getExecutionSessionUseCase = sessions,
-                    completeExecutionUseCase = complete,
-                    undoExecutionUseCase = mockk<UndoExecutionUseCase>(),
-                    undoStartExecutionUseCase = mockk<UndoStartExecutionUseCase>(),
-                    completedExecutionRepository = completed,
-                    monthlyPlanningSettings = settings,
-                    executionContributionCalculator = ExecutionContributionCalculatorUseCase(),
-                    getAssetsUseCase = mockk<GetAssetsUseCase>(),
-                    allocationRepository = mockk<AllocationRepository>(),
-                    goalRepository = goals,
-                    deadlineTimeSource = timeSource
-                )
+                val viewModel = executionViewModel(flowOf(unavailable), completeExecution = complete)
                 uiStateCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                     viewModel.uiState.collect { }
                 }
@@ -181,6 +132,99 @@ class ExecutionCloseMonthFrozenRateCallerTest {
                 Dispatchers.setMain(mainDispatcher)
             }
         }
+
+    @Test
+    fun `unavailable execution can cancel tracking after its persisted grace period`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val expired = session(assetRates = emptyList(), canUndoUntilMillis = 10_000L).record
+            advanceTimeBy(10_001L)
+            val sessions = MutableStateFlow<ExecutionSession?>(
+                ExecutionSession(record = expired, goals = emptyList(), isProgressAvailable = false)
+            )
+            val undoStart = mockk<UndoStartExecutionUseCase>()
+            coEvery { undoStart(expired.id) } answers {
+                sessions.value = null
+                Result.success(Unit)
+            }
+            val complete = mockk<CompleteExecutionUseCase>(relaxed = true)
+            val viewModel = executionViewModel(sessions, completeExecution = complete, undoStart = undoStart)
+            store.put("execution", viewModel)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            runCurrent()
+
+            val state = viewModel.uiState.value
+            assertThat(expired.canUndo(testScheduler.currentTime)).isFalse()
+            assertThat(state.isProgressAvailable).isFalse()
+            assertThat(state.recoveryRequired).isTrue()
+            assertThat(state.canComplete).isFalse()
+            assertThat(state.canUndoStart).isTrue()
+            val unavailable = checkNotNull(state.session)
+            assertThat(unavailable.goals).isEmpty()
+            assertThat(unavailable.totalPlanned).isNull()
+            assertThat(unavailable.totalContributed).isNull()
+            assertThat(state.totalRemainingDisplay).isNull()
+
+            viewModel.completeExecution()
+            runCurrent()
+            assertThat(viewModel.uiState.value.error).contains("progress is unavailable")
+            coVerify(exactly = 0) { complete(any()) }
+
+            viewModel.undoStartExecution()
+            runCurrent()
+            coVerify(exactly = 1) { undoStart(expired.id) }
+            assertThat(viewModel.uiState.value.session).isNull()
+        } finally {
+            store.clear()
+            runCurrent()
+            Dispatchers.setMain(mainDispatcher)
+        }
+    }
+
+    @Test
+    fun `live FX recovery clears conversion errors while preserving unrelated action errors`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
+        try {
+            val healthy = session(assetRates = emptyList())
+            val goal = healthy.goals.single()
+            val unavailable = healthy.copy(
+                goals = listOf(goal.copy(contributed = 0.0, conversionError = "FX unavailable"))
+            )
+            val sessions = MutableStateFlow<ExecutionSession?>(unavailable)
+            val complete = mockk<CompleteExecutionUseCase>()
+            coEvery { complete(healthy.record.id) } returns Result.failure(IllegalStateException("Save failed"))
+            val viewModel = executionViewModel(sessions, completeExecution = complete)
+            store.put("execution", viewModel)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+            runCurrent()
+
+            assertThat(viewModel.uiState.value.session?.goals?.single()?.conversionError).isEqualTo("FX unavailable")
+            assertThat(viewModel.uiState.value.error).isEqualTo("FX unavailable")
+            assertThat(viewModel.uiState.value.canComplete).isFalse()
+
+            sessions.value = healthy
+            runCurrent()
+
+            assertThat(viewModel.uiState.value.session?.goals?.single()?.conversionError).isNull()
+            assertThat(viewModel.uiState.value.canComplete).isTrue()
+            assertThat(viewModel.uiState.value.error).isNull()
+            assertThat(viewModel.uiState.value.session?.totalContributed).isEqualTo(100.0)
+
+            viewModel.completeExecution()
+            runCurrent()
+            assertThat(viewModel.uiState.value.error).isEqualTo("Save failed")
+            sessions.value = healthy.copy(goals = listOf(goal.copy(contributed = 120.0)))
+            runCurrent()
+            assertThat(viewModel.uiState.value.session?.totalContributed).isEqualTo(120.0)
+            assertThat(viewModel.uiState.value.error).isEqualTo("Save failed")
+        } finally {
+            store.clear()
+            runCurrent()
+            Dispatchers.setMain(mainDispatcher)
+        }
+    }
 
     @Test
     fun `asset sharing caller fails closed when frozen rate row is missing`() = runTest {
@@ -248,31 +292,7 @@ class ExecutionCloseMonthFrozenRateCallerTest {
                 val completedRows = MutableStateFlow(
                     listOf(completedExecution(canUndoUntilMillis = twoHours))
                 )
-                val getSession = mockk<GetExecutionSessionUseCase>()
-                every { getSession.currentExecuting() } returns sessions
-                val completed = mockk<CompletedExecutionRepository>()
-                every { completed.getAll() } returns completedRows
-                val settings = mockk<MonthlyPlanningSettings>()
-                every { settings.executionDisplayCurrency } returns "USD"
-                val goals = mockk<GoalRepository>()
-                every { goals.getActiveGoals() } returns flowOf(emptyList())
-                val timeSource = mockk<DeadlineTimeSource>()
-                every { timeSource.nowMillis() } answers { testScheduler.currentTime }
-
-                val viewModel = ExecutionViewModel(
-                    startExecutionUseCase = mockk<StartExecutionUseCase>(),
-                    getExecutionSessionUseCase = getSession,
-                    completeExecutionUseCase = mockk<CompleteExecutionUseCase>(),
-                    undoExecutionUseCase = mockk<UndoExecutionUseCase>(),
-                    undoStartExecutionUseCase = mockk<UndoStartExecutionUseCase>(),
-                    completedExecutionRepository = completed,
-                    monthlyPlanningSettings = settings,
-                    executionContributionCalculator = ExecutionContributionCalculatorUseCase(),
-                    getAssetsUseCase = mockk<GetAssetsUseCase>(),
-                    allocationRepository = mockk<AllocationRepository>(),
-                    goalRepository = goals,
-                    deadlineTimeSource = timeSource
-                )
+                val viewModel = executionViewModel(sessions, completedExecutions = completedRows)
                 uiStateCollector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                     viewModel.uiState.collect { }
                 }
@@ -347,6 +367,38 @@ class ExecutionCloseMonthFrozenRateCallerTest {
         } finally {
             Dispatchers.setMain(mainDispatcher)
         }
+    }
+
+    private fun TestScope.executionViewModel(
+        sessions: Flow<ExecutionSession?>,
+        completeExecution: CompleteExecutionUseCase = mockk(),
+        undoStart: UndoStartExecutionUseCase = mockk(),
+        completedExecutions: Flow<List<CompletedExecution>> = flowOf(emptyList())
+    ): ExecutionViewModel {
+        val sessionUseCase = mockk<GetExecutionSessionUseCase>()
+        every { sessionUseCase.currentExecuting() } returns sessions
+        val completed = mockk<CompletedExecutionRepository>()
+        every { completed.getAll() } returns completedExecutions
+        val settings = mockk<MonthlyPlanningSettings>()
+        every { settings.executionDisplayCurrency } returns "USD"
+        val goals = mockk<GoalRepository>()
+        every { goals.getActiveGoals() } returns flowOf(emptyList())
+        return ExecutionViewModel(
+            startExecutionUseCase = mockk(),
+            getExecutionSessionUseCase = sessionUseCase,
+            completeExecutionUseCase = completeExecution,
+            undoExecutionUseCase = mockk(),
+            undoStartExecutionUseCase = undoStart,
+            completedExecutionRepository = completed,
+            monthlyPlanningSettings = settings,
+            executionContributionCalculator = ExecutionContributionCalculatorUseCase(),
+            getAssetsUseCase = mockk(),
+            allocationRepository = mockk(),
+            goalRepository = goals,
+            deadlineTimeSource = mockk<DeadlineTimeSource> {
+                every { nowMillis() } answers { testScheduler.currentTime }
+            }
+        )
     }
 
     private fun session(

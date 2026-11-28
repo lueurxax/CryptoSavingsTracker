@@ -11,8 +11,6 @@ import androidx.compose.ui.test.onNodeWithText
 import com.xax.CryptoSavingsTracker.domain.model.ExecutionRecord
 import com.xax.CryptoSavingsTracker.domain.model.ExecutionStatus
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.ExecutionSession
-import com.xax.CryptoSavingsTracker.presentation.planning.MonthlyExecutionContent
-import com.xax.CryptoSavingsTracker.presentation.planning.MonthlyExecutionUiState
 import org.junit.Rule
 import org.junit.Test
 
@@ -53,36 +51,8 @@ class ExecutionUnavailableContentTest {
 
         composeRule.onNodeWithTag("execution_progress_unavailable").assertIsDisplayed()
         composeRule.onAllNodesWithText("All goals funded! 🎉").assertCountEquals(0)
-        composeRule.onAllNodesWithText("Monthly Progress").assertCountEquals(0)
+        composeRule.onAllNodesWithText("goals funded").assertCountEquals(0)
         composeRule.onNodeWithText("Finish", substring = true).assertIsNotEnabled()
-        composeRule.onNodeWithText("Cancel tracking").assertIsDisplayed()
-    }
-
-    @Test
-    fun monthlyContent_doesNotPublishProgressOrEnableCompletion_whenProgressIsUnavailable() {
-        val session = unavailableSession()
-
-        composeRule.setContent {
-            MaterialTheme {
-                MonthlyExecutionContent(
-                    uiState = MonthlyExecutionUiState(
-                        record = session.record,
-                        isProgressAvailable = false,
-                        recoveryRequired = true,
-                        canComplete = false,
-                        showUndoBanner = true,
-                        isLoading = false
-                    ),
-                    onUndoStart = {},
-                    onComplete = {},
-                    onGoalClick = {}
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag("monthly_execution_progress_unavailable").assertIsDisplayed()
-        composeRule.onAllNodesWithText("Monthly Progress").assertCountEquals(0)
-        composeRule.onNodeWithText("Complete Month").assertIsNotEnabled()
         composeRule.onNodeWithText("Cancel tracking").assertIsDisplayed()
     }
 
