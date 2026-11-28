@@ -523,8 +523,99 @@ private struct ActiveGoalDetailContent: View {
     }
 
     var body: some View {
+        detailWithSheets
+            .onReceive(NotificationCenter.default.publisher(for: .goalProgressRefreshed), perform: goalProgressRefreshed)
+            .alert("Asset Not Deleted", isPresented: assetMutationAlert) {
+                Button("Retry") { retryAssetMutation() }
+                Button("Cancel", role: .cancel) { assetMutationRetryState.cancel() }
+            } message: {
+                Text(assetMutationRetryState.errorMessage ?? "Please try again.")
+            }
+    }
+
+    private var assetMutationAlert: Binding<Bool> {
+        Binding(
+            get: { assetMutationRetryState.isPresented },
+            set: { isPresented in
+                if !isPresented { assetMutationRetryState.presentationDismissed() }
+            }
+        )
+    }
+
+    private var detailWithSheets: some View {
+        refreshingDetail
+        #if os(macOS)
+            // NAV-MOD: MOD-01
+            .popover(isPresented: $showingAddAsset) {
+                AddAssetView(goal: goal)
+                    .frame(minWidth: 400, minHeight: 300)
+            }
+        #else
+            // NAV-MOD: MOD-01
+            .sheet(isPresented: $showingAddAsset) {
+                AddAssetView(goal: goal)
+                    .presentationDetents([.large])
+            }
+        #endif
+            // NAV-MOD: MOD-01
+            .sheet(item: $selectedAssetForAddTransaction) { asset in
+                AddTransactionView(asset: asset, suggestedGoalID: goal.id)
+                #if os(iOS)
+                    .presentationDetents([.large])
+                #endif
+            }
+            // NAV-MOD: MOD-01
+            .sheet(isPresented: $showingTransactionAssetPicker) {
+                GoalTransactionAssetPicker(
+                    assets: goalAssets,
+                    onSelect: selectTransactionAsset,
+                    onCancel: { showingTransactionAssetPicker = false }
+                )
+            }
+    }
+
+    private var refreshingDetail: some View {
         let assets = goalAssets
         let transactions = goalTransactions
+        return detailList(assets: assets, transactions: transactions)
+        #if os(macOS)
+            .task(id: RefreshInputs(
+                goalID: goal.id,
+                goalModificationDate: goal.lastModifiedDate,
+                assetIDs: Set(assets.map(\.id)),
+                transactionIDs: Set(transactions.map(\.id)),
+                revision: refreshRevision
+            )) {
+                await loadBalances()
+            }
+        #else
+            .onChange(of: goal.id) { _, _ in
+                goalViewModel.updateGoal(goal)
+                goalViewModel.setModelContext(modelContext)
+                Task { await goalViewModel.refreshValues() }
+            }
+            .onChange(of: assets.count) { _, _ in
+                Task {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    await goalViewModel.refreshValues()
+                }
+            }
+            .onChange(of: allAssets.count) { _, _ in
+                Task { await goalViewModel.refreshValues() }
+            }
+            .onChange(of: allTransactions.count) { _, _ in
+                Task {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    await goalViewModel.refreshValues()
+                }
+            }
+            .task(id: goal.id) {
+                await loadBalances()
+            }
+        #endif
+    }
+
+    private func detailList(assets: [Asset], transactions: [Transaction]) -> some View {
         List {
             goalSummarySection
             activeAssetsSection(assets: assets)
@@ -534,110 +625,23 @@ private struct ActiveGoalDetailContent: View {
         }
         .goalDetailListSurface()
         .navigationTitle(goal.name)
+    }
+
+    private func goalProgressRefreshed(_ notification: Notification) {
+        if let changedGoal = notification.object as? Goal, changedGoal.id != goal.id {
+            return
+        }
         #if os(macOS)
-        .task(id: RefreshInputs(
-            goalID: goal.id,
-            goalModificationDate: goal.lastModifiedDate,
-            assetIDs: Set(assets.map(\.id)),
-            transactionIDs: Set(transactions.map(\.id)),
-            revision: refreshRevision
-        )) {
-            await loadBalances()
-        }
+        guard notification.userInfo?[Self.refreshOriginKey] as? UUID != refreshOrigin else { return }
+        refreshRevision &+= 1
         #else
-        .onChange(of: goal.id) { _, _ in
-            goalViewModel.updateGoal(goal)
-            goalViewModel.setModelContext(modelContext)
-            Task { await goalViewModel.refreshValues() }
-        }
-        .onChange(of: goalAssets.count) { _, _ in
-            Task {
-                try? await Task.sleep(for: .milliseconds(100))
-                await goalViewModel.refreshValues()
-            }
-        }
-        .onChange(of: allAssets.count) { _, _ in
-            Task { await goalViewModel.refreshValues() }
-        }
-        .onChange(of: allTransactions.count) { _, _ in
-            Task {
-                try? await Task.sleep(for: .milliseconds(100))
-                await goalViewModel.refreshValues()
-            }
-        }
-        .task(id: goal.id) {
-            await loadBalances()
-        }
+        Task { await goalViewModel.refreshValues() }
         #endif
-#if os(macOS)
-        // NAV-MOD: MOD-01
-        .popover(isPresented: $showingAddAsset) {
-            AddAssetView(goal: goal)
-                .frame(minWidth: 400, minHeight: 300)
-        }
-#else
-        // NAV-MOD: MOD-01
-        .sheet(isPresented: $showingAddAsset) {
-            AddAssetView(goal: goal)
-                .presentationDetents([.large])
-        }
-#endif
-        .sheet(item: $selectedAssetForAddTransaction) { asset in
-            AddTransactionView(asset: asset, suggestedGoalID: goal.id)
-#if os(iOS)
-                .presentationDetents([.large])
-#endif
-        }
-        .sheet(isPresented: $showingTransactionAssetPicker) {
-            NavigationStack {
-                List(goalAssets) { asset in
-                    Button {
-                        showingTransactionAssetPicker = false
-                        DispatchQueue.main.async { selectedAssetForAddTransaction = asset }
-                    } label: {
-                        HStack {
-                            Label(asset.currency, systemImage: "bitcoinsign.circle")
-                            Spacer()
-                            Text("\((asset.transactions ?? []).count) transactions")
-                                .font(.footnote)
-                                .foregroundStyle(GoalDetailAppearance.secondary)
-                        }
-                    }
-                    .accessibilityIdentifier("goalDetailTransactionAsset-\(asset.currency)")
-                }
-                .navigationTitle("Choose Asset")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { showingTransactionAssetPicker = false }
-                    }
-                }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .goalProgressRefreshed)) { notification in
-            if let changedGoal = notification.object as? Goal, changedGoal.id != goal.id {
-                return
-            }
-            #if os(macOS)
-            guard notification.userInfo?[Self.refreshOriginKey] as? UUID != refreshOrigin else { return }
-            refreshRevision &+= 1
-            #else
-            Task { await goalViewModel.refreshValues() }
-            #endif
-        }
-        .alert(
-            "Asset Not Deleted",
-            isPresented: Binding(
-                get: { assetMutationRetryState.isPresented },
-                set: { isPresented in
-                    if !isPresented { assetMutationRetryState.presentationDismissed() }
-                }
-            )
-        ) {
-            Button("Retry") { retryAssetMutation() }
-            Button("Cancel", role: .cancel) { assetMutationRetryState.cancel() }
-        } message: {
-            Text(assetMutationRetryState.errorMessage ?? "Please try again.")
-        }
+    }
+
+    private func selectTransactionAsset(_ asset: Asset) {
+        showingTransactionAssetPicker = false
+        DispatchQueue.main.async { selectedAssetForAddTransaction = asset }
     }
 
     private var assetExpansionAnimation: Animation? {
@@ -760,6 +764,37 @@ private struct ActiveGoalDetailContent: View {
         withAnimation(assetExpansionAnimation) {
             for assetID in assetIDs {
                 expandedAssets.remove(assetID)
+            }
+        }
+    }
+}
+
+private struct GoalTransactionAssetPicker: View {
+    let assets: [Asset]
+    let onSelect: (Asset) -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List(assets) { asset in
+                Button {
+                    onSelect(asset)
+                } label: {
+                    HStack {
+                        Label(asset.currency, systemImage: "bitcoinsign.circle")
+                        Spacer()
+                        Text("\((asset.transactions ?? []).count) transactions")
+                            .font(.footnote)
+                            .foregroundStyle(GoalDetailAppearance.secondary)
+                    }
+                }
+                .accessibilityIdentifier("goalDetailTransactionAsset-\(asset.currency)")
+            }
+            .navigationTitle("Choose Asset")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: onCancel)
+                }
             }
         }
     }

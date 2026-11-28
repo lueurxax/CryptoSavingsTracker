@@ -7,5 +7,5 @@ runs:
       run: |
         cp ios/Config.example.plist ios/Config.plist
         /usr/libexec/PlistBuddy -c 'Set :TatumAPIKey development-test-key' ios/Config.plist
-        destination=$(python3 scripts/select_ios_test_destination.py CryptoSavingsTrackerTests)
+        destination=$(python3 scripts/select_ios_test_destination.py CryptoSavingsTrackerTests --prepare)
         printf 'IOS_TEST_DESTINATION=%s\n' "$destination" >> "$GITHUB_ENV"
