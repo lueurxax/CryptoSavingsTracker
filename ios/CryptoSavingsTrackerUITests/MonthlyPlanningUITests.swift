@@ -7,16 +7,11 @@
 
 import XCTest
 
-/// UI tests for the monthly planning route and its interactions.
+/// UI tests for the Monthly Planning root surface.
 final class MonthlyPlanningUITests: XCTestCase {
 
-    var app: XCUIApplication!
-    private let baseLaunchArguments = [
-        "UITEST_RESET_DATA",
-        "UITEST_UI_FLOW",
-        "-ApplePersistenceIgnoreState",
-        "YES"
-    ]
+    private var app: XCUIApplication!
+    private let seededGoalName = "UI Goal Seed"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -27,517 +22,467 @@ final class MonthlyPlanningUITests: XCTestCase {
         app = nil
     }
 
-    // MARK: - Navigation Helpers
+    // MARK: - Navigation and Fixtures
 
-    private func rootSection(_ title: String) -> XCUIElement {
+    private func rootSurface(_ name: String) -> XCUIElement {
         #if os(macOS)
-        return app.staticTexts[title].firstMatch
+        app.staticTexts[name].firstMatch
         #else
-        return app.tabBars.buttons[title]
+        app.tabBars.buttons[name]
         #endif
     }
 
-    private func selectRootSection(_ title: String) {
-        let section = rootSection(title)
-        guard section.waitForExistence(timeout: 8) else {
-            XCTFail("Missing root navigation for \(title)")
-            return
-        }
+    private func openRootSurface(_ name: String) {
+        let surface = rootSurface(name)
+        XCTAssertTrue(surface.waitForExistence(timeout: 10), "\(name) should be available in the root navigation")
         #if os(macOS)
-        section.click()
+        surface.click()
         #else
-        section.tap()
+        surface.tap()
         #endif
     }
 
-    private func openFullPlanningView() {
-        if !isOnMonthlyPlanningScreen() {
-            selectRootSection("Planning")
-        }
-        XCTAssertTrue(app.staticTexts["planningMonthLabel"].waitForExistence(timeout: 10))
+    private func openPlanningView() {
+        openRootSurface("Planning")
+        #if os(macOS)
+        XCTAssertTrue(app.buttons["startTrackingButton"].waitForExistence(timeout: 10))
+        #else
+        XCTAssertTrue(app.navigationBars["Monthly Planning"].waitForExistence(timeout: 10))
+        #endif
     }
 
-    private func isOnMonthlyPlanningScreen() -> Bool {
-        app.navigationBars["Monthly Planning"].exists || app.staticTexts["planningMonthLabel"].exists
-    }
-
-    private func launchApp(extraArguments: [String] = [], seedGoals: Bool = true) {
+    private func launchApp(
+        seedArguments: [String] = ["UITEST_SEED_GOALS"],
+        monthlyBudget: String = "0"
+    ) {
         app = XCUIApplication()
-        app.launchArguments = baseLaunchArguments + extraArguments
-        if seedGoals {
-            app.launchArguments.append("UITEST_SEED_GOALS")
-        }
+        // Isolate planning preferences through the Foundation argument domain.
+        app.launchArguments = [
+            "UITEST_RESET_DATA",
+            "UITEST_UI_FLOW",
+            "-ApplePersistenceIgnoreState", "YES",
+            "-MonthlyPlanning.DisplayCurrency", "USD",
+            "-MonthlyPlanning.FlexAdjustment", "1",
+            "-MonthlyPlanning.FixedBudget.Currency", "USD",
+            "-MonthlyPlanning.FixedBudget.MonthlyBudget", monthlyBudget
+        ] + seedArguments
         app.launch()
     }
 
-    private func relaunch(extraArguments: [String] = []) {
+    private func relaunch(
+        seedArguments: [String] = ["UITEST_SEED_GOALS"],
+        monthlyBudget: String = "0"
+    ) {
         app.terminate()
-        launchApp(extraArguments: extraArguments)
+        launchApp(seedArguments: seedArguments, monthlyBudget: monthlyBudget)
     }
 
     private func previousMonthTitle() -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "MMMM yyyy"
-        let previousMonth = Calendar.current.date(byAdding: .month, value: -1, to: Date()) ?? Date()
-        return formatter.string(from: previousMonth)
+        return formatter.string(from: calendar.date(byAdding: .month, value: -1, to: Date()) ?? Date())
+    }
+
+    private func scrollTo(_ element: XCUIElement, in scrollView: XCUIElement) {
+        for _ in 0..<5 {
+            if element.isHittable { return }
+            scrollView.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable, "\(element) should be reachable by scrolling")
+    }
+
+    private var seededGoal: XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", seededGoalName)).firstMatch
     }
 
     private var staleDraftBanner: XCUIElement {
         app.descendants(matching: .any)["staleDraftBannerToggle"]
     }
 
-    // MARK: - Planning Entry Tests
-
-    func testPlanningEntryShowsMonthlyTrackingAction() {
-        openFullPlanningView()
-        XCTAssertTrue(app.buttons["startTrackingButton"].waitForExistence(timeout: 5))
+    private var goalActionsButton: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "goalActionsButton_")).firstMatch
     }
 
-    func testPlanningLayoutExposesControls() {
-        openFullPlanningView()
-        #if os(iOS)
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            let adjustTab = app.buttons["Adjust tab"]
-            XCTAssertTrue(adjustTab.waitForExistence(timeout: 5))
-            adjustTab.tap()
-            let payHalf = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Pay Half")).firstMatch
-            if !payHalf.waitForExistence(timeout: 2) {
-                app.scrollViews.firstMatch.swipeUp()
-            }
-            XCTAssertTrue(payHalf.waitForExistence(timeout: 5))
-        } else {
-            XCTAssertTrue(openBudgetSheet())
-        }
-        #elseif os(macOS)
-        XCTAssertTrue(app.buttons["Pay Half"].waitForExistence(timeout: 5))
-        #else
-        XCTAssertTrue(app.buttons["startTrackingButton"].waitForExistence(timeout: 5))
-        #endif
+    #if os(iOS)
+    private func openGoalActions() {
+        scrollTo(goalActionsButton, in: app.scrollViews.firstMatch)
+        goalActionsButton.tap()
+        XCTAssertTrue(app.navigationBars["Goal Actions"].waitForExistence(timeout: 5))
     }
 
-    func testNavigateToFullPlanningView() throws {
-        openFullPlanningView()
-        selectRootSection("Goals")
-        XCTAssertTrue(app.staticTexts["planningMonthLabel"].waitForNonExistence(timeout: 5))
+    private func openPaymentAdjustment() -> XCUIElement {
+        let adjustTab = app.buttons["Adjust tab"]
+        XCTAssertTrue(adjustTab.waitForExistence(timeout: 8))
+        adjustTab.tap()
+
+        let slider = app.sliders.firstMatch
+        scrollTo(slider, in: app.scrollViews.firstMatch)
+        return slider
+    }
+    #endif
+
+    // MARK: - Planning Navigation
+
+    func testPlanningTabShowsSeededGoal() throws {
+        openPlanningView()
+
+        XCTAssertTrue(seededGoal.waitForExistence(timeout: 8))
+    }
+
+    #if os(iOS)
+    func testPlanningQuickActionsChangePaymentAdjustment() throws {
+        openPlanningView()
+        _ = openPaymentAdjustment()
+
+        let payHalf = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Pay Half")).firstMatch
+        scrollTo(payHalf, in: app.scrollViews.firstMatch)
+        payHalf.tap()
+
+        XCTAssertTrue(app.staticTexts["50%"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Total Impact"].exists)
+    }
+    #endif
+
+    func testPlanningAndGoalsAreReachableFromRootNavigation() throws {
+        openPlanningView()
+        openRootSurface("Goals")
+
+        let goal = app.descendants(matching: .any).matching(identifier: "goalRow-\(seededGoalName)").firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 8))
+        openPlanningView()
     }
 
     func testCompactPlanningShowsFirstGoalRowAboveFoldWithoutStaleDrafts() throws {
-        openFullPlanningView()
+        openPlanningView()
 
-        let goalActionsButton = app.buttons["Goal Actions"].firstMatch
         XCTAssertTrue(goalActionsButton.waitForExistence(timeout: 5), "First goal row should render without scrolling")
         XCTAssertTrue(goalActionsButton.isHittable, "First goal row should remain visible above the fold on compact iPhone")
     }
 
     func testCompactPlanningShowsStaleBannerAndFirstGoalRowAboveFold() throws {
-        relaunch(extraArguments: ["UITEST_SEED_STALE_DRAFTS"])
-        openFullPlanningView()
+        relaunch(seedArguments: ["UITEST_SEED_GOALS", "UITEST_SEED_STALE_DRAFTS"])
+        openPlanningView()
 
-        XCTAssertTrue(staleDraftBanner.waitForExistence(timeout: 5), "Stale draft banner should exist")
-        XCTAssertTrue(staleDraftBanner.isHittable, "Stale draft banner should be visible before scrolling")
+        let staleBanner = staleDraftBanner
+        XCTAssertTrue(staleBanner.waitForExistence(timeout: 8), "Stale draft banner should be visible before scrolling")
+        XCTAssertTrue(staleBanner.isHittable)
 
-        let goalActionsButton = app.buttons["Goal Actions"].firstMatch
         XCTAssertTrue(goalActionsButton.waitForExistence(timeout: 5), "Goal row should still render when stale drafts exist")
-        XCTAssertTrue(goalActionsButton.isHittable, "First goal row should remain visible above the fold alongside the stale draft banner")
+        XCTAssertTrue(goalActionsButton.isHittable, "First goal row should remain visible alongside the stale draft banner")
     }
 
     func testStaleDraftDeleteConfirmationShowsGoalAndMonthAtRuntime() throws {
-        relaunch(extraArguments: ["UITEST_SEED_STALE_DRAFTS"])
-        openFullPlanningView()
+        relaunch(seedArguments: ["UITEST_SEED_GOALS", "UITEST_SEED_STALE_DRAFTS"])
+        openPlanningView()
 
-        XCTAssertTrue(staleDraftBanner.waitForExistence(timeout: 5), "Stale draft banner should exist")
-        staleDraftBanner.tap()
+        let staleBanner = staleDraftBanner
+        XCTAssertTrue(staleBanner.waitForExistence(timeout: 8))
+        staleBanner.tap()
 
         let resolveButton = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH %@ OR identifier BEGINSWITH %@", "staleDraftResolve_", "staleDraftRow_"
         )).firstMatch
-        XCTAssertTrue(resolveButton.waitForExistence(timeout: 5), "Resolve button should appear after expanding stale drafts")
+        XCTAssertTrue(resolveButton.waitForExistence(timeout: 8))
         resolveButton.tap()
 
-        let deleteDraftOptionLower = app.buttons["Delete draft"].firstMatch
-        let deleteDraftOptionUpper = app.buttons["Delete Draft"].firstMatch
-        let deleteDraftOption: XCUIElement
-        if deleteDraftOptionLower.waitForExistence(timeout: 3) {
-            deleteDraftOption = deleteDraftOptionLower
-        } else {
-            XCTAssertTrue(deleteDraftOptionUpper.waitForExistence(timeout: 3), "Delete draft action should be available in resolve actions")
-            deleteDraftOption = deleteDraftOptionUpper
-        }
-        deleteDraftOption.tap()
+        let deleteOption = app.buttons["Delete draft"].firstMatch
+        XCTAssertTrue(deleteOption.waitForExistence(timeout: 5))
+        deleteOption.tap()
 
-        let expectedTitle = "Delete UI Goal Seed draft for \(previousMonthTitle())?"
-        let exactTitle = app.staticTexts[expectedTitle]
-        let fallbackTitle = app.alerts.firstMatch.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "UI Goal Seed")).firstMatch
-        XCTAssertTrue(
-            exactTitle.waitForExistence(timeout: 3) || fallbackTitle.waitForExistence(timeout: 3),
-            "Delete confirmation should include goal name and month context"
-        )
-        XCTAssertTrue(
-            app.buttons["Delete Draft"].waitForExistence(timeout: 3) ||
-            app.buttons["Cancel"].waitForExistence(timeout: 3),
-            "Delete confirmation should expose destructive runtime wording"
-        )
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let expectedTitle = "Delete \(seededGoalName) draft for \(previousMonthTitle())?"
+        XCTAssertTrue(alert.staticTexts[expectedTitle].exists)
+        XCTAssertTrue(alert.buttons["Delete Draft"].exists)
 
-        if app.buttons["Cancel"].exists {
-            app.buttons["Cancel"].tap()
-        }
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(staleBanner.exists, "Cancel should leave the stale draft available for review")
     }
 
-    // MARK: - Planning View Tests
+    // MARK: - Planning Actions
 
     func testPlanningViewNavigation() throws {
-        openFullPlanningView()
+        openPlanningView()
 
-        // Verify planning view loads with expected elements
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists)
-
-        // Look for start tracking or finish month button (depending on state)
-        let startButton = app.buttons["startTrackingButton"]
-        let finishButton = app.buttons["finishMonthButton"]
-        XCTAssertTrue(startButton.waitForExistence(timeout: 5) || finishButton.waitForExistence(timeout: 5),
-                      "Either start tracking or finish month button should be visible")
+        XCTAssertTrue(app.buttons["startTrackingButton"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["finishMonthButton"].exists, "A new plan should not already be tracking")
     }
 
+    #if os(iOS)
     func testGoalRequirementRowInteractions() throws {
-        openFullPlanningView()
+        openPlanningView()
+        openGoalActions()
 
-        // Verify the planning view loaded by checking navigation bar
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists, "Monthly Planning navigation bar should exist")
+        XCTAssertTrue(app.buttons["Lock amount"].exists)
+        XCTAssertTrue(app.buttons["Skip this month"].exists)
+        let editAmount = app.buttons.matching(NSPredicate(
+            format: "label IN %@",
+            ["Set custom amount", "Edit custom amount"]
+        )).firstMatch
+        XCTAssertTrue(editAmount.exists)
 
-        // Verify there's content in the planning view - look for any static text
-        let anyStaticText = app.staticTexts.element(boundBy: 0)
-        XCTAssertTrue(anyStaticText.waitForExistence(timeout: 5), "Planning view should have content")
+        app.navigationBars["Goal Actions"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Goal Actions"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(goalActionsButton.isHittable)
     }
 
     func testFlexStateToggling() throws {
-        openFullPlanningView()
+        openPlanningView()
+        openGoalActions()
 
-        // Verify the planning view loaded
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists, "Monthly Planning navigation bar should exist")
+        app.buttons["Lock amount"].tap()
+        XCTAssertTrue(app.navigationBars["Goal Actions"].waitForNonExistence(timeout: 5))
 
-        // The flex controls may be in a specific section
-        // This test verifies the planning view has interactive elements (buttons in the view)
-        let buttons = app.buttons
-        XCTAssertTrue(buttons.count > 0, "Planning view should have interactive buttons")
+        openGoalActions()
+        let unlock = app.buttons["Unlock amount"]
+        XCTAssertTrue(unlock.waitForExistence(timeout: 8))
+        unlock.tap()
+        XCTAssertTrue(app.navigationBars["Goal Actions"].waitForNonExistence(timeout: 5))
+
+        openGoalActions()
+        XCTAssertTrue(app.buttons["Lock amount"].waitForExistence(timeout: 8))
     }
-
-    // MARK: - Flex Adjustment Tests
 
     func testFlexAdjustmentSliderInteraction() throws {
-        openFullPlanningView()
+        openPlanningView()
 
-        // Verify the planning view loaded
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists, "Monthly Planning navigation bar should exist")
+        let slider = openPaymentAdjustment()
+        let initialValue = slider.value as? String
+        XCTAssertNotNil(initialValue)
+        slider.adjust(toNormalizedSliderPosition: 0.5)
 
-        // Scroll to find flex controls if needed
-        app.swipeUp()
-
-        // Look for percentage indicators or adjustment buttons
-        let buttons = app.buttons.allElementsBoundByIndex
-        let hasFlexControls = buttons.contains { $0.label.contains("%") || $0.label.contains("Half") || $0.label.contains("Full") }
-        // Flex controls may or may not be visible depending on state
-        _ = hasFlexControls
+        let valueChanged = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in (slider.value as? String) != initialValue },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [valueChanged], timeout: 8), .completed)
     }
 
-    func testFlexAdjustmentPreviewToggle() throws {
-        openFullPlanningView()
+    func testFlexAdjustmentShowsAndClearsImpactPreview() throws {
+        openPlanningView()
 
-        // Verify the planning view loaded
-        let navBar = app.navigationBars["Monthly Planning"]
-        XCTAssertTrue(navBar.exists, "Monthly Planning navigation bar should exist")
+        let slider = openPaymentAdjustment()
+        let impact = app.staticTexts["Total Impact"]
+        XCTAssertFalse(impact.exists)
 
-        // Verify the view is interactive
-        let hasInteractiveElements = app.buttons.count > 0 || app.sliders.count > 0
-        XCTAssertTrue(hasInteractiveElements, "Planning view should have interactive elements")
+        slider.adjust(toNormalizedSliderPosition: 0.5)
+        XCTAssertTrue(impact.waitForExistence(timeout: 8))
+
+        let reset = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Reset all adjustments")).firstMatch
+        scrollTo(reset, in: app.scrollViews.firstMatch)
+        reset.tap()
+        XCTAssertTrue(impact.waitForNonExistence(timeout: 8))
     }
 
-    // MARK: - Multi-Platform Specific Tests
-
-    #if os(iOS)
     func testIOSCompactLayoutTransitions() throws {
-        guard UIDevice.current.userInterfaceIdiom == .phone else {
-            throw XCTSkip("This test is for iPhone only")
-        }
+        openPlanningView()
 
-        openFullPlanningView()
+        let statsTab = app.buttons["Stats tab"]
+        XCTAssertTrue(statsTab.waitForExistence(timeout: 5))
+        statsTab.tap()
+        XCTAssertTrue(app.staticTexts["Status Overview"].waitForExistence(timeout: 8))
 
-        app.buttons["Adjust tab"].tap()
-        XCTAssertTrue(app.staticTexts["Payment Adjustment"].waitForExistence(timeout: 5))
-        app.buttons["Stats tab"].tap()
-        XCTAssertTrue(app.staticTexts["Status Overview"].waitForExistence(timeout: 5))
-        app.buttons["Goals tab"].tap()
-        XCTAssertTrue(app.buttons["Goal Actions"].firstMatch.waitForExistence(timeout: 5))
+        let goalsTab = app.buttons["Goals tab"]
+        XCTAssertTrue(goalsTab.waitForExistence(timeout: 5))
+        goalsTab.tap()
+        XCTAssertTrue(goalActionsButton.waitForExistence(timeout: 8))
     }
     #endif
 
     #if os(macOS)
     func testMacOSSplitViewLayout() throws {
-        openFullPlanningView()
+        openPlanningView()
 
-        XCTAssertTrue(app.staticTexts["planningMonthLabel"].exists)
-
-        // Look for split view elements
-        let scrollViews = app.scrollViews
-        XCTAssertTrue(scrollViews.count > 0, "Should have scroll views in planning layout")
+        XCTAssertTrue(rootSurface("Goals").exists, "Root sidebar should stay visible beside the plan")
+        XCTAssertTrue(seededGoal.waitForExistence(timeout: 8))
     }
     #endif
 
-    // MARK: - Error Handling Tests
+    // MARK: - Empty and Local Data
 
-    func testPlanningLoadsLocalGoalWithoutAssetData() {
-        openFullPlanningView()
-        XCTAssertTrue(seededGoalLabel.waitForExistence(timeout: 5))
+    func testSameCurrencyPlanLoadsFromLocalGoals() throws {
+        openPlanningView()
+
+        XCTAssertTrue(seededGoal.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["No Active Goals"].exists)
     }
 
     func testEmptyStateHandling() throws {
-        app.terminate()
-        launchApp(seedGoals: false)
-        openFullPlanningView()
+        relaunch(seedArguments: [])
+        openPlanningView()
 
-        XCTAssertTrue(app.staticTexts["No Active Goals"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["planning.empty.addGoal"].exists)
+        let addGoal = app.buttons["planning.empty.addGoal"]
+        scrollTo(addGoal, in: app.scrollViews.firstMatch)
+        XCTAssertTrue(app.staticTexts["No Active Goals"].exists)
+        let refresh = app.buttons["Refresh"]
+        scrollTo(refresh, in: app.scrollViews.firstMatch)
+        refresh.tap()
+        XCTAssertTrue(app.staticTexts["No Active Goals"].waitForExistence(timeout: 8))
     }
 
     // MARK: - Performance Tests
 
     func testPlanningViewLoadPerformance() throws {
-        measure(metrics: [XCTApplicationLaunchMetric(), XCTClockMetric()]) {
+        measure(metrics: [XCTApplicationLaunchMetric()]) {
             app.launch()
-            openFullPlanningView()
+            openPlanningView()
+            XCTAssertTrue(seededGoal.waitForExistence(timeout: 8))
         }
     }
 
+    #if os(iOS)
     func testFlexAdjustmentResponseTime() throws {
-        openFullPlanningView()
+        openPlanningView()
+        let slider = openPaymentAdjustment()
 
-        let scrollView = app.scrollViews.firstMatch
-        if scrollView.waitForExistence(timeout: 5) {
-            measure(metrics: [XCTClockMetric()]) {
-                // Interact with the planning view
-                app.swipeUp()
-                app.swipeDown()
-            }
+        measure(metrics: [XCTClockMetric()]) {
+            slider.adjust(toNormalizedSliderPosition: 0.5)
+            XCTAssertTrue(app.staticTexts["Total Impact"].waitForExistence(timeout: 8))
+            slider.adjust(toNormalizedSliderPosition: 2.0 / 3.0)
         }
     }
+    #endif
 
     // MARK: - Commit Dock Collapse Tests
 
+    #if os(iOS)
+    private func launchScrollablePlan() -> XCUIElement {
+        relaunch(seedArguments: ["UITEST_SEED_MANY_GOALS"])
+        openPlanningView()
+
+        let startButton = app.buttons["startTrackingButton"]
+        XCTAssertTrue(startButton.waitForExistence(timeout: 8))
+        XCTAssertTrue(goalActionsButton.waitForExistence(timeout: 8))
+        return startButton
+    }
+
+    private func collapseDock(_ startButton: XCUIElement, expandedWidth: CGFloat) {
+        let scrollView = app.scrollViews.firstMatch
+        XCTAssertTrue(scrollView.waitForExistence(timeout: 5))
+        scrollView.swipeUp()
+        assertDockWidth(startButton, fulfills: { $0 < expandedWidth * 0.75 })
+    }
+
+    private func assertDockWidth(
+        _ startButton: XCUIElement,
+        fulfills widthMatches: @escaping (CGFloat) -> Bool
+    ) {
+        let status = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in startButton.exists && widthMatches(startButton.frame.width) },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [status], timeout: 8), .completed)
+    }
+
     func testCommitDockCollapsesOnScroll() throws {
-        // Relaunch with many goals so the scroll view has enough content to scroll 96pt+
-        app.terminate()
-        app.launchArguments = [
-            "UITEST_RESET_DATA",
-            "UITEST_SEED_MANY_GOALS",
-            "UITEST_UI_FLOW",
-            "-ApplePersistenceIgnoreState", "YES"
-        ]
-        app.launch()
+        let startButton = launchScrollablePlan()
+        let expandedWidth = startButton.frame.width
+        XCTAssertGreaterThan(expandedWidth, 0)
 
-        openFullPlanningView()
+        collapseDock(startButton, expandedWidth: expandedWidth)
 
-        let startButton = app.buttons["startTrackingButton"]
-        XCTAssertTrue(startButton.waitForExistence(timeout: 10), "Start tracking button should exist")
-
-        // Capture expanded state: label includes "Ready to commit"
-        let expandedLabel = startButton.label
-        let attachment1 = XCTAttachment(screenshot: app.screenshot())
-        attachment1.name = "dock-before-scroll"
-        attachment1.lifetime = .keepAlways
-        add(attachment1)
-
-        // Scroll down aggressively to trigger collapse (need > 96pt scroll)
         let scrollView = app.scrollViews.firstMatch
-        XCTAssertTrue(scrollView.waitForExistence(timeout: 5), "Scroll view should exist")
-        scrollView.swipeUp()
-        scrollView.swipeUp()
-        scrollView.swipeUp()
-
-        // Let animation finish
-        Thread.sleep(forTimeInterval: 0.5)
-
-        let attachment2 = XCTAttachment(screenshot: app.screenshot())
-        attachment2.name = "dock-after-scroll"
-        attachment2.lifetime = .keepAlways
-        add(attachment2)
-
-        // After scroll the button should still exist but its label changes (collapsed = shorter)
-        XCTAssertTrue(startButton.exists, "Start tracking button should still exist after scroll")
-        let scrolledLabel = startButton.label
-        XCTAssertNotEqual(expandedLabel, scrolledLabel,
-            "Dock label should change after scroll (expanded: '\(expandedLabel)' vs collapsed: '\(scrolledLabel)')")
-
-        // Scroll back to top to verify re-expansion
         scrollView.swipeDown()
         scrollView.swipeDown()
-        scrollView.swipeDown()
-        scrollView.swipeDown()
-
-        Thread.sleep(forTimeInterval: 0.5)
-
-        let attachment3 = XCTAttachment(screenshot: app.screenshot())
-        attachment3.name = "dock-after-scroll-back"
-        attachment3.lifetime = .keepAlways
-        add(attachment3)
-
-        // Label should return to expanded form
-        let returnedLabel = startButton.label
-        XCTAssertEqual(expandedLabel, returnedLabel,
-            "Dock should re-expand after scrolling back (expected: '\(expandedLabel)', got: '\(returnedLabel)')")
+        assertDockWidth(startButton, fulfills: { abs($0 - expandedWidth) < 1 })
     }
 
-    /// Proposal §13 QA #19/#30: VoiceOver focus stays on the dock's actionable button after collapse,
-    /// and focus is not stolen from elements outside the dock subtree.
     func testCommitDockFocusOwnership() throws {
-        app.terminate()
-        app.launchArguments = [
-            "UITEST_RESET_DATA",
-            "UITEST_SEED_MANY_GOALS",
-            "UITEST_UI_FLOW",
-            "-ApplePersistenceIgnoreState", "YES"
-        ]
-        app.launch()
+        let startButton = launchScrollablePlan()
+        let expandedWidth = startButton.frame.width
+        let accessibleName = startButton.label
+        XCTAssertTrue(startButton.isHittable)
 
-        openFullPlanningView()
+        collapseDock(startButton, expandedWidth: expandedWidth)
 
-        let startButton = app.buttons["startTrackingButton"]
-        XCTAssertTrue(startButton.waitForExistence(timeout: 10), "Start tracking button should exist")
+        XCTAssertTrue(startButton.isHittable, "The compact action should remain available to assistive technology")
+        XCTAssertEqual(startButton.label, accessibleName)
+        XCTAssertTrue(accessibleName.hasPrefix("Start Tracking "))
 
-        // The dock button should be an actionable Button (not just a combined text container).
-        // Verify it's hittable, meaning VO can activate it.
-        XCTAssertTrue(startButton.isHittable, "Dock button should be hittable in expanded state")
-
-        // Scroll to collapse
-        let scrollView = app.scrollViews.firstMatch
-        XCTAssertTrue(scrollView.waitForExistence(timeout: 5))
-        scrollView.swipeUp()
-        scrollView.swipeUp()
-        scrollView.swipeUp()
-        Thread.sleep(forTimeInterval: 0.5)
-
-        // After collapse, the button should still exist and be hittable (FAB)
-        XCTAssertTrue(startButton.exists, "Start tracking button should still exist after collapse")
-        XCTAssertTrue(startButton.isHittable, "FAB should be hittable after collapse")
-
-        // Verify the button's accessibility label includes full intent with explicit action
-        let fabLabel = startButton.label
-        XCTAssertTrue(fabLabel.contains("Start Tracking"),
-            "FAB should include 'Start Tracking' in label, got: '\(fabLabel)'")
+        startButton.tap()
+        let confirmation = app.alerts.firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirmation.label.hasPrefix("Start Tracking "))
     }
 
-    /// Proposal §13 QA #31: Budget sheet dismissal preserves dock phase via event-origin reducer.
     func testCommitDockSheetDismissPreservesPhase() throws {
-        app.terminate()
-        app.launchArguments = [
-            "UITEST_RESET_DATA",
-            "UITEST_SEED_MANY_GOALS",
-            "UITEST_UI_FLOW",
-            "-ApplePersistenceIgnoreState", "YES"
-        ]
-        app.launch()
+        let startButton = launchScrollablePlan()
+        let expandedWidth = startButton.frame.width
+        collapseDock(startButton, expandedWidth: expandedWidth)
 
-        openFullPlanningView()
+        let budgetAction = app.buttons["Set"]
+        scrollTo(budgetAction, in: app.scrollViews.firstMatch)
+        budgetAction.tap()
+        let sheet = app.navigationBars["Budget Plan"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+        sheet.buttons["Cancel"].tap()
 
-        let startButton = app.buttons["startTrackingButton"]
-        XCTAssertTrue(startButton.waitForExistence(timeout: 10), "Start tracking button should exist")
-
-        // Scroll to collapse the dock
-        let scrollView = app.scrollViews.firstMatch
-        XCTAssertTrue(scrollView.waitForExistence(timeout: 5))
-        scrollView.swipeUp()
-        scrollView.swipeUp()
-        scrollView.swipeUp()
-        Thread.sleep(forTimeInterval: 0.5)
-
-        let collapsedLabel = startButton.label
-        XCTAssertTrue(collapsedLabel.contains("Start"),
-            "Collapsed dock should still expose start action, got: '\(collapsedLabel)'")
-
-        // Open budget sheet via the Edit button (may be scrolled out — tap "Fix" shortfall button or scroll back partially)
-        // The "Fix" button in the collapsed header strip opens the budget sheet
-        let fixButton = app.buttons["editBudgetButton"]
-        if fixButton.waitForExistence(timeout: 3) {
-            fixButton.tap()
-        } else {
-            // Try the collapsed header "Fix" button
-            let fixShortfall = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fix'")).firstMatch
-            if fixShortfall.waitForExistence(timeout: 3) {
-                fixShortfall.tap()
-            } else {
-                // Scroll back enough to find the Edit button
-                scrollView.swipeDown()
-                Thread.sleep(forTimeInterval: 0.3)
-                let editButton = app.buttons["editBudgetButton"]
-                XCTAssertTrue(editButton.waitForExistence(timeout: 5), "Edit budget button should exist")
-                editButton.tap()
-            }
-        }
-
-        // Verify budget sheet appeared
-        let cancelButton = app.buttons["Cancel"]
-        if cancelButton.waitForExistence(timeout: 5) {
-            // Dismiss the sheet
-            cancelButton.tap()
-            Thread.sleep(forTimeInterval: 0.5)
-
-            // After sheet dismiss, the dock should preserve its phase (sheetDismiss preserves current).
-            // The scroll position may have reset, so the dock could re-expand based on scroll offset.
-            // What we're really testing is that the dock didn't glitch or crash.
-            XCTAssertTrue(startButton.waitForExistence(timeout: 5),
-                "Start tracking button should exist after sheet dismiss")
-        }
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        assertDockWidth(startButton, fulfills: { $0 < expandedWidth * 0.75 })
     }
+    #endif
 
     // MARK: - Accessibility Tests
 
-    func testPlanningRootExposesAccessibilityLabels() {
-        let planningSection = rootSection("Planning")
-        XCTAssertTrue(planningSection.waitForExistence(timeout: 8))
-        XCTAssertTrue(planningSection.isHittable)
-        openFullPlanningView()
-        let month = app.staticTexts["planningMonthLabel"]
-        XCTAssertFalse(month.label.isEmpty)
+    func testPlanningAndTrackingExposeAccessibleActions() throws {
+        XCTAssertTrue(rootSurface("Planning").waitForExistence(timeout: 8))
+        XCTAssertTrue(rootSurface("Planning").isHittable)
+
+        openPlanningView()
+        let trackingButton = app.buttons["startTrackingButton"]
+        XCTAssertTrue(trackingButton.waitForExistence(timeout: 8))
+        XCTAssertTrue(trackingButton.isHittable)
+        XCTAssertTrue(trackingButton.label.hasPrefix("Start Tracking "))
+        let monthLabel = app.staticTexts["planningMonthLabel"]
+        XCTAssertTrue(monthLabel.exists)
+        XCTAssertFalse(monthLabel.label.isEmpty)
     }
 
     func testKeyboardNavigation() throws {
-        #if os(macOS)
-        openFullPlanningView()
-        XCTAssertTrue(app.staticTexts["planningMonthLabel"].exists)
-        #endif
+        openPlanningView()
+        openBudgetSheet()
+        let amountField = app.textFields["budgetAmountField"]
+        XCTAssertTrue(amountField.waitForExistence(timeout: 5))
+        amountField.tap()
+        amountField.typeText("1")
+        XCTAssertTrue(app.buttons["useMinimumBudgetButton"].waitForExistence(timeout: 8))
     }
 
     // MARK: - Integration Tests
 
-    private var seededGoalLabel: XCUIElement {
-        app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "UI Goal Seed")).firstMatch
-    }
-
     func testDataFlowIntegration() throws {
-        selectRootSection("Goals")
-        XCTAssertTrue(seededGoalLabel.waitForExistence(timeout: 5))
-        openFullPlanningView()
-        XCTAssertTrue(seededGoalLabel.waitForExistence(timeout: 5))
+        openRootSurface("Goals")
+        let goal = app.descendants(matching: .any).matching(identifier: "goalRow-\(seededGoalName)").firstMatch
+        XCTAssertTrue(goal.waitForExistence(timeout: 8))
+
+        openPlanningView()
+        XCTAssertTrue(seededGoal.waitForExistence(timeout: 8))
     }
 
     func testCrossNavigationStateConsistency() throws {
-        openFullPlanningView()
-        let month = app.staticTexts["planningMonthLabel"]
-        let originalMonth = month.label
-        selectRootSection("Goals")
-        XCTAssertTrue(month.waitForNonExistence(timeout: 5))
-        openFullPlanningView()
-        XCTAssertEqual(month.label, originalMonth)
+        openPlanningView()
+        let tracking = app.buttons["startTrackingButton"]
+        XCTAssertTrue(tracking.waitForExistence(timeout: 8))
+        let originalTrackingLabel = tracking.label
+
+        openRootSurface("Dashboard")
+        XCTAssertTrue(tracking.waitForNonExistence(timeout: 5))
+
+        openPlanningView()
+        XCTAssertTrue(tracking.waitForExistence(timeout: 8))
+        XCTAssertEqual(tracking.label, originalTrackingLabel)
+        XCTAssertTrue(seededGoal.waitForExistence(timeout: 8))
     }
 
     func testBudgetShortfallVisualState() throws {
-        openFullPlanningView()
+        openPlanningView()
 
-        XCTAssertTrue(openBudgetSheet(), "Budget entry action should be visible")
-
-        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5), "Budget plan sheet should open")
+        openBudgetSheet()
 
         let amountField = app.textFields["budgetAmountField"]
         XCTAssertTrue(amountField.waitForExistence(timeout: 5), "Budget amount field should exist")
@@ -561,32 +506,25 @@ final class MonthlyPlanningUITests: XCTestCase {
     }
 
     func testMonthlyPlanningShortfallAfterBudgetCancel() throws {
-        app.terminate()
-        app.launchArguments += ["UITEST_SEED_GOALS", "UITEST_SEED_BUDGET_SHORTFALL"]
-        app.launch()
+        relaunch(monthlyBudget: "1")
+        openPlanningView()
 
-        openFullPlanningView()
+        let summary = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Monthly Budget,")
+        ).firstMatch
+        let shortfall = NSPredicate(format: "value BEGINSWITH %@", "Shortfall ")
+        let initialShortfall = XCTNSPredicateExpectation(predicate: shortfall, object: summary)
+        XCTAssertEqual(XCTWaiter.wait(for: [initialShortfall], timeout: 8), .completed)
 
-        let summaryShortfall = app.staticTexts["budgetSummaryShortfallText"]
-        XCTAssertTrue(summaryShortfall.waitForExistence(timeout: 6), "Shortfall state should be visible on Monthly Planning")
+        let fixButton = app.buttons["Fix Budget Shortfall"]
+        XCTAssertTrue(fixButton.isHittable, "The shortfall should have a prominent Fix Budget Shortfall action")
+        fixButton.tap()
+        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5))
+        app.navigationBars["Budget Plan"].buttons["Cancel"].tap()
 
-        XCTAssertTrue(openBudgetSheet(), "Should open budget sheet from Monthly Planning")
-        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5), "Budget sheet should open")
-
-        let cancelButton = app.navigationBars["Budget Plan"].buttons["Cancel"]
-        XCTAssertTrue(cancelButton.waitForExistence(timeout: 3), "Cancel button should be available in budget sheet")
-        cancelButton.tap()
-
-        let returnedToPlanning = app.navigationBars["Monthly Planning"].waitForExistence(timeout: 2) || isOnMonthlyPlanningScreen()
-        XCTAssertTrue(returnedToPlanning, "Should return to Monthly Planning after cancel")
-        XCTAssertTrue(summaryShortfall.waitForExistence(timeout: 5), "Shortfall state should still be visible after cancel")
-
-        let fixButton = app.buttons["budgetSummaryFixButton"]
-        let fallbackFixButton = app.buttons["Fix Budget Shortfall"]
-        XCTAssertTrue(
-            (fixButton.exists && fixButton.isHittable) || fallbackFixButton.exists,
-            "Prominent fix button should be visible on Monthly Planning shortfall state"
-        )
+        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForNonExistence(timeout: 5))
+        XCTAssertTrue(shortfall.evaluate(with: summary), "Shortfall should remain after canceling the budget editor")
+        XCTAssertTrue(fixButton.isHittable)
 
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
@@ -596,9 +534,8 @@ final class MonthlyPlanningUITests: XCTestCase {
     }
 
     func testUseMinimumEnablesSaveBudget() throws {
-        openFullPlanningView()
-        XCTAssertTrue(openBudgetSheet(), "Budget entry action should be visible")
-        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5), "Budget plan sheet should open")
+        openPlanningView()
+        openBudgetSheet()
 
         let amountField = app.textFields["budgetAmountField"]
         XCTAssertTrue(amountField.waitForExistence(timeout: 5))
@@ -614,9 +551,8 @@ final class MonthlyPlanningUITests: XCTestCase {
     }
 
     func testMinimumMinusOneMinorUnitDisablesSaveWithExplicitReason() throws {
-        openFullPlanningView()
-        XCTAssertTrue(openBudgetSheet(), "Budget entry action should be visible")
-        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5), "Budget plan sheet should open")
+        openPlanningView()
+        openBudgetSheet()
 
         let amountField = app.textFields["budgetAmountField"]
         XCTAssertTrue(amountField.waitForExistence(timeout: 5))
@@ -656,9 +592,8 @@ final class MonthlyPlanningUITests: XCTestCase {
     }
 
     func testAppendingZeroKeepsEligibilityWhenCanonicalValueUnchanged() throws {
-        openFullPlanningView()
-        XCTAssertTrue(openBudgetSheet(), "Budget entry action should be visible")
-        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5), "Budget plan sheet should open")
+        openPlanningView()
+        openBudgetSheet()
 
         let amountField = app.textFields["budgetAmountField"]
         XCTAssertTrue(amountField.waitForExistence(timeout: 5))
@@ -678,9 +613,8 @@ final class MonthlyPlanningUITests: XCTestCase {
     }
 
     func testSameCanonicalAmountRecomputesAfterInvalidInput() throws {
-        openFullPlanningView()
-        XCTAssertTrue(openBudgetSheet(), "Budget entry action should be visible")
-        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5), "Budget plan sheet should open")
+        openPlanningView()
+        openBudgetSheet()
 
         let amountField = app.textFields["budgetAmountField"]
         XCTAssertTrue(amountField.waitForExistence(timeout: 5))
@@ -714,10 +648,9 @@ final class MonthlyPlanningUITests: XCTestCase {
         XCTAssertTrue(saveButton.isEnabled, "Re-entering the same canonical amount should restore Save eligibility")
     }
 
-    func testDoneAccessoryDismissesKeyboard() throws {
-        openFullPlanningView()
-        XCTAssertTrue(openBudgetSheet(), "Budget entry action should be visible")
-        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5), "Budget plan sheet should open")
+    func testDoneDismissesBudgetKeyboard() throws {
+        openPlanningView()
+        openBudgetSheet()
 
         let amountField = app.textFields["budgetAmountField"]
         XCTAssertTrue(amountField.waitForExistence(timeout: 5))
@@ -726,17 +659,18 @@ final class MonthlyPlanningUITests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 3), "Numeric keyboard should be visible")
 
-        let doneButton = app.buttons["budgetKeyboardDoneButton"]
-        XCTAssertTrue(doneButton.waitForExistence(timeout: 3), "Keyboard toolbar Done button should exist")
+        let toolbarDone = app.buttons["budgetKeyboardDoneButton"]
+        let inlineDone = app.buttons["budgetInlineDoneButton"]
+        let doneButton = toolbarDone.isHittable ? toolbarDone : inlineDone
+        XCTAssertTrue(doneButton.waitForExistence(timeout: 5), "The budget form should expose a Done action")
         doneButton.tap()
 
-        XCTAssertFalse(keyboard.waitForExistence(timeout: 1), "Done should dismiss keyboard")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "Done should dismiss keyboard")
     }
 
     func testInvalidAmountShowsExplicitReasonCopy() throws {
-        openFullPlanningView()
-        XCTAssertTrue(openBudgetSheet(), "Budget entry action should be visible")
-        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5), "Budget plan sheet should open")
+        openPlanningView()
+        openBudgetSheet()
 
         let amountField = app.textFields["budgetAmountField"]
         XCTAssertTrue(amountField.waitForExistence(timeout: 5))
@@ -749,73 +683,12 @@ final class MonthlyPlanningUITests: XCTestCase {
         XCTAssertFalse(saveButton.isEnabled, "Save must stay disabled for invalid input")
     }
 
-    private func openBudgetSheet() -> Bool {
-        // Try to reset scroll position to where summary cards are usually rendered.
-        for _ in 0..<2 { app.swipeDown() }
-
-        for _ in 0..<6 {
-            let fixButton = app.buttons["Fix Budget Shortfall"]
-            if fixButton.exists && fixButton.isHittable {
-                fixButton.tap()
-                return true
-            }
-
-            let editInBudgetCard = app.buttons
-                .matching(identifier: "budgetSummaryCard")
-                .matching(NSPredicate(format: "label == 'Edit'"))
-                .firstMatch
-            if editInBudgetCard.exists && editInBudgetCard.isHittable {
-                editInBudgetCard.tap()
-                return true
-            }
-
-            let entryCard = app.otherElements["budgetEntryCard"]
-            if entryCard.exists {
-                let setInCard = entryCard.buttons["setBudgetButton"]
-                if setInCard.exists && setInCard.isHittable {
-                    setInCard.tap()
-                    return true
-                }
-            }
-
-            let summaryCard = app.otherElements["budgetSummaryCard"]
-            if summaryCard.exists {
-                let editInCard = summaryCard.buttons["editBudgetButton"]
-                if editInCard.exists && editInCard.isHittable {
-                    editInCard.tap()
-                    return true
-                }
-            }
-
-            let setBudgetButton = app.buttons["setBudgetButton"]
-            if setBudgetButton.exists && setBudgetButton.isHittable {
-                setBudgetButton.tap()
-                return true
-            }
-
-            let editBudgetButton = app.buttons["editBudgetButton"]
-            if editBudgetButton.exists && editBudgetButton.isHittable {
-                editBudgetButton.tap()
-                return true
-            }
-
-            // Fallback by visible title when accessibility IDs are not surfaced.
-            let setByLabel = app.buttons["Set Budget"]
-            if setByLabel.exists && setByLabel.isHittable {
-                setByLabel.tap()
-                return true
-            }
-
-            let editByLabel = app.buttons["Edit"]
-            if editByLabel.exists && editByLabel.isHittable {
-                editByLabel.tap()
-                return true
-            }
-
-            app.swipeUp()
-        }
-
-        return false
+    private func openBudgetSheet() {
+        let setBudget = app.buttons["Set Budget"]
+        XCTAssertTrue(setBudget.waitForExistence(timeout: 8))
+        scrollTo(setBudget, in: app.scrollViews.firstMatch)
+        setBudget.tap()
+        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 8))
     }
 
     private func parseDecimal(_ text: String) -> Decimal? {

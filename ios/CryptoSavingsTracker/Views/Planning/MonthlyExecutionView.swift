@@ -11,24 +11,20 @@ import SwiftData
 
 struct MonthlyExecutionView: View {
     @StateObject private var viewModel: MonthlyExecutionViewModel
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
+    @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
 
     @State private var showCompletedSection = true
     @State private var showingCurrencyPicker = false
-    @State private var showingAllocationSheet = false
-    @State private var selectedGoalSnapshot: ExecutionGoalSnapshot?  // For asset picker sheet
-    @State private var pendingGoalSnapshot: ExecutionGoalSnapshot?   // For transaction/allocation sheets
-    @State private var selectedAsset: Asset?
-    @State private var selectedAllocationAsset: Asset?
-    @State private var pendingAllocationAsset: Asset?  // Staged for onDismiss
-    @State private var pendingTransactionAsset: Asset? // Staged for onDismiss
-    @State private var suggestedAmount: Double?
-    @State private var isComputingSuggestion = false
-    @State private var allocationSheetData: AllocationSheetData?  // For item-based sheet presentation
+    @State private var selectedGoalSnapshot: ExecutionGoalSnapshot?
+    @State private var pendingContribution: ContributionAssetSelection?
+    @State private var transactionSheetData: ContributionTransactionSheetData?
+    @State private var allocationSheetData: ContributionAssetSelection?
 
     /// Shared coordinator for execution state (passed from Container)
     @ObservedObject var coordinator: ExecutionStateCoordinator
+
+    private var contributionTelemetry: NavigationTelemetryTracker { DIContainer.shared.navigationTelemetryTracker }
 
     init(modelContext: ModelContext, coordinator: ExecutionStateCoordinator) {
         _viewModel = StateObject(wrappedValue: MonthlyExecutionViewModel(modelContext: modelContext))
@@ -68,6 +64,9 @@ struct MonthlyExecutionView: View {
         .task {
             await viewModel.loadCurrentMonth()
         }
+        .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
+            Task { await viewModel.refresh() }
+        }
         .refreshable {
             await viewModel.refresh()
         }
@@ -79,102 +78,106 @@ struct MonthlyExecutionView: View {
             )
         }
         // NAV-MOD: MOD-01
-        .sheet(item: $selectedGoalSnapshot) { goalSnapshot in
-            let assets = viewModel.assetsForContribution(goalId: goalSnapshot.goalId)
-            NavigationStack {
-                Group {
-                    if assets.isEmpty {
-                        Text("No assets available. Add an asset first.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        List(assets, id: \.id) { asset in
-                            Button {
-                                // Capture values before dismissing picker
-                                let isSharedAsset = (asset.allocations ?? []).count > 1
-                                let assetToUse = asset
-                                let snapshotCopy = goalSnapshot
-
-                                // Save goal snapshot for subsequent sheets
-                                pendingGoalSnapshot = snapshotCopy
-
-                                // Dismiss picker sheet first
-                                selectedGoalSnapshot = nil
-
-                                // After picker dismisses, present the appropriate sheet
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                                    if isSharedAsset {
-                                        // Present allocation/sharing sheet using item-based binding
-                                        allocationSheetData = AllocationSheetData(
-                                            asset: assetToUse,
-                                            goalSnapshot: snapshotCopy
-                                        )
-                                    } else {
-                                        // Compute suggestion and present transaction sheet
-                                        suggestedAmount = nil
-                                        Task { @MainActor in
-                                            let suggestion = await viewModel.suggestedDepositAmount(
-                                                for: assetToUse.currency,
-                                                goalSnapshot: snapshotCopy
-                                            )
-                                            suggestedAmount = suggestion
-                                            selectedAsset = assetToUse
-                                        }
-                                    }
-                                }
-                            } label: {
-                                HStack {
-                                    Image(systemName: "bitcoinsign.circle")
-                                    Text(asset.currency)
-                                    Spacer()
-                                    if (asset.allocations ?? []).count > 1 {
-                                        Image(systemName: "chart.pie.fill")
-                                            .foregroundColor(.secondary)
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .accessibilityIdentifier("assetPickerCell-\(asset.currency)")
-                        }
-                    }
-                }
-                .navigationTitle("Select Asset")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { selectedGoalSnapshot = nil }
-                    }
-                }
-            }
+        .sheet(item: $selectedGoalSnapshot, onDismiss: contributionAssetPickerDidDismiss) { goalSnapshot in
+            contributionAssetPicker(for: goalSnapshot)
         }
         // NAV-MOD: MOD-02
-        .sheet(isPresented: Binding(
-            get: { selectedAsset != nil },
-            set: { if !$0 { selectedAsset = nil; pendingGoalSnapshot = nil } }
-        )) {
-            if let asset = selectedAsset, let goalSnapshot = pendingGoalSnapshot {
-                AddTransactionView(
-                    asset: asset,
-                    prefillAmount: suggestedAmount,
-                    autoAllocateGoalId: goalSnapshot.goalId
-                )
-            }
+        .sheet(item: $transactionSheetData) { sheetData in
+            AddTransactionView(
+                asset: sheetData.selection.asset,
+                prefillAmount: sheetData.suggestedAmount,
+                autoAllocateGoalId: sheetData.selection.goalSnapshot.goalId
+            )
         }
         // NAV-MOD: MOD-01
-        .sheet(item: $allocationSheetData, onDismiss: {
-            selectedAllocationAsset = nil
-            pendingGoalSnapshot = nil
-        }) { sheetData in
-            AssetSharingView(
-                asset: sheetData.asset,
-                currentGoalId: sheetData.goalSnapshot.goalId
-            )
+        .sheet(item: $allocationSheetData) { sheetData in
+            AssetSharingView(asset: sheetData.asset, currentGoalId: sheetData.goalSnapshot.goalId)
         }
         .overlay {
             if viewModel.isLoading {
                 ProgressView()
-            } else if isComputingSuggestion {
-                ProgressView("Calculating...")
+            }
+        }
+    }
+
+    private func openContributionAssetPicker(for goalSnapshot: ExecutionGoalSnapshot) {
+        guard selectedGoalSnapshot == nil, pendingContribution == nil,
+              allocationSheetData == nil, transactionSheetData == nil else { return }
+        contributionTelemetry.flowStarted(
+            journeyID: NavigationJourney.goalContributionEditCancel,
+            entryPoint: "add_to_close_month"
+        )
+        selectedGoalSnapshot = goalSnapshot
+    }
+
+    private func contributionAssetPicker(for goalSnapshot: ExecutionGoalSnapshot) -> some View {
+        let assets = viewModel.assetsForContribution(goalId: goalSnapshot.goalId)
+        return NavigationStack {
+            Group {
+                if assets.isEmpty {
+                    Text("No assets available. Add an asset first.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List(assets, id: \.id) { asset in
+                        Button {
+                            pendingContribution = ContributionAssetSelection(asset: asset, goalSnapshot: goalSnapshot)
+                            selectedGoalSnapshot = nil
+                        } label: {
+                            HStack {
+                                Image(systemName: "bitcoinsign.circle")
+                                Text(asset.currency)
+                                Spacer()
+                                if (asset.allocations ?? []).count > 1 {
+                                    Image(systemName: "chart.pie.fill")
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("assetPickerCell-\(asset.currency)")
+                    }
+                }
+            }
+            .navigationTitle("Select Asset")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { selectedGoalSnapshot = nil }
+                }
+            }
+        }
+    }
+
+    private func contributionAssetPickerDidDismiss() {
+        guard let selection = pendingContribution else {
+            contributionTelemetry.cancelled(
+                journeyID: NavigationJourney.goalContributionEditCancel,
+                isDirty: false,
+                cancelStage: "asset_picker"
+            )
+            return
+        }
+
+        if (selection.asset.allocations ?? []).count > 1 {
+            pendingContribution = nil
+            contributionTelemetry.flowCompleted(
+                journeyID: NavigationJourney.goalContributionEditCancel,
+                result: "open_asset_sharing"
+            )
+            allocationSheetData = selection
+        } else {
+            Task { @MainActor in
+                let suggestion = await viewModel.suggestedDepositAmount(
+                    for: selection.asset.currency,
+                    goalSnapshot: selection.goalSnapshot
+                )
+                pendingContribution = nil
+                contributionTelemetry.flowCompleted(
+                    journeyID: NavigationJourney.goalContributionEditCancel,
+                    result: "open_add_transaction"
+                )
+                transactionSheetData = ContributionTransactionSheetData(selection: selection, suggestedAmount: suggestion)
             }
         }
     }
@@ -433,7 +436,7 @@ struct MonthlyExecutionView: View {
                                 && viewModel.isActive
                                 && remainingToClose > 0
                         ) ? {
-                            selectedGoalSnapshot = goalSnapshot
+                            openContributionAssetPicker(for: goalSnapshot)
                         } : nil
                     )
                 }
@@ -668,11 +671,15 @@ struct GoalProgressCard: View {
     }
 }
 
-// MARK: - Helper Structs
-
-/// Data for presenting the allocation sheet with item-based binding
-struct AllocationSheetData: Identifiable {
+private struct ContributionAssetSelection: Identifiable {
     let id = UUID()
     let asset: Asset
     let goalSnapshot: ExecutionGoalSnapshot
+}
+
+private struct ContributionTransactionSheetData: Identifiable {
+    let selection: ContributionAssetSelection
+    let suggestedAmount: Double?
+
+    var id: UUID { selection.id }
 }

@@ -298,7 +298,7 @@ enum class UndoGracePeriod(val hours: Long) {
 
 #### Gap 3: Flex Adjustment Parity (MEDIUM PRIORITY)
 
-Both planning screens offer an inline flex slider. Compare how the screens update goal requirements and display the resulting amounts. [Android monthly planning](../android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/MonthlyPlanningScreen.kt) · [Apple monthly planning](../ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift)
+Both planning screens offer an inline flex slider. Compare how the screens update goal requirements and show the difference between required and adjusted payments. [Android monthly planning](../android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/planning/MonthlyPlanningScreen.kt) · [Apple monthly planning](../ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift)
 
 ---
 
@@ -753,7 +753,7 @@ The following features are explicitly **out of scope** for the initial Android r
 |---------|--------|---------------------|
 | iCloud sync | Apple-only technology | Firebase/custom backend v2.0 |
 | visionOS support | iOS-only | N/A |
-| Siri Shortcuts | iOS-only | Android Shortcuts v1.1 |
+| App shortcuts | Outside the initial Android release | Android Shortcuts v1.1 |
 | Apple Watch widget | iOS-only | Wear OS v2.0 |
 | Biometric auth for app lock | Scope creep | v1.1 |
 | Dark mode toggle | Use system setting only | v1.1 if requested |

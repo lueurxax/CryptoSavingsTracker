@@ -13,6 +13,16 @@
 
 ## Overview
 
+### Cash planning on iOS and macOS
+
+Open **Cash plan** in Monthly Planning to enter everyday spending through a date, count EUR cash and review past cash operations. The forecast shows physical cash separately from designated USDT. The monthly execution record continues to determine when the contribution period closes.
+
+- In a USDT asset’s **Transaction History**, select a deposit and choose **Allocate salary**. Allocate it among active goals, the spending reserve or the unallocated balance. If the deposit follows a transfer between your addresses, link the original salary deposit. Outgoing transfers can be linked to a matching deposit with an explicit allocation split.
+- Choose **Replace goal cash** from the cash plan or a goal’s cash asset. Choose a manually tracked fiat asset already allocated to the goal and a tracked crypto source. The app checks the current rate for the pair and the available balances before changing the two allocations. Replacement requires a current rate. Cash planning and scheduled payment protection use EUR. From the cash plan, the USDT spending reserve can fund a replacement that frees EUR cash.
+- Choose **Record exchange** on a USDT withdrawal or in the cash plan. Link already tracked entries when available, enter actual EUR received, and review the split across allocations. Tracked on-chain USDT requires a verified outgoing movement. **Awaiting cash** retains the outgoing side until you record the receipt. Edit a saved exchange from **Cash operation history**.
+
+Each revision is stored as a complete CashFlowRevisionRecord. The projection applies recorded effects together and holds conflicting or incomplete branches for review. This model adds a record type to the private CloudKit schema. Deploy the additive schema before distributing a production build, then check editing and conflict resolution between an iPhone and a Mac. Local Bridge displays a compatibility error for stores containing cash-flow revisions while its snapshot format lacks support for those revisions.
+
 The Monthly Planning feature is a comprehensive zero-input planning system that automatically calculates monthly savings requirements across all user goals. It includes execution tracking to monitor contributions throughout the month with full undo support.
 
 ## Table of Contents

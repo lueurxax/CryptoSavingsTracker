@@ -17,6 +17,8 @@ on:
       - "ios/CryptoSavingsTrackerTests/FamilySharing/**"
       - "ios/CryptoSavingsTrackerTests/PersistenceMutationServicesTests.swift"
       - "ios/CryptoSavingsTrackerUITests/FamilySharing/**"
+      - "scripts/select_ios_test_destination.py"
+      - ".github/actions/prepare-ios-tests/**"
       - ".github/workflows/family-sharing-gates.yml"
   push:
     branches:
@@ -36,6 +38,8 @@ on:
       - "ios/CryptoSavingsTrackerTests/FamilySharing/**"
       - "ios/CryptoSavingsTrackerTests/PersistenceMutationServicesTests.swift"
       - "ios/CryptoSavingsTrackerUITests/FamilySharing/**"
+      - "scripts/select_ios_test_destination.py"
+      - ".github/actions/prepare-ios-tests/**"
       - ".github/workflows/family-sharing-gates.yml"
   workflow_dispatch:
 
@@ -44,12 +48,13 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare-ios-tests
       - name: Run iOS family sharing unit tests
         run: |
           xcodebuild \
             -project ios/CryptoSavingsTracker.xcodeproj \
             -scheme CryptoSavingsTrackerTests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -destination "$IOS_TEST_DESTINATION" \
             test \
             -only-testing:CryptoSavingsTrackerTests/FamilyShareAcceptanceCoordinatorTests \
             -only-testing:CryptoSavingsTrackerTests/FamilyShareFreshnessLabelTests \
@@ -68,60 +73,7 @@ jobs:
           xcodebuild \
             -project ios/CryptoSavingsTracker.xcodeproj \
             -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -destination "$IOS_TEST_DESTINATION" \
+            -parallel-testing-enabled NO \
             test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testSettingsShowsFamilyAccessBeforeLocalBridgeSync
-          xcodebuild \
-            -project ios/CryptoSavingsTracker.xcodeproj \
-            -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testInviteeScenarioShowsSharedWithYouAndReadOnlyDetail
-          xcodebuild \
-            -project ios/CryptoSavingsTracker.xcodeproj \
-            -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testInviteeScenarioShowsMultiOwnerGroupingAndStickyOwnerHeaders
-          xcodebuild \
-            -project ios/CryptoSavingsTracker.xcodeproj \
-            -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testInviteeScenarioShowsNonActiveStateBannerAndPrimaryAction
-          xcodebuild \
-            -project ios/CryptoSavingsTracker.xcodeproj \
-            -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testInviteeScenarioSuppressesBlockedDeviceOwnerLabels
-          xcodebuild \
-            -project ios/CryptoSavingsTracker.xcodeproj \
-            -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testInviteeScenarioUsesLockedOwnershipLineAndSuppressesHealthyLifecycleChip
-          xcodebuild \
-            -project ios/CryptoSavingsTracker.xcodeproj \
-            -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testScopePreviewKeepsPersistentCTAVisibleAtAccessibilitySize
-          xcodebuild \
-            -project ios/CryptoSavingsTracker.xcodeproj \
-            -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testInviteeEmptyNamespaceShowsFreshnessHeaderButNoRows
-          xcodebuild \
-            -project ios/CryptoSavingsTracker.xcodeproj \
-            -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testInviteeUnavailableNamespaceShowsRetryWithoutRows
-          xcodebuild \
-            -project ios/CryptoSavingsTracker.xcodeproj \
-            -scheme CryptoSavingsTrackerUITests \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
-            test \
-            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests/testInviteeDetailFreshnessCardCollapsesExactTimestampAtAccessibilitySize
+            -only-testing:CryptoSavingsTrackerUITests/FamilySharingUITests

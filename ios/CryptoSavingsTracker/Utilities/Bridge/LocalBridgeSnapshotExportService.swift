@@ -2,11 +2,14 @@ import Foundation
 import SwiftData
 
 enum LocalBridgeSnapshotExportError: LocalizedError {
+    case unsupportedCashFlowRecords
     case runtimeNotCloudKitPrimary
     case invalidAuthoritativeDataset([String])
 
     var errorDescription: String? {
         switch self {
+        case .unsupportedCashFlowRecords:
+            return "This version of Local Bridge Sync cannot transfer cash-flow records. Use iCloud to sync them between your Apple devices."
         case .runtimeNotCloudKitPrimary:
             return "Local Bridge Sync export is available only after CloudKit becomes the active authoritative runtime."
         case let .invalidAuthoritativeDataset(issues):
@@ -44,6 +47,9 @@ final class LocalBridgeSnapshotExportService {
     }
 
     func exportSnapshot(from context: ModelContext) throws -> SnapshotEnvelope {
+        guard try !CashFlowLedger(context: context).read().hasRecords else {
+            throw LocalBridgeSnapshotExportError.unsupportedCashFlowRecords
+        }
         var validationIssues: [String] = []
 
         let goals: [BridgeGoalSnapshot] = try context.fetch(FetchDescriptor<Goal>())

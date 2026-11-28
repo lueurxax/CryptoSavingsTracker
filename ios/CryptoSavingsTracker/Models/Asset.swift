@@ -10,6 +10,8 @@ import Foundation
 
 @Model
 final class Asset {
+    private static let fiatCurrencyCodes = Set(Locale.Currency.isoCurrencies.map(\.identifier))
+
     init(currency: String, address: String? = nil, chainId: String? = nil) {
         self.id = UUID()
         self.currency = currency
@@ -28,11 +30,29 @@ final class Asset {
     @Relationship(deleteRule: .cascade, inverse: \AssetAllocation.asset) var allocations: [AssetAllocation]?
     @Relationship(deleteRule: .nullify, inverse: \AllocationHistory.asset) var allocationHistory: [AllocationHistory]?
     
-    var manualBalance: Double {
+    static func isFiatCurrency(_ code: String) -> Bool {
+        fiatCurrencyCodes.contains(code.uppercased())
+    }
+
+    var isCrypto: Bool { !currency.isEmpty && !Self.isFiatCurrency(currency) }
+
+    var isManualFiatCash: Bool { Self.isFiatCurrency(currency) && isManuallyTracked }
+
+    var isManualEURCash: Bool { currency.uppercased() == "EUR" && isManualFiatCash }
+
+    var isManuallyTracked: Bool { (address ?? "").isEmpty && (chainId ?? "").isEmpty }
+
+    var storedManualBalance: Double {
         (transactions ?? [])
             .filter { $0.source == .manual }
             .reduce(0) { $0 + $1.amount }
     }
+
+    var manualBalance: Double {
+        storedManualBalance + NSDecimalNumber(decimal: cashFlowState.balanceDelta(for: id)).doubleValue
+    }
+
+    private var cashFlowState: CashFlowLedgerState { CashFlowLedger.projected(in: modelContext) }
 
     /// Unexpired on-chain balance from cache (0 if unavailable).
     /// Operational calculations must never spend an expired fallback value.
@@ -80,17 +100,24 @@ final class Asset {
     
     /// Sum of allocated amounts in asset currency.
     var totalAllocatedAmount: Double {
-        (allocations ?? []).reduce(0) { $0 + max(0, $1.amountValue) }
+        let state = cashFlowState
+        if state.hasProjectedAllocations(for: id) {
+            return NSDecimalNumber(decimal: state.allocations(for: self).values.reduce(0, +)).doubleValue
+        }
+        return (allocations ?? []).reduce(0) { $0 + max(0, $1.amountValue) }
     }
     
     /// Balance minus allocated total (can be negative if over-allocated).
     var allocationDelta: Double {
-        currentAmount - totalAllocatedAmount
+        let state = cashFlowState
+        return currentAmount - totalAllocatedAmount - NSDecimalNumber(decimal: state.reserve(for: id)).doubleValue
     }
 
     /// Remaining unallocated amount (never negative)
     var unallocatedAmount: Double {
-        max(0, allocationDelta)
+        let state = cashFlowState
+        guard !state.unavailable, !state.blockedAssetIDs.contains(id) else { return 0 }
+        return max(0, allocationDelta)
     }
     
     /// Check if the asset is fully allocated
@@ -105,13 +132,20 @@ final class Asset {
     
     /// Get all goals this asset is allocated to
     var allocatedGoals: [Goal] {
-        (allocations ?? []).compactMap { $0.goal }
+        let state = cashFlowState
+        guard state.hasProjectedAllocations(for: id), let modelContext else { return (allocations ?? []).compactMap { $0.goal } }
+        let ids = Set(state.allocations(for: self).keys)
+        guard let goals = try? modelContext.fetch(FetchDescriptor<Goal>()) else { return [] }
+        return goals.filter { ids.contains($0.id) }
     }
     
     /// Get the allocation amount for a specific goal
     func getAllocationAmount(for goal: Goal) -> Double {
-        guard let allocation = (allocations ?? []).first(where: { $0.goal?.id == goal.id }) else { return 0.0 }
-        return allocation.amountValue
+        let state = cashFlowState
+        if state.hasProjectedAllocations(for: id) {
+            return NSDecimalNumber(decimal: state.allocations(for: self)[goal.id] ?? 0).doubleValue
+        }
+        return (allocations ?? []).first { $0.goal?.id == goal.id }?.amountValue ?? 0
     }
     
     /// Get the allocated value for a specific goal (capped by asset total)

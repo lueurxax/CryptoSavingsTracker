@@ -180,6 +180,29 @@ struct NavigationTelemetryTrackerTests {
         #expect(cancelled.count == 2)
     }
 
+    @Test("Monthly execution records the contribution picker and its destinations")
+    func monthlyExecutionContributionPickerTelemetry() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let path = "ios/CryptoSavingsTracker/Views/Planning/MonthlyExecutionView.swift"
+        let execution = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+        let journey = "journeyID: NavigationJourney.goalContributionEditCancel"
+
+        #expect(execution.contains("openContributionAssetPicker(for: goalSnapshot)"))
+        #expect(execution.contains("flowStarted( \(journey), entryPoint: \"add_to_close_month\" )"))
+        #expect(execution.contains(".sheet(item: $selectedGoalSnapshot, onDismiss: contributionAssetPickerDidDismiss)"))
+        #expect(execution.contains("guard let selection = pendingContribution else { "
+            + "contributionTelemetry.cancelled( \(journey), isDirty: false, cancelStage: \"asset_picker\" )"))
+        #expect(execution.contains("flowCompleted( \(journey), result: \"open_asset_sharing\" ) "
+            + "allocationSheetData = selection"))
+        #expect(execution.contains("flowCompleted( \(journey), result: \"open_add_transaction\" ) "
+            + "transactionSheetData = ContributionTransactionSheetData"))
+    }
+
     @Test("goal dashboard telemetry proxy emits all required events")
     func goalDashboardProxyEvents() {
         let provider = CapturingTelemetryProvider()

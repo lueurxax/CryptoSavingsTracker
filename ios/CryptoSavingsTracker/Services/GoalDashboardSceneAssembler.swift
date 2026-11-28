@@ -367,13 +367,9 @@ struct GoalDashboardSceneAssembler {
     }
 
     private func buildAllocationHealthSlice(goal: Goal, freshness: DataFreshnessState) -> AllocationHealthSlice {
-        let positiveAllocations = (goal.allocations ?? [])
-            .compactMap { allocation -> (Asset, Decimal)? in
-                guard let asset = allocation.asset, allocation.amountValue > 0 else {
-                    return nil
-                }
-                return (asset, Decimal(allocation.amountValue))
-            }
+        let positiveAllocations = goal.allocationBreakdown
+            .filter { $0.amount > 0 }
+            .map { ($0.asset, Decimal($0.amount)) }
 
         let total = positiveAllocations.reduce(Decimal(0)) { $0 + $1.1 }
         let overAllocated = goal.allocatedAssets.contains(where: { $0.isOverAllocated })

@@ -659,7 +659,12 @@ struct LocalBridgeSyncView: View {
             .accessibilityIdentifier("localBridge.capabilityManifest")
 
             Section("Phase 2A Scope") {
-                Text("This surface supports file-based bridge handoff end to end, plus QR-assisted and nearby bootstrap pairing. The authoritative snapshot export persists a shareable artifact, import review loads a signed package from Files, signature validation runs before review, and apply writes only into the sync runtime after explicit approval.")
+                Text("""
+                    This surface supports file-based bridge handoff end to end, plus QR-assisted and nearby \
+                    bootstrap pairing. The authoritative snapshot export persists a shareable artifact, import review \
+                    loads a signed package from Files, signature validation runs before review, and apply writes only \
+                    into the sync runtime after explicit approval.
+                    """)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("localBridge.scope")
             }

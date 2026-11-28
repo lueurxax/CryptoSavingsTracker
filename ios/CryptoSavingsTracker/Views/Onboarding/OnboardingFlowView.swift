@@ -299,7 +299,7 @@ struct OnboardingNavigationView: View {
                                 .font(.system(size: 14, weight: .medium))
                         }
                     }
-                    .foregroundColor(.white)
+                    .foregroundColor(AccessibleColors.onAccentFill)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 12)
                     .background(

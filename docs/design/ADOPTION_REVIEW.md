@@ -1,0 +1,48 @@
+# Design System Adoption Review
+
+Reviewed 2026-11-28 against the Apple app and the restored v1 checks on main. The target design contract and browser kit provide the reference for each native flow.
+
+## Current adoption
+
+| Surface | Observed implementation | Migration work |
+|---|---|---|
+| Apple navigation | `ContentView` uses Dashboard, Goals, Planning, and Settings in native tabs or in the macOS split view. | Keep the native shell. Apply branded content roles within the destinations and verify narrow window and iPad layouts. |
+| Goals | The active list, savings summary, progress and status rows, empty state, and archived rows use the shared roles. On macOS the summary sits above native sidebar rows with system selection. | Migrate the remaining goal detail screens and check larger text and additional accessibility states. |
+| Log Contribution | `AddTransactionView` is the first form migrated to shared SwiftUI surfaces and controls. It keeps the selected asset visible, uses one amber Save action, and retains native `DatePicker`, focus, and Cancel. The flow from goal details passed on iOS and macOS. | Cover the remaining entry routes and accessibility states during wider adoption. |
+| Goal Dashboard and goal detail | `GoalDashboardScreen` consumes its scene model and the v1 surface/status roles. | Migrate the dashboard modules and remaining detail forms. Preserve the scene model and action and recovery paths. |
+| Planning and execution | `BudgetSummaryCard` and `CommitDock` use shared legacy styling, and some actions inherit a status hue. | Give the summary, rows, alerts, and action dock shared roles. Test stale drafts, tracking and history, keyboard access, and spacing above navigation. |
+| Portfolio Dashboard and Cash Flow | Cash Flow consumes the shared SwiftUI colors, surfaces, actions, and financial emphasis. `DashboardView` embeds its hero among v1 cards. | Migrate the rest of Portfolio Dashboard and verify Cash Flow edit and recovery states. |
+| Settings, onboarding, assets, and history | Existing form, row, dialog, and status treatments vary by feature. | Apply the component roles to these flows and to their reachable subflows, including Family Access and Sync. Preserve platform controls and the current feature boundaries. |
+| Android | The app uses Material 3. With dynamic color enabled, the scheme follows the system. The fixed scheme uses blue primary. The tracked `origin/main` fixed the conflated Goal Dashboard status colors found in the local checkout. | Adapt the shared roles in the Android theme and reusable components. Keep distinct financial statuses in both fixed and dynamic modes. Verify the core flows on Android as a follow-up. |
+
+## Findings addressed in the design contract
+
+- The kit and the token sheet previously carried separate canvas values, accent rules, and corner sizes. The assembled kit now uses the shared CSS roles. Its tab labels follow the Apple shell.
+- Honey amber on the light canvas gave about 1.96:1 contrast. The kit uses dark ink on the filled primary action, separate foregrounds for featured amounts, and blue for custom links and focus.
+- The old status foregrounds were reused in both appearances. The contract now defines light and dark foreground/tint pairs. The kit uses the selected asset as context in the contribution form and leaves space for the planning dock above its tab bar.
+
+## Adoption order and completion
+
+1. Use the shared Apple primitives now consumed by Cash Flow and Log Contribution. Extend them as the remaining flows require additional roles and states.
+2. Migrate Goal Dashboard and Monthly Planning with their connected edit, empty, error, and recovery states.
+3. Migrate the remaining Portfolio Dashboard, Planning execution/history, Settings/Sync/Family, onboarding, and asset/transaction flows. Inventory reachable routes and states, including auxiliary screens and feature-gated surfaces.
+4. Verify Apple on iPhone, iPad, and macOS. Capture light and dark states, and exercise larger text, increased contrast, Reduce Transparency, Reduce Motion, VoiceOver, and keyboard navigation where supported. Check task completion, visible status cues, and consistency through forms and recovery.
+5. Carry the semantic roles into Material 3 and verify Android independently in both appearances and both color modes.
+
+A flow counts as migrated when its reachable screen states use the shared roles or a documented platform control, and native visual, accessibility, and functional checks pass for the relevant release target. Track exceptions by screen and role so any mixed treatment is visible before release.
+
+## Verification boundaries
+
+The v1 manifest, state matrix, and iOS literal baseline cover four legacy components on iOS and Android. The v1 JSON parity check compares declarations, and the historical certification bundle covers an earlier source revision. Evidence for Midnight and Amber needs a new state matrix and current native captures, with checks that exercise the actual migrated appearance and behavior.
+
+The browser check covered both appearances, goal navigation by keyboard, the contribution amount input, and live plan totals. The tested planning button cleared the tab bar in both appearances. A static sRGB calculation found at least 5.97:1 for the primary button label at the gradient stops and 4.69:1 for status labels over the tested reference fills and tints. Native adoption, assistive technology, and contrast over real app backgrounds require separate evidence.
+
+### Log Contribution
+
+- iPhone 18 Pro simulator on iOS 27.0. The form was captured in light and dark appearance with the amount keyboard open. The flow blocked empty and zero amounts and saved exactly one contribution after Retry. The focused tests also covered draft preservation, applying a suggested amount, and recording Cash Flow operations after the extraction.
+- macOS 27.2.1. The native UI test exercised the form from goal details and verified exactly one recorded contribution after Retry. The entered amount, currency, and comment were preserved. The local app built and 26 focused tests for amounts, save errors, and deposit suggestions passed.
+
+### Goals list
+
+- iPhone 18 Pro simulator on iOS 27.0. Verified the summary amount and goal count, compact row height and touch target, and navigation to goal detail. The focused regression run also covered restoring an archived goal, recording a contribution after a save error, and the Cash Flow exchange flow.
+- macOS 27.2.1. Verified the same summary values, native sidebar selection between two goals, and the detail progress for each selection. The contribution retry regression also passed on macOS.

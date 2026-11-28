@@ -517,6 +517,10 @@ final class AssetMutationService: AssetMutationServiceProtocol {
 
     private func assertAssetsAreNotProtectedByExecutionEvidence(_ assets: [Asset]) throws {
         guard !assets.isEmpty else { return }
+        let cashFlow = try CashFlowLedger(context: modelContext).read()
+        if assets.contains(where: { cashFlow.references(assetID: $0.id) }) {
+            throw PersistenceMutationError.validationFailed("This asset is linked to a cash operation. Keep the asset to preserve its history.")
+        }
         let now = Date()
         let records = try modelContext.fetch(FetchDescriptor<MonthlyExecutionRecord>())
             .filter { record in

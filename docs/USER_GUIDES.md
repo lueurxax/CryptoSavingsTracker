@@ -260,9 +260,7 @@ Enable goal reminders while creating or editing a goal. The app requests system 
 
 #### UI Tests
 
-**Location**: `CryptoSavingsTrackerUITests/MonthlyPlanningUITests.swift`
-
-Open the Planning tab to check goal requirements, budget, flex controls, and the monthly cycle. [Planning UI tests](../ios/CryptoSavingsTrackerUITests/MonthlyPlanningUITests.swift) · [Monthly cycle tests](../ios/CryptoSavingsTrackerUITests/MonthlyPlanningCycleUITests.swift)
+The iOS suite opens the Planning tab and verifies goal requirements, budget editing, payment adjustments, and stale drafts. The monthly cycle tests check starting tracking and returning to the same month. [Planning UI tests](../ios/CryptoSavingsTrackerUITests/MonthlyPlanningUITests.swift) · [Monthly cycle tests](../ios/CryptoSavingsTrackerUITests/MonthlyPlanningCycleUITests.swift)
 
 ##### Planning Navigation and Layouts
 
@@ -763,9 +761,9 @@ func makeFlexAdjustmentService(modelContext: ModelContext) -> FlexAdjustmentServ
 }
 ```
 
-##### Planning entry point
+##### Planning Entry Point
 
-The iOS tab and macOS sidebar open `MonthlyPlanningContainer`. It presents the active planning or execution screen for the current month. [Planning architecture](MONTHLY_PLANNING.md#high-level-architecture)
+The iOS Planning tab and macOS Planning sidebar item open `MonthlyPlanningContainer`. The container chooses the planning or tracking screen for the current month. [Planning container](../ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift) · [Planning architecture](MONTHLY_PLANNING.md#high-level-architecture)
 
 ---
 

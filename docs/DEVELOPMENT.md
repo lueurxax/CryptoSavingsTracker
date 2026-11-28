@@ -1002,7 +1002,9 @@ extension Goal {
 
 ##### Week 2: Basic UI Implementation
 
-###### Task 1.3: Dashboard Monthly Widget
+###### Historical task 1.3: Dashboard Monthly Widget
+
+The Planning tab replaced this widget. See the [monthly planning guide](MONTHLY_PLANNING.md#high-level-architecture) for current source files and tests.
 **Files to Create:**
 - `/Views/Components/MonthlyPlanningWidget.swift`
 

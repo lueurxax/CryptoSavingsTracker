@@ -367,7 +367,7 @@ Goal Model ←── AssetAllocation ──→ Asset Model
 ✅ **Platform Abstraction**: PlatformCapabilities system  
 ✅ **Dependency Injection**: DIContainer with error recovery  
 ✅ **Repository Pattern**: GoalRepository for data access  
-✅ **Coordinator Pattern**: AppCoordinator for navigation  
+✅ **Navigation State** preserves root and detail selection through `AppleRootShellState`.\
 ✅ **Error Recovery**: Automatic fallback services in DIContainer  
 
 ### Recent Improvements
@@ -378,7 +378,6 @@ Goal Model ←── AssetAllocation ──→ Asset Model
 ✅ **UI and Design Enhancements**:
     - Improved visual hierarchy in `GoalDetailView`.
     - Enhanced interactivity of `FlexAdjustmentSlider`.
-    - Simplified the design of `MonthlyPlanningWidget`.
     - Added animations and transitions to `DetailContainerView`.
 ✅ **Service Dependency Injection**: Removed singleton anti-pattern from BalanceService/TransactionService  
 ✅ **Rate Limiting**: Implemented RateLimiter for API calls  
@@ -390,7 +389,7 @@ Goal Model ←── AssetAllocation ──→ Asset Model
     - Wired onboarding completion to successful goal creation rather than initial intent.
     - Added deterministic `OnboardingUITests` for failure-path coverage.
 ✅ **Wave 4 Remediation (Phase 4)**:
-    - Implemented `SettingsSyncSharingGateway` to enforce runtime boundaries for Sync & Sharing.
+    - Introduced `SettingsSyncSharingGateway`, which now provides the Family Access and Local Bridge Sync routes directly.
     - Introduced `AdaptiveSummaryRow` for small-device Goal Detail summary constraints.
     - Added deterministic save-failure coverage for `AddTransactionView` via `TransactionMutationServiceProtocol`.
     - Integrated `ErrorBannerView` into `GoalDetailView` balance refresh failures.
@@ -412,7 +411,6 @@ A UI and design review was conducted to identify areas for improvement. The foll
 
 *   **Improved Visual Hierarchy in `GoalDetailView`**: The font size of the section headers has been increased and more vertical spacing has been added between sections to improve readability.
 *   **Enhanced `FlexAdjustmentSlider` Interactivity**: A live-updating label has been added to the slider to display the precise percentage as the user drags it.
-*   **Simplified `MonthlyPlanningWidget` Design**: The design of the widget has been simplified to focus on the most critical information and to use a more spacious layout.
 *   **Incorporated More Animations and Transitions**: A smooth cross-fade transition has been added when switching between the "Details" and "Dashboard" tabs in the `DetailContainerView`.
 
 ---
@@ -470,7 +468,7 @@ The application correctly implements several key architectural patterns:
 
 *   **Dependency Injection (DI) & `DIContainer`:** The `DIContainer` acts as a centralized point for creating and accessing services. This is a major strength, as it decouples components and simplifies dependency management. However, as noted below, its use is not yet consistent across all ViewModels.
 
-*   **Coordinator Pattern:** The `AppCoordinator` centralizes navigation logic, which is a scalable approach for managing complex navigation flows, especially in a multi-platform app.
+*   **Navigation State.** `ContentView` owns the root selection. iOS tabs and the macOS sidebar open the same Goals, Planning, and Settings surfaces, with their detail navigation owned by each surface.
 
 ---
 

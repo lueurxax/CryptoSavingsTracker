@@ -29,7 +29,7 @@ struct LegacyFinishedAllocationReviewSheet: View {
                 if let errorMessage = coordinator.errorMessage {
                     Section("Couldn’t Apply Review") {
                         Text(errorMessage)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(AccessibleColors.error)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

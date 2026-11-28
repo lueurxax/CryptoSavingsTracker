@@ -1,49 +1,32 @@
-//
-//  EmptyGoalsView.swift
-//  CryptoSavingsTracker
-//
-//  Created by Claude on 08/08/2025.
-//
-
 import SwiftUI
 
 struct EmptyGoalsView: View {
     let onCreateGoal: () -> Void
-    
+
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        VStack(spacing: 24) {
-            // Icon
+        VStack(spacing: DesignSystemLayout.contentInset) {
             Image(systemName: "target")
-                .font(.system(size: 64))
-                .foregroundColor(AccessibleColors.secondaryText)
-            
-            // Text content
-            VStack(spacing: 8) {
-                Text("No Savings Goals Yet")
-                    .font(.title2)
-                    .fontWeight(.bold)
-                
-                Text("Create your first cryptocurrency savings goal to start tracking your progress")
-                    .font(.body)
-                    .foregroundColor(AccessibleColors.secondaryText)
-                    .multilineTextAlignment(.center)
-            }
-            
-            // Action button
+                .font(.largeTitle)
+                .foregroundStyle(DesignSystemColors.link(colorScheme))
+                .accessibilityHidden(true)
+
+            Text("No Savings Goals Yet")
+                .font(.title2.bold())
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                .accessibilityAddTraits(.isHeader)
+
+            Text("Create your first cryptocurrency savings goal to start tracking your progress")
+                .font(.body)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+
             Button(action: onCreateGoal) {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus.circle.fill")
-                    Text("Create Your First Goal")
-                        .fontWeight(.semibold)
-                }
-                .foregroundColor(.white)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .background(AccessibleColors.primaryInteractive)
-                .cornerRadius(8)
+                Label("Create Your First Goal", systemImage: "plus.circle.fill")
             }
+            .buttonStyle(DesignSystemPrimaryButtonStyle())
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
+        .multilineTextAlignment(.center)
+        .designSystemCard()
     }
 }

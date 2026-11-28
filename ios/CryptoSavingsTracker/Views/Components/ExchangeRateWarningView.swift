@@ -36,7 +36,7 @@ struct ExchangeRateWarningView: View {
             Spacer()
         }
         .padding(8)
-        .background(Color.orange.opacity(0.1))
+        .background(AccessibleColors.warning.opacity(0.1))
         .cornerRadius(8)
     }
 }
@@ -52,7 +52,7 @@ struct ExchangeRateStatusBadge: View {
                     .font(.caption)
                     .foregroundColor(.orange)
                     .padding(4)
-                    .background(Color.orange.opacity(0.1))
+                    .background(AccessibleColors.warning.opacity(0.1))
                     .cornerRadius(4)
             }
         }

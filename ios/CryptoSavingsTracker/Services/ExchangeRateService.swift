@@ -13,6 +13,8 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
     static let shared = ExchangeRateService()
     
     private var cachedRates: [String: [String: Double]] = [:]
+    private var replacementRates: [String: ExchangeRateSnapshotEvidence] = [:]
+    private var replacementCoinCatalog: (loadedAt: Date, idsBySymbol: [String: Set<String>])?
     private let cacheExpiration: TimeInterval
     private var lastFetchTime: [String: Date] = [:]
     private let cacheQueue = DispatchQueue(label: "com.cryptosavings.exchangerate.cache", attributes: .concurrent)
@@ -48,6 +50,12 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         "XLM": "stellar",
         "UNI": "uniswap"
     ]
+
+    private var coinGeckoHeaders: [String: String] {
+        var headers = ["accept": "application/json"]
+        if hasValidConfiguration() { headers["x-cg-demo-api-key"] = apiKey }
+        return headers
+    }
 
     private static func normalizedCurrencyCode(_ code: String) -> String {
         code.uppercased()
@@ -98,6 +106,12 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         let canonicalFrom = Self.normalizedCurrencyCode(from)
         let canonicalTo = Self.normalizedCurrencyCode(to)
 
+        #if DEBUG
+        if let fixture = Self.cashFlowTestQuote(from: canonicalFrom, to: canonicalTo) {
+            return Double(bitPattern: fixture.rate)
+        }
+        #endif
+
         // Track this pair for staleness checking by refreshRatesIfStale()
         trackPair(from: canonicalFrom, to: canonicalTo)
 
@@ -120,6 +134,87 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         cacheRate(from: canonicalFrom, to: canonicalTo, rate: rate)
         
         return rate
+    }
+
+    /// These estimates come only from a market quote for an identified coin.
+    /// Confirmation always bypasses the preview cache and any synthetic peg.
+    func cashReplacementRate(from: String, to: String, refresh: Bool) async throws -> ExchangeRateSnapshotEvidence {
+        let pair = CurrencyPair(from: from, to: to)
+        guard !isOffline, !pair.from.isEmpty, !Asset.isFiatCurrency(pair.from), Asset.isFiatCurrency(pair.to) else {
+            throw ExchangeRateError.rateNotAvailable
+        }
+        #if DEBUG
+        if let fixture = Self.cashFlowTestQuote(from: pair.from, to: pair.to) { return fixture }
+        #endif
+
+        if !refresh, let cached = cacheQueue.sync(execute: { replacementRates[pair.canonicalKey] }),
+           let timestamp = cached.timestamp,
+           abs(Date(timeIntervalSinceReferenceDate: Double(bitPattern: timestamp)).timeIntervalSinceNow) < cacheExpiration {
+            return cached
+        }
+
+        await waitForRateProvider(from: pair.from, to: pair.to)
+        let coinID = try await replacementCoinID(for: pair.from)
+        let response = try await simplePriceData(coinID: coinID, to: pair.to, includeMarketTimestamp: true)
+        try Task.checkCancellation()
+        guard (200..<300).contains(response.status),
+              let prices = try JSONDecoder().decode([String: [String: Double]].self, from: response.data)[coinID],
+              let rate = prices[pair.to.lowercased()], rate.isFinite, rate > 0,
+              let timestamp = prices["last_updated_at"], timestamp.isFinite else {
+            throw ExchangeRateError.rateNotAvailable
+        }
+        let marketUpdatedAt = Date(timeIntervalSince1970: timestamp)
+        guard abs(marketUpdatedAt.timeIntervalSinceNow) < cacheExpiration else {
+            throw ExchangeRateError.rateNotAvailable
+        }
+        let evidence = ExchangeRateSnapshotEvidence(
+            from: pair.from, to: pair.to, rate: rate, timestamp: marketUpdatedAt
+        )
+        cacheQueue.sync(flags: .barrier) {
+            replacementRates[pair.canonicalKey] = evidence
+        }
+        return evidence
+    }
+
+    private func replacementCoinID(for symbol: String) async throws -> String {
+        if let known = Self.cryptoIdMap[symbol] { return known }
+
+        let catalog = try await replacementCatalog()
+        guard let matches = catalog[symbol], matches.count == 1, let coinID = matches.first else {
+            throw ExchangeRateError.rateNotAvailable
+        }
+        return coinID
+    }
+
+    private func replacementCatalog() async throws -> [String: Set<String>] {
+        let cached = cacheQueue.sync { replacementCoinCatalog }
+        if let cached, Date().timeIntervalSince(cached.loadedAt) < 6 * 60 * 60 {
+            return cached.idsBySymbol
+        }
+
+        let url = URL(string: "https://api.coingecko.com/api/v3/coins/list")!
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.allHTTPHeaderFields = coinGeckoHeaders
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
+            throw ExchangeRateError.rateNotAvailable
+        }
+
+        struct CoinSymbol: Decodable {
+            let id: String
+            let symbol: String
+        }
+        let coins = try JSONDecoder().decode([CoinSymbol].self, from: data)
+        var idsBySymbol: [String: Set<String>] = [:]
+        for coin in coins where !coin.id.isEmpty && !coin.symbol.isEmpty {
+            idsBySymbol[coin.symbol.uppercased(), default: []].insert(coin.id)
+        }
+        guard !idsBySymbol.isEmpty else { throw ExchangeRateError.rateNotAvailable }
+        cacheQueue.sync(flags: .barrier) {
+            replacementCoinCatalog = (loadedAt: Date(), idsBySymbol: idsBySymbol)
+        }
+        return idsBySymbol
     }
     
     private func getCachedRate(from: String, to: String) -> Double? {
@@ -147,13 +242,16 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         saveCachedData()
     }
     
-    private func fetchRateFromAPI(from: String, to: String) async throws -> Double {
-        // Check if we should throttle during startup
+    private func waitForRateProvider(from: String, to: String) async {
         if StartupThrottler.shared.shouldThrottleAPICall() {
             AppLog.info("Startup throttling in effect, delaying rate fetch for \(from)->\(to)", category: .exchangeRate)
             await StartupThrottler.shared.waitForStartup()
         }
-        
+    }
+
+    private func fetchRateFromAPI(from: String, to: String) async throws -> Double {
+        await waitForRateProvider(from: from, to: to)
+
         let fromUppercase = from.uppercased()
         let toUppercase = to.uppercased()
 
@@ -180,27 +278,34 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         return try await fetchCryptoToCryptoRateViaUSD(from: from, to: to)
     }
     
-    private func fetchDirectRate(from: String, to: String) async throws -> Double {
-        let fromId = Self.coinGeckoId(forCryptoSymbol: from)
-        
+    private func simplePriceData(
+        coinID: String, to: String, includeMarketTimestamp: Bool = false
+    ) async throws -> (data: Data, status: Int) {
         let url = URL(string: "https://api.coingecko.com/api/v3/simple/price")!
         var components = URLComponents(url: url, resolvingAgainstBaseURL: true)!
-        let queryItems: [URLQueryItem] = [
+        var queryItems: [URLQueryItem] = [
             URLQueryItem(name: "vs_currencies", value: to.lowercased()),
-            URLQueryItem(name: "ids", value: fromId),
+            URLQueryItem(name: "ids", value: coinID),
         ]
+        if includeMarketTimestamp {
+            queryItems.append(URLQueryItem(name: "include_last_updated_at", value: "true"))
+            queryItems.append(URLQueryItem(name: "precision", value: "full"))
+        }
         components.queryItems = components.queryItems.map { $0 + queryItems } ?? queryItems
 
         var request = URLRequest(url: components.url!)
+        if includeMarketTimestamp { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.httpMethod = "GET"
         request.timeoutInterval = 10
-        request.allHTTPHeaderFields = [
-            "accept": "application/json",
-            "x-cg-demo-api-key": apiKey
-        ]
+        request.allHTTPHeaderFields = coinGeckoHeaders
 
         let (data, response) = try await URLSession.shared.data(for: request)
-        let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? -1)
+    }
+
+    private func fetchDirectRate(from: String, to: String) async throws -> Double {
+        let fromId = Self.coinGeckoId(forCryptoSymbol: from)
+        let (data, status) = try await simplePriceData(coinID: fromId, to: to)
         
         // Parse response: { "bitcoin": { "usd": 45000 } }
         if let json = try JSONSerialization.jsonObject(with: data) as? [String: [String: Double]],
@@ -232,10 +337,7 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         var request = URLRequest(url: components.url!)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
-        request.allHTTPHeaderFields = [
-            "accept": "application/json",
-            "x-cg-demo-api-key": apiKey
-        ]
+        request.allHTTPHeaderFields = coinGeckoHeaders
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -272,10 +374,7 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         var request = URLRequest(url: components.url!)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
-        request.allHTTPHeaderFields = [
-            "accept": "application/json",
-            "x-cg-demo-api-key": apiKey
-        ]
+        request.allHTTPHeaderFields = coinGeckoHeaders
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -320,10 +419,7 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         var request = URLRequest(url: components.url!)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
-        request.allHTTPHeaderFields = [
-            "accept": "application/json",
-            "x-cg-demo-api-key": apiKey
-        ]
+        request.allHTTPHeaderFields = coinGeckoHeaders
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -468,6 +564,9 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
     func rateSnapshotEvidence(from: String, to: String) -> ExchangeRateSnapshotEvidence? {
         let canonicalFrom = Self.normalizedCurrencyCode(from)
         let canonicalTo = Self.normalizedCurrencyCode(to)
+        #if DEBUG
+        if let fixture = Self.cashFlowTestQuote(from: canonicalFrom, to: canonicalTo) { return fixture }
+        #endif
         let usdPegged: Set<String> = ["USD", "USDT", "USDC"]
 
         if canonicalFrom == canonicalTo
@@ -497,6 +596,29 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
             )
         }
     }
+
+    #if DEBUG
+    private static func cashFlowTestQuote(from: String, to: String) -> ExchangeRateSnapshotEvidence? {
+        let rate: Double
+        switch (from, to) {
+        case ("USDT", "EUR") where UITestFlags.shouldSeedCashFlow || UITestFlags.shouldSeedCashReplacementPairs:
+            rate = 0.90
+        case ("BTC", "GBP") where UITestFlags.shouldSeedCashReplacementPairs:
+            rate = 50_000
+        case ("BTC", "EUR") where UITestFlags.shouldSeedCashReplacementPairs:
+            rate = 60_000
+        case ("ETH", "GBP") where UITestFlags.shouldSeedCashReplacementPairs:
+            rate = 2_000
+        case ("ETH", "EUR") where UITestFlags.shouldSeedCashReplacementPairs:
+            rate = 2_500
+        case ("EUR", "GBP") where UITestFlags.shouldSeedCashReplacementPairs:
+            rate = 0.85
+        default:
+            return nil
+        }
+        return ExchangeRateSnapshotEvidence(from: from, to: to, rate: rate, timestamp: Date())
+    }
+    #endif
 
     /// Track a currency pair for staleness checking by `refreshRatesIfStale()`.
     private func trackPair(from: String, to: String) {

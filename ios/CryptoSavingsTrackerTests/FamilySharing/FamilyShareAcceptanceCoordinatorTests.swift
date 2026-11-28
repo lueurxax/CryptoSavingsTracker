@@ -580,7 +580,9 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
             defaults.removePersistentDomain(forName: suiteName)
         }
         let tombstoneStore = FamilyShareRevocationTombstoneStore(defaults: defaults)
-        let retryScheduler = ManualFamilyShareRetryScheduler()
+        let retryScheduled = expectation(description: "Initial failure and foreground retry schedule backoff")
+        retryScheduled.expectedFulfillmentCount = 2
+        let retryScheduler = ManualFamilyShareRetryScheduler(retryScheduled: retryScheduled)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
             ownerSnapshot: FamilyShareOwnerShareSnapshot(
                 ownerState: seededFixture.ownerState,
@@ -594,7 +596,8 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
             activeGoalsProvider: { [] },
             registry: registry,
             revocationTombstoneStore: tombstoneStore,
-            revocationRetryScheduler: retryScheduler
+            revocationRetryScheduler: retryScheduler,
+            startsInitialRefreshTask: false
         )
         await coordinator.refreshAllState()
 
@@ -612,9 +615,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         let scheduleCountAfterFirstFailure = retryScheduler.debounceScheduleCount
 
         coordinator.handleScenePhaseChange(.active)
-        for _ in 0..<200 where retryScheduler.debounceScheduleCount == scheduleCountAfterFirstFailure {
-            await Task.yield()
-        }
+        await fulfillment(of: [retryScheduled], timeout: 5)
 
         XCTAssertEqual(cloudSync.revokeCallCount, 2)
         XCTAssertGreaterThan(
@@ -2825,7 +2826,12 @@ private final class ManualFamilyShareRetryScheduler: FamilyShareScheduler, @unch
         let cancellable: ManualFamilyShareRetryCancellable
     }
 
+    private nonisolated let retryScheduled: XCTestExpectation?
     private nonisolated(unsafe) var scheduledDebounces: [ScheduledDebounce] = []
+
+    nonisolated init(retryScheduled: XCTestExpectation? = nil) {
+        self.retryScheduled = retryScheduled
+    }
 
     nonisolated var lastDebounceDelay: TimeInterval? {
         scheduledDebounces.last(where: {
@@ -2855,6 +2861,7 @@ private final class ManualFamilyShareRetryScheduler: FamilyShareScheduler, @unch
                 cancellable: cancellable
             )
         )
+        retryScheduled?.fulfill()
         return cancellable
     }
 

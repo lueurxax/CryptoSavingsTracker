@@ -66,7 +66,10 @@ private func makeMonthlyExecutionPreviewContainer() -> ModelContainer {
 
     let record = MonthlyExecutionRecord(monthLabel: currentMonth, goalIds: [piano.id, birthday.id])
     record.startTracking()
-    let snapshot = try! ExecutionSnapshot.create(from: [pianoPlan, birthdayPlan], goals: [piano, birthday])
+    guard let snapshot = try? ExecutionSnapshot.create(from: [pianoPlan, birthdayPlan], goals: [piano, birthday]) else {
+        AppLog.warning("Could not configure the monthly execution preview.", category: .ui)
+        return container
+    }
     snapshot.executionRecord = record
     record.snapshot = snapshot
     pianoPlan.executionRecord = record

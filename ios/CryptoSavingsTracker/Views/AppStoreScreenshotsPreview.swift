@@ -136,11 +136,7 @@ private func makeSettingsPreview() -> some View {
 
 private extension View {
     var appStoreScreenshotBackground: Color {
-        #if os(macOS)
-        Color(NSColor.windowBackgroundColor)
-        #else
-        Color(.systemGroupedBackground)
-        #endif
+        SystemBackgrounds.grouped
     }
 
     func appStoreScreenshotFrame(_ size: CGSize) -> some View {

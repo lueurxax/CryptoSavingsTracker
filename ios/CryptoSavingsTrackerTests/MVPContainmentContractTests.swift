@@ -54,16 +54,22 @@ struct MVPContainmentContractTests {
         #expect(normalizedContentView.contains("NavigationStack { MonthlyPlanningContainer() }"))
     }
 
-    @Test("Retained Apple hosts no longer embed monthly planning widgets")
-    func retainedHostsExcludeMonthlyPlanningWidget() throws {
+    @Test("Dashboard and Goals keep monthly planning on its own surface")
+    func retainedHostsExcludeEmbeddedPlanning() throws {
         let root = repositoryRoot()
-        let contentView = try readSource(root, "ios/CryptoSavingsTracker/Views/ContentView.swift")
-        let goalsListView = try readSource(root, "ios/CryptoSavingsTracker/Views/GoalsListView.swift")
-        let emptyDetailView = try readSource(root, "ios/CryptoSavingsTracker/Views/Components/EmptyDetailView.swift")
+        let views = "ios/CryptoSavingsTracker/Views"
+        let hosts = [
+            "\(views)/DashboardView.swift",
+            "\(views)/Goals/GoalsListContainer.swift",
+            "\(views)/Goals/GoalsSidebarContainer.swift",
+            "\(views)/Components/EmptyDetailView.swift"
+        ]
 
-        #expect(!contentView.contains("MonthlyPlanningWidget"))
-        #expect(!goalsListView.contains("MonthlyPlanningWidget"))
-        #expect(!emptyDetailView.contains("MonthlyPlanningWidget"))
+        for host in hosts {
+            let source = try readSource(root, host)
+            #expect(!source.contains("MonthlyPlanningContainer("))
+            #expect(!source.contains("MonthlyPlanningWidget("))
+        }
     }
 
     @Test("App startup restores feature lifecycle without prompting for notifications")
@@ -167,21 +173,21 @@ struct MVPContainmentContractTests {
     }
 
     @Test("Retained asset detail and transaction history use local navigation seams")
-    func retainedAssetDetailAndHistoryDropAppCoordinatorDependency() throws {
+    func retainedAssetDetailAndHistoryUseLocalNavigation() throws {
         let root = repositoryRoot()
         let assetDetail = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetDetailView.swift")
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
         let transactionHistory = try readSource(root, "ios/CryptoSavingsTracker/Views/TransactionHistoryView.swift")
+            .split(whereSeparator: \.isWhitespace)
+            .joined(separator: " ")
+        let historyRoute = ".navigationDestination(isPresented: $showingTransactionHistory) "
+            + "{ TransactionHistoryView(asset: asset) }"
+        let addTransaction = ".sheet(isPresented: $showingAddTransaction) { AddTransactionView(asset: asset) }"
 
-        #expect(!assetDetail.contains("@EnvironmentObject private var coordinator: AppCoordinator"))
-        #expect(!assetDetail.contains("coordinator.showTransactionHistory"))
-        #expect(!assetDetail.contains("coordinator.goalCoordinator.showAddTransaction"))
-        #expect(!assetDetail.contains("coordinator.goalCoordinator.showEditAsset"))
-        #expect(assetDetail.contains("showingTransactionHistory"))
-        #expect(assetDetail.contains("showingAddTransaction"))
-
-        #expect(!transactionHistory.contains("@EnvironmentObject private var coordinator: AppCoordinator"))
-        #expect(!transactionHistory.contains("coordinator.goalCoordinator.showAddTransaction"))
-        #expect(transactionHistory.contains("showingAddTransaction"))
+        #expect(assetDetail.contains(historyRoute))
+        #expect(assetDetail.contains(addTransaction))
+        #expect(transactionHistory.contains(addTransaction))
     }
 
     @Test("Public asset allocation copy avoids sharing language and planner shortcuts")
@@ -366,7 +372,9 @@ struct MVPContainmentContractTests {
         #expect(sidebar.contains("makeGoalMutationService(modelContext: modelContext)"))
         #expect(sidebar.contains(".restoreGoal(goal)"))
         #expect(sidebar.contains("\"Goal Not Restored\""))
-        #expect(sidebar.contains("restoreGoalButton-\\(goal.name)"))
+        #expect(sidebar.contains("ArchivedGoalListRow(goal: goal)"))
+        let archivedRow = try readSource(root, "ios/CryptoSavingsTracker/Views/Goals/ArchivedGoalListRow.swift")
+        #expect(archivedRow.contains("restoreGoalButton-\\(goal.name)"))
     }
 
     @Test("Goal calculation helpers exclude reminder-era dependencies in MVP flows")

@@ -150,6 +150,9 @@ final class TransactionMutationService: TransactionMutationServiceProtocol {
     func deleteTransaction(_ transaction: Transaction) throws {
         try accessGuard.assertOwnerWritable(transaction: transaction)
         let transactionID = transaction.id
+        if try CashFlowLedger(context: modelContext).read().references(transactionID: transactionID) {
+            throw PersistenceMutationError.validationFailed("This transaction is linked to a cash operation. Edit the cash operation to correct it.")
+        }
         let descriptor = FetchDescriptor<Transaction>(
             predicate: #Predicate<Transaction> { candidate in
                 candidate.id == transactionID

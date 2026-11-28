@@ -42,7 +42,7 @@ struct LocalBridgeTransientWorkspaceEditorView: View {
             if let validationMessage {
                 Text(validationMessage)
                     .font(.footnote)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(AccessibleColors.error)
             }
 
             HStack {

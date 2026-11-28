@@ -6,13 +6,13 @@ import SwiftData
 
 private struct PlanningPreviewHost: View {
     let container: ModelContainer
-    let initialTab: iOSCompactPlanningView.Tab
+    let initialTab: IOSCompactPlanningView.Tab
     @StateObject private var viewModel: MonthlyPlanningViewModel
 
     init(
         container: ModelContainer,
         viewModel: MonthlyPlanningViewModel,
-        initialTab: iOSCompactPlanningView.Tab
+        initialTab: IOSCompactPlanningView.Tab
     ) {
         self.container = container
         self.initialTab = initialTab
@@ -21,7 +21,7 @@ private struct PlanningPreviewHost: View {
 
     var body: some View {
         NavigationStack {
-            iOSCompactPlanningView(
+            IOSCompactPlanningView(
                 viewModel: viewModel,
                 staleDrafts: [],
                 goalNamesByID: [:],
@@ -120,7 +120,7 @@ private func makePlanningPreviewContainer() -> ModelContainer {
 
 @MainActor
 private func makeCompactPlanningPreview(
-    tab: iOSCompactPlanningView.Tab,
+    tab: IOSCompactPlanningView.Tab,
     flexAdjustment: Double? = nil
 ) -> some View {
     let container = makePlanningPreviewContainer()
@@ -152,7 +152,7 @@ private func makeCompactPlanningPreview(
 #Preview("macOS") {
     let modelContext = CryptoSavingsTrackerApp.previewModelContainer.mainContext
     NavigationStack {
-        macOSPlanningView(
+        MacOSPlanningView(
             viewModel: MonthlyPlanningViewModel(modelContext: modelContext),
             staleDrafts: [],
             goalNamesByID: [:],

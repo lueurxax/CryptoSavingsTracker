@@ -1,4 +1,8 @@
 # Visual System lint gates for iOS presentation layer
+
+# Keep only existing file and type length errors here. Each entry records its measured size.
+baseline: .swiftlint-length-baseline.json
+
 included:
   - CryptoSavingsTracker/Views
   - CryptoSavingsTracker/ViewModels

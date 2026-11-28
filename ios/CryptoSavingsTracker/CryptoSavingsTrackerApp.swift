@@ -57,21 +57,30 @@ struct CryptoSavingsTrackerApp: App {
 #if DEBUG
     private static var didRunUITestSeed = false
 
-    /// Seed deterministic data for UI tests: two goals, shared asset, plans, start execution,
-    /// and record a deposit + reallocation to surface shared-asset sync issues.
+    /// Seed deterministic data for UI tests.
     @MainActor
     static func runUITestSeedIfNeeded(context: ModelContext) async {
         guard !didRunUITestSeed else { return }
         let shouldSeedGoalsOnly = UITestFlags.shouldSeedGoals
+        let shouldSeedExecutionGoals = UITestFlags.shouldSeedExecutionGoals
         let shouldSeedManyGoals = UITestFlags.shouldSeedManyGoals
         let shouldSeedFinishedSettlements = UITestFlags.shouldSeedFinishedSettlements
-        guard shouldSeedGoalsOnly || shouldSeedManyGoals || shouldSeedFinishedSettlements else { return }
+        let shouldSeedCashFlow = UITestFlags.shouldSeedCashFlow
+        let shouldSeedCashReplacementPairs = UITestFlags.shouldSeedCashReplacementPairs
+        guard shouldSeedGoalsOnly || shouldSeedExecutionGoals || shouldSeedManyGoals
+            || shouldSeedFinishedSettlements || shouldSeedCashFlow || shouldSeedCashReplacementPairs else {
+            return
+        }
         didRunUITestSeed = true
 
         OnboardingManager.shared.completeOnboarding()
 
         if shouldSeedGoalsOnly {
             await seedUITestGoals(context: context, count: 1)
+        }
+
+        if shouldSeedExecutionGoals {
+            seedUITestExecutionGoals(context: context)
         }
 
         if shouldSeedManyGoals {
@@ -82,6 +91,73 @@ struct CryptoSavingsTrackerApp: App {
             await seedUITestFinishedSettlements(context: context)
         }
 
+        if shouldSeedCashFlow {
+            seedUITestCashFlow(context: context)
+        }
+        if shouldSeedCashReplacementPairs {
+            seedUITestCashReplacementPairs(context: context)
+        }
+    }
+
+    @MainActor
+    private static func seedUITestExecutionGoals(context: ModelContext) {
+        let deadline = Date().addingTimeInterval(30 * 86_400)
+        context.insert(Goal(name: "Goal A", currency: "USD", targetAmount: 800, deadline: deadline))
+        context.insert(Goal(name: "Goal B", currency: "USD", targetAmount: 600, deadline: deadline))
+        do {
+            try context.save()
+        } catch {
+            AppLog.error("UITest execution goals seed failed: \(error)", category: .ui)
+        }
+    }
+
+    @MainActor
+    private static func seedUITestCashFlow(context: ModelContext) {
+        do {
+            let date = Date()
+            let through = Calendar.current.date(byAdding: .day, value: 15, to: date) ?? date
+            let holiday = Goal(name: "Holiday", currency: "EUR", targetAmount: 1_000, deadline: through, emoji: "🏖️")
+            let repair = Goal(name: "Home repairs", currency: "EUR", targetAmount: 1_000, deadline: through)
+            let cash = Asset(currency: "EUR")
+            let crypto = Asset(currency: "USDT")
+            context.insert(holiday)
+            context.insert(repair)
+            context.insert(cash)
+            context.insert(crypto)
+            context.insert(Transaction(amount: 360, asset: cash))
+            context.insert(Transaction(amount: 800, asset: crypto))
+            context.insert(AssetAllocation(asset: cash, goal: holiday, amount: 180))
+            try context.save()
+            try CashFlowLedger(context: context).commit(CashFlowRevision(
+                kind: .plan, status: .recorded, entryKey: "cash-flow-plan",
+                planSettings: CashFlowPlanSettings(through: through, spending: 450)
+            ))
+        } catch {
+            AppLog.error("UITest cash flow seed failed: \(error)", category: .ui)
+        }
+    }
+
+    @MainActor
+    private static func seedUITestCashReplacementPairs(context: ModelContext) {
+        do {
+            let deadline = Date().addingTimeInterval(30 * 86_400)
+            let goal = Goal(name: "Mixed-currency trip", currency: "GBP", targetAmount: 1_000, deadline: deadline)
+            context.insert(goal)
+            for (currency, balance, allocation) in [("EUR", 360.0, 180.0), ("GBP", 240.0, 120.0)] {
+                let cash = Asset(currency: currency)
+                context.insert(cash)
+                context.insert(Transaction(amount: balance, asset: cash))
+                context.insert(AssetAllocation(asset: cash, goal: goal, amount: allocation))
+            }
+            for (currency, balance) in [("BTC", 0.02), ("ETH", 0.5)] {
+                let crypto = Asset(currency: currency)
+                context.insert(crypto)
+                context.insert(Transaction(amount: balance, asset: crypto))
+            }
+            try context.save()
+        } catch {
+            AppLog.error("UITest cash replacement pair seed failed: \(error)", category: .ui)
+        }
     }
 
     @MainActor
@@ -110,14 +186,16 @@ struct CryptoSavingsTrackerApp: App {
                 )
                 context.insert(goal)
                 if UITestFlags.shouldSeedStaleDrafts,
-                   let previousMonth = Calendar.current.date(byAdding: .month, value: -1, to: Date()) {
+                   let previousMonth = PlanningMonthContract.storageCalendar.date(byAdding: .month, value: -1, to: Date()) {
                     context.insert(MonthlyPlan(
                         goalId: goal.id,
-                        monthLabel: MonthlyExecutionRecord.monthLabel(from: previousMonth),
-                        requiredMonthly: 250,
-                        remainingAmount: goal.targetAmount,
-                        monthsRemaining: 4,
-                        currency: goal.currency
+                        monthLabel: PlanningMonthContract.storageLabel(for: previousMonth),
+                        requiredMonthly: 300,
+                        remainingAmount: 900,
+                        monthsRemaining: 3,
+                        currency: goal.currency,
+                        status: .attention,
+                        state: .draft
                     ))
                 }
             } else {
@@ -274,6 +352,8 @@ struct CryptoSavingsTrackerApp: App {
         didRunUITestReset = true
 
         do {
+            let cashFlowRevisions = try context.fetch(FetchDescriptor<CashFlowRevisionRecord>())
+            cashFlowRevisions.forEach { context.delete($0) }
             let completedExecutions = try context.fetch(FetchDescriptor<CompletedExecution>())
             let execRecords = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
             let snapshots = try context.fetch(FetchDescriptor<ExecutionSnapshot>())
@@ -305,7 +385,8 @@ struct CryptoSavingsTrackerApp: App {
             UserDefaults.standard.set("UI Test Owner", forKey: "familyShare.ownerName")
             await DIContainer.shared.familyShareAcceptanceCoordinator.resetAllNamespaces()
 
-            if UITestFlags.shouldSeedFinishedSettlements {
+            if UITestFlags.shouldSeedFinishedSettlements || UITestFlags.shouldSeedCashFlow
+                || UITestFlags.shouldSeedCashReplacementPairs {
                 await runUITestSeedIfNeeded(context: context)
             }
             AppLog.info("UITEST_RESET_DATA cleared all entities", category: .ui)

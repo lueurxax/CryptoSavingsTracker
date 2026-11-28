@@ -64,18 +64,18 @@ struct ContentView: View {
     var body: some View {
         switch platform.navigationStyle {
         case .stack, .tabs:
-            iOSContentView()
+            IOSContentView()
         case .splitView:
             #if os(macOS)
-            macOSContentView()
+            MacOSContentView()
             #else
-            iOSContentView()
+            IOSContentView()
             #endif
         }
     }
 }
 
-struct iOSContentView: View {
+struct IOSContentView: View {
     @State private var shellState = AppleRootShellState()
 
     var body: some View {
@@ -112,7 +112,7 @@ struct iOSContentView: View {
 }
 
 #if os(macOS)
-struct macOSContentView: View {
+struct MacOSContentView: View {
     @State private var shellState = AppleRootShellState()
     @State private var goalSelection: GoalSidebarSelection = .initial
 

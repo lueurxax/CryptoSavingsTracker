@@ -74,7 +74,7 @@ struct OnboardingTooltip: View {
                         .frame(width: 20, height: 10)
                 }
             }
-            .shadow(radius: 4)
+            .visualElevation(.popover)
             .transition(.scale.combined(with: .opacity))
             .onAppear {
                 // Auto-dismiss after 8 seconds

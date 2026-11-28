@@ -473,9 +473,8 @@ struct PlanningTransitionIntegrityTests {
         let amount = MoneyQuantizer.normalize(1_000, currency: "USD", mode: .halfUp)
 
         await viewModel.previewBudget(amount: amount, currency: "USD")
-        try await Task.sleep(nanoseconds: 450_000_000)
+        let firstSnapshot = try await completedBudgetPreview(in: viewModel)
 
-        let firstSnapshot = try #require(viewModel.budgetComputationResult)
         #expect(firstSnapshot.rateSnapshotTimestamp == clock.now)
         #expect(viewModel.budgetRateLastUpdated == firstSnapshot.rateSnapshotTimestamp)
         #expect(viewModel.isBudgetSnapshotFresh)
@@ -488,9 +487,8 @@ struct PlanningTransitionIntegrityTests {
             currency: "USD",
             forceRateRefresh: true
         )
-        try await Task.sleep(nanoseconds: 450_000_000)
+        let refreshed = try await completedBudgetPreview(in: viewModel)
 
-        let refreshed = try #require(viewModel.budgetComputationResult)
         #expect(refreshed.rateSnapshotTimestamp == clock.now)
         #expect(viewModel.budgetRateLastUpdated == refreshed.rateSnapshotTimestamp)
         #expect(viewModel.isBudgetSnapshotFresh)
@@ -985,6 +983,20 @@ struct PlanningTransitionIntegrityTests {
         #expect(persistedPlans.first { $0.goalId == firstGoal.id }?.customAmount == 50)
         #expect(persistedPlans.first { $0.goalId == secondGoal.id }?.customAmount == 100)
         #expect(persistedGoals.first { $0.id == unrelatedGoal.id }?.name == "Unrelated")
+    }
+
+    private func completedBudgetPreview(
+        in viewModel: MonthlyPlanningViewModel
+    ) async throws -> BudgetComputationResult {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while viewModel.isBudgetPreviewLoading, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let isLoading = viewModel.isBudgetPreviewLoading
+        try #require(!isLoading, "The requested budget preview did not finish.")
+        let snapshot = viewModel.budgetComputationResult
+        return try #require(snapshot)
     }
 
     private func makeBudgetPlan(

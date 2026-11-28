@@ -1,158 +1,69 @@
 # CryptoSavingsTracker Design System
 
-A design system for **CryptoSavingsTracker** — a cross‑platform crypto savings goal tracker. The repo (github.com/lueurxax/CryptoSavingsTracker) ships native apps on iOS 18+, macOS 15.5+, Android (~90%) and visionOS (planned); this design system captures the visual foundations governed in `docs/design/visual-tokens.v1.json` and the iOS/Android theme layers.
+Midnight and Amber is the target design system for CryptoSavingsTracker. It uses a quiet canvas, legible financial data, and a clear primary action. The public release track covers Apple. iOS and macOS share the content roles below. Android adopts those roles in a follow-up suited to Material 3.
 
-> Pet project that wants to look like a polished production finance app. Calm, trustworthy, accessibility‑first (WCAG AA).
+- [Design tokens](colors_and_type.css) define the design values and drive the assembled kit.
+- [iOS UI kit](ui_kits/ios/index.html) illustrates Goals, Goal Dashboard, Monthly Planning, and Log Contribution in both appearances. Its controls use sample data.
+- [Adoption review](ADOPTION_REVIEW.md) records native coverage, gaps, and release criteria.
+- [Migration proposal](../proposals/NEW_DESIGN_SYSTEM_MIGRATION_PROPOSAL.md) records the adopted direction and initial flow slices.
+- [Visual System Unification](../VISUAL_SYSTEM_UNIFICATION.md) describes checks for the current iOS and Android implementations under the v1 contract.
 
----
+## Color and surfaces
 
-## Sources
+| Role | Design tokens | Use |
+|---|---|---|
+| Primary action | `--brand-primary`, `--action-primary-fill`, `--fg-on-primary` | Honey amber `#F5A623` with dark ink `#1A0F00` for the main filled action in branded content. The shared gradient is optional. |
+| Secondary action and link | `--link`, `--fg-1` | Blue `#0052F5` light and `#78AFFF` dark for inline links and custom navigation actions. Use neutral text on secondary filled controls. Native controls use their platform treatment. |
+| Focus and selection | `--focus-color`, `--focus-ring` | Use the system indicator when it is available. For custom controls, use the blue focus role. Communicate selection with a distinct shape, checkmark, or system selection treatment. |
+| Financial emphasis | `--fg-emphasis` | Use dark amber `#704100` in light mode and pale amber `#FFD884` in dark mode for a featured amount. Ordinary amounts use the text roles. |
+| Text | `--fg-1`, `--fg-2`, `--fg-3`, `--fg-disabled` | Primary, secondary, supporting, and disabled text. Reserve disabled styling for disabled controls. Keep deadlines, errors, and amounts legible in all appearances. |
+| Status | `--success`, `--warning`, `--error`, `--info` and their `-bg` tokens | Each status pairs a label and an icon. Tint the background at 10% light and 18% dark. Show an explicit recovery action when available. |
+| Canvas | `--bg` | Use `#FAFBFD` light and `#0A0F1F` dark for branded content. The OS owns window and navigation chrome. |
+| Card and row | `--surface`, `--surface-2`, `--surface-stroke`, `--separator` | Standard cards, dense rows, forms, and grouped content use solid or native adaptive surfaces. Use a flat treatment for Settings rows. |
+| Featured summary | `--surface-glass`, `--surface-glass-rim`, `--bg-elevated` | Reserve glass for featured financial summaries. Use the solid elevated surface with Reduce Transparency, increased contrast, or when the backdrop makes reading difficult. |
+| Sheet | `--surface-sheet`, `--scrim` | Keep the native presentation and use the sheet role for custom content. The kit shows the shape and hierarchy of that content. |
+| Data series | `--chart-1` through `--chart-10` | Use the series palette as a reference. Verify each chart against its rendered canvas and provide labels, symbols, or line styles where color distinguishes meaning. |
 
-| Source | Path (in upstream repo) |
+Status foreground values by appearance:
+
+| Role | Light | Dark |
+|---|---|---|
+| Success | `#006B47` | `#66D9A3` |
+| Warning | `#A24200` | `#FFBA70` |
+| Error | `#B00020` | `#FF837A` |
+| Information | `#0057B8` | `#78AFFF` |
+
+## Typography, spacing, and motion
+
+- Use semantic SF text styles on Apple and Material typography on Android. Support accessibility text sizes and use tabular digits for amounts and percentages.
+- Use a 4-point spacing grid with shared spacing, elevation, and corner tokens. Use 10 for custom Settings rows, 12 for standard cards and planning rows, 16 for dashboard cards, 18 for featured summaries, 14 for grouped fields, and 24 for a branded sheet corner where the platform allows. Native controls retain their platform metrics.
+- Use the shared `none`, `card`, `raised`, and `modal` elevation roles. Dense rows and native lists use separators with flat surfaces.
+- Use brief opacity feedback for custom primary actions and respect Reduce Motion on app-authored transitions. Keep native navigation and sheet transitions under system control.
+- Verify normal text at 4.5:1, large text at 3:1, and meaningful control boundaries and graphics at 3:1 where required. Test the rendered backdrop for translucent surfaces. Verify 44×44 pt touch targets on iOS and 48×48 dp on Android.
+
+## Component and platform rules
+
+| Surface | Design rule |
 |---|---|
-| Token manifest | `docs/design/visual-tokens.v1.json` |
-| Visual system doc | `docs/VISUAL_SYSTEM_UNIFICATION.md` |
-| Goal Dashboard spec | `docs/GOAL_DASHBOARD.md` |
-| iOS colors | `ios/CryptoSavingsTracker/Utilities/AccessibleColors.swift` |
-| iOS component tokens | `ios/CryptoSavingsTracker/Utilities/VisualComponentTokens.swift` |
-| Android colors | `android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/theme/Color.kt` |
-| Copy dictionary | `docs/copy/FINANCIAL_COPY_DICTIONARY.md` |
+| Goals and Goal Dashboard | The Goals summary uses complete active-goal balances in the selected display currency and shows an unavailable state if calculation fails. Preserve progress, deadlines, and status labels. Keep the next action visible early in the goal dashboard and preserve its [module order](../GOAL_DASHBOARD.md). |
+| Monthly Planning and execution | Use the summary, warning, row, and action roles together. Keep the current planning and contribution-tracking behavior, including the sticky action area where applicable. |
+| Log Contribution and related forms | Keep the selected asset visible and preserve amount, date, validation, and retry behavior. Use shared form and sheet roles and one filled amber Save button. Keep native date selection, keyboard focus, and Cancel. |
+| Portfolio Dashboard and Cash Flow | Use the same summary, amount, and action roles across shared dashboard content and Cash Flow. Status styling continues to communicate the financial state. |
+| iOS and iPadOS | Use the native navigation, tab bars, toolbar actions, keyboard, and sheets. The app owns the root destinations and adaptive presentation. |
+| macOS | Apply the roles to the content pane, finance summaries, and forms. Preserve native window chrome, sidebar/selection, menus, keyboard focus, toolbar actions, and dialogs. Keep Settings and dense rows flat. |
+| Android | Adapt the same semantic roles through Material 3 controls, navigation, and density. Verify branded actions and financial status colors with the app's dynamic-color behavior. |
 
-All sources pulled from `lueurxax/CryptoSavingsTracker@main`. No Figma file was provided.
+Use sentence case and concise, consequence-aware language. Use the [financial copy dictionary](../copy/FINANCIAL_COPY_DICTIONARY.md) for labels and recovery copy. Goal avatars can be user-selected emoji. Apple uses SF Symbols and Android uses Material icons.
 
----
+## Native token mapping
 
-## Index
+| Role | Apple implementation | Remaining adoption |
+|---|---|---|
+| Primary action and amount emphasis | Cash Flow uses shared SwiftUI actions and amount emphasis. Log Contribution uses the same filled amber action for Save. | Migrate callers by action intent. Other flows still commonly use `AccessibleColors.primaryInteractive` for general interaction. |
+| Link, focus, and selection | `AccessibleColors` and native tint/selection | Give custom content named link and focus roles. Keep native selection and toolbar treatment where the platform owns them. |
+| Canvas, standard card, and dense row | Cash Flow and Log Contribution draw on the shared SwiftUI content surfaces. Other screens use `SystemBackgrounds`, `VisualComponentTokens`, and native materials. | Apply the shared surface roles to remaining cards and rows. |
+| Featured summary and sheet | Cash Flow uses the shared featured summary treatment. Log Contribution uses shared sheet and grouped field surfaces inside native presentation. | Apply the shared treatments to remaining financial summaries and sheets. |
+| Status and text | `AccessibleColors`, `VisualComponentTokens`, and SwiftUI text styles | Apply separate adaptive brand roles and paired tints to migrated content. Retain semantic typography and tabular digits. |
+| Geometry, elevation, and motion | Shared component constants, platform capabilities, and local values | Reuse shared presets with platform-specific fit. |
 
-- `colors_and_type.css` — CSS variables for colors, typography, spacing, radii, elevation, motion
-- `preview/` — design‑system preview cards (Type, Colors, Spacing, Components, Brand)
-- `assets/` — logo and brand marks (SVG placeholders — app icon source is `.icon` bundle, not exportable)
-- `ui_kits/ios/` — iOS/SwiftUI‑style HTML recreation (iPhone frame)
-- `SKILL.md` — agent skill manifest
-
----
-
-## Content Fundamentals
-
-Tone is **plain, precise, consequence‑aware** — never playful, never crypto‑bro. The copy is written as a calm financial assistant.
-
-- **Second person ("you")** — "You're on track to reach your goal"
-- **Sentence case** throughout — titles, buttons, section headers
-- **ISO 8601 dates** (`YYYY-MM-DD`) in docs; human short dates (`Mar 15`) in UI
-- **No emoji in code or doc headers** (strict). A limited badge set (✅ ❌ 🔄 ⚠️ 📋 🗄️) is allowed in *content only*
-- **Numbers are tabular** — prices/amounts use `tabular-nums` so digits align in lists
-- **Non‑color status cues required** — every status also has an icon + text, never color alone (WCAG)
-- **Active, verb‑led CTAs** — "Log contribution", "Plan this month", "Retry data sync", "Refresh forecast"
-- **Stale/error language is reassuring, not alarming** — "Budget saved, not applied to this month yet", "Goals changed, review this plan", "Unable to save this goal right now. Please try again."
-- **Status chips** are explicit: `On Track`, `At Risk`, `Off Track` — never `🟢`/`🔴`
-
-Voice examples from the app:
-- Primary CTAs: *Log contribution* · *Plan this month* · *Add first asset* · *Rebalance allocations*
-- Empty state: *No forecast available — Add more transactions to generate forecast predictions*
-- Stale state: *Goals changed, review this plan*
-- Error recovery: *Retry data sync* · *Refresh snapshot*
-
----
-
-## Visual Foundations
-
-**Personality:** calm, finance‑trustworthy, native‑first. Both platforms use their native surface language — iOS `.regularMaterial` over system backgrounds; Android solid neutral surfaces — and the design system explicitly calls this out as an *approved variant* rather than trying to unify it. The visual system is governed, with CI gates that forbid raw color/shadow literals in code.
-
-### Color
-- Primary blue (`#0066CC` Android / `#007ACC` iOS) is the single interactive accent. Used on primary buttons, links, focus rings, primary chart line.
-- Status semantics carry real weight: success = green (`#00875A`), warning = orange (`#B84D00`, darkened from `#CC6600` for AA contrast), error = red (`#CC0000`).
-- All status colors have paired backgrounds at 10% opacity light / 18% dark.
-- Chart palette is 10 colors chosen for WCAG AA foreground on white and colorblind distinguishability.
-- **No decorative gradients in finance‑critical flows.** Gradients may appear only on non‑critical chrome (shimmer skeletons use a neutral gray gradient).
-
-### Typography
-- **SF Pro on Apple, Roboto on Android.** Web fallback uses the system stack. No custom brand font.
-- iOS Dynamic Type scale: LargeTitle 34 / Title 28 / Headline 17 / Body 17 / Footnote 13 / Caption 12.
-- Tabular numerics for all amounts.
-- Headings use slight negative letter‑spacing (`-0.01em` → `-0.02em`).
-
-### Surfaces & Backgrounds
-- **Calm surfaces** are default for finance content. iOS uses `.regularMaterial` (blurred translucent); Android uses solid `#FFFFFF` / `#1E1E1E`.
-- Full‑bleed imagery is not used. No repeating patterns. No hand‑drawn illustrations.
-- Backgrounds are plain neutrals: `#FAFAFA` light, `#121212` dark.
-
-### Corner Radii
-- Settings rows: **10px**
-- Planning cards & rows: **12px**
-- Dashboard summary cards: **12px**
-- Dashboard hero cards: **16px**
-- Pills / badges: fully rounded
-
-### Elevation / Shadows
-Three tiers from the token manifest:
-- `card` → 2dp
-- `raised` → 4dp
-- `modal` → 16dp
-- Standard rows use `none` with a 1px stroke separator (`rgba(60,60,67,0.18)`).
-- **No per‑component shadow recipes** — shadows must come from the token set (enforced by `no_ad_hoc_shadow_literals` lint rule).
-
-### Borders
-- 1pt stroke on card edges (`--surface-stroke`).
-- Row separators are subtle hairlines, not full borders.
-- Focus indicator is a 2px ring in `#0052F5`.
-
-### Motion
-- Press feedback: **100–150ms**, single‑axis, no multi‑axis bounce in finance rows.
-- Loading → ready transitions: **150–250ms**, opacity/position only.
-- Sheet/modal: platform‑native (iOS sheet, Android bottom‑sheet). No custom spring overrides on release‑blocking flows.
-- **Reduced Motion collapses all transitions to instant.**
-
-### Hover / Press States
-- Hover: subtle neutral `#F2F2F2` background (desktop only).
-- Press: 1dp elevation drop on cards (`raised → card`), no color shift on the surface itself.
-- Primary button press: opacity 0.85, no scale change.
-
-### Transparency & Blur
-- iOS `.regularMaterial` is the signature look for finance cards.
-- Status backgrounds are 10% (light) / 18% (dark) tint, never solid.
-- No decorative glass; modal scrims are `rgba(0,0,0,0.32)`.
-
-### Layout Rules
-- Tab bar fixed on iPhone; sidebar split view on iPad/macOS; bottom nav on Android.
-- `next_action` CTA always above the fold on Goal Dashboard.
-- Dashboard module order is fixed across platforms: `goal_snapshot → next_action → forecast_risk → contribution_activity → allocation_health → utilities`.
-- Minimum touch targets: 44×44pt iOS / 48×48dp Android.
-
-### Imagery Vibe
-There is effectively no stock imagery. Product leans on data visualization (charts, progress rings, sparklines) as the primary visual payload.
-
----
-
-## Iconography
-
-- **SF Symbols on iOS**, **Material Symbols / androidx.compose.material.icons on Android.** These are built‑in platform icon fonts — not redistributable as assets.
-- **Emoji are used intentionally as goal avatars** — users pick an emoji for each goal (🏖️, 🚗, 🏠, 💍). An `EmojiPickerView` exists at `Views/Components/EmojiPickerView.swift`. Everywhere else emoji are forbidden.
-- No custom icon font; no sprite sheet; no bundled PNG icons in the Apple/Android targets.
-- **Web/design‑system substitute:** Lucide (`https://unpkg.com/lucide@latest`) — same outline stroke weight (2px) as SF Symbols default and Material Symbols `Outlined`. **Flagged substitution** — not used in the real apps.
-
-Usage rules:
-- Status chips always pair icon + text (`checkmark.circle.fill` + "On Track", `exclamationmark.triangle.fill` + "At Risk", `xmark.octagon.fill` + "Off Track").
-- Quick action buttons use filled glyphs (`plus.circle.fill`, `arrow.down.circle.fill`, `pencil.circle.fill`).
-- Info/secondary actions use outline glyphs.
-
----
-
-## Caveats / Substitutions
-
-- **No Figma provided** — all tokens reverse‑engineered from the code + token manifest.
-- **SF Pro / Roboto** not redistributable; the web system uses the native system font stack and falls back to sans‑serif. No font files bundled.
-- **SF Symbols / Material Symbols** not bundled; Lucide used as nearest web equivalent.
-- **App icon** is a `.icon` bundle (Xcode 26 composed icon) that can't be trivially rendered outside Xcode — a placeholder wordmark is shipped in `assets/logo.svg`.
-- The app has **no marketing website**; only the iOS/macOS/Android product surface is recreated.
-
----
-
-## What's in this design system
-
-| Folder | What's there |
-|---|---|
-| `colors_and_type.css` | Every token as a CSS variable |
-| `preview/` | Design‑system cards (HTML) |
-| `assets/` | Logos and brand marks |
-| `ui_kits/ios/` | Interactive iPhone mock of the Goal Dashboard, Planning, and Goals List |
-| `SKILL.md` | Agent‑skill manifest for reuse in Claude Code |
+See [DesignSystemColors.swift](../../ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemColors.swift), [DesignSystemComponents.swift](../../ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemComponents.swift), [AccessibleColors.swift](../../ios/CryptoSavingsTracker/Utilities/AccessibleColors.swift), [VisualComponentTokens.swift](../../ios/CryptoSavingsTracker/Utilities/VisualComponentTokens.swift), and the [Android theme sources](../../android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/theme) for native implementations. The [component previews](preview/) illustrate individual roles, and [brand assets](assets/) supply the app artwork for the kit.

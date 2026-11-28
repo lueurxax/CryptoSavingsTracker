@@ -63,7 +63,6 @@ CryptoSavingsTracker/
 | Config | `ios/Config.plist` (copy from `Config.example.plist`) |
 | Cloud sync | CloudKit (configured, not yet active) |
 | Notifications | APNs + local (`NotificationManager`) |
-| Shortcuts | Siri Shortcuts (`ShortcutsProvider`) |
 
 ---
 

@@ -49,51 +49,58 @@ struct GoalDashboardNavigationContractTests {
         #expect(dashboardAdapter.contains("GoalDashboardScreen(goal: goal)"))
     }
 
-    @Test("iOS goals list route resolves to active shell and not legacy view constructor")
+    @Test("iOS Goals tab opens the active goals list")
     func goalsListRouteUsesActiveContentShell() throws {
         let root = repositoryRoot()
-        let coordinator = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Navigation/Coordinator.swift"
-        )
+        let onboarding = try readSource(root, "ios/CryptoSavingsTracker/Views/OnboardingContentView.swift")
+        let shell = try readSource(root, "ios/CryptoSavingsTracker/Views/ContentView.swift")
+        let normalizedShell = normalized(shell)
+        let goalsLabel = "Label(AppleRootSurface.goals.title, systemImage: AppleRootSurface.goals.systemImage)"
 
-        #expect(coordinator.contains("case .goalsList:"))
-        #expect(coordinator.contains("ContentView()"))
-        #expect(!coordinator.contains("GoalsListView()"))
+        #expect(onboarding.contains("ContentView()"))
+        #expect(normalizedShell.contains("case .stack, .tabs: IOSContentView()"))
+        #expect(
+            normalizedShell.contains(
+                "GoalsListContainer(selectedView: $shellState.selectedGoalDetailView) "
+                + ".tabItem { \(goalsLabel) } .tag(AppleRootSurface.goals)"
+            )
+        )
+        #expect(!shell.contains("GoalsListView()"))
     }
 
-    @Test("iOS goal detail route stays on active DetailContainer shell")
+    @Test("iOS goal rows open the DetailContainer shell")
     func goalDetailRouteUsesDetailContainerShell() throws {
         let root = repositoryRoot()
-        let coordinator = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Navigation/Coordinator.swift"
-        )
+        let shell = try readSource(root, "ios/CryptoSavingsTracker/Views/ContentView.swift")
+        let goalsList = try readSource(root, "ios/CryptoSavingsTracker/Views/Goals/GoalsListContainer.swift")
 
-        #expect(coordinator.contains("case .goalDetail(let goal):"))
+        #expect(shell.contains("var selectedGoalDetailView: DetailViewType = .details"))
         #expect(
-            coordinator.contains("DetailContainerView(goal: goal, selectedView: .constant(.details))")
+            normalized(goalsList).contains(
+                "ForEach(goals) { goal in "
+                + "NavigationLink(destination: DetailContainerView(goal: goal, selectedView: $selectedView))"
+            )
         )
-        #expect(!coordinator.contains("GoalDetailView("))
+        #expect(!goalsList.contains("NavigationLink(destination: GoalDetailView("))
     }
 
-    @Test("Public coordinator graph excludes planner and flex destinations")
-    func publicCoordinatorGraphExcludesHiddenRoutes() throws {
+    @Test("Apple root shells keep Planning as a standalone surface")
+    func publicRootSurfacesKeepPlanningStandalone() throws {
         let root = repositoryRoot()
-        let coordinator = try readSource(
-            root,
-            "ios/CryptoSavingsTracker/Navigation/Coordinator.swift"
-        )
+        let shell = try readSource(root, "ios/CryptoSavingsTracker/Views/ContentView.swift")
+        let normalizedShell = normalized(shell)
+        let planningLabel = "Label(AppleRootSurface.monthlyPlanning.title, "
+            + "systemImage: AppleRootSurface.monthlyPlanning.systemImage)"
 
-        #expect(!coordinator.contains("case monthlyPlanning"))
-        #expect(!coordinator.contains("case monthlyPlanningSettings"))
-        #expect(!coordinator.contains("case flexAdjustment"))
-        #expect(!coordinator.contains("showMonthlyPlanning"))
-        #expect(!coordinator.contains("SettingsCoordinator"))
-        #expect(!coordinator.contains("DashboardCoordinator"))
-        #expect(!coordinator.contains("MonthlyPlanningContainer()"))
-        #expect(!coordinator.contains("MonthlyPlanningSettingsView"))
-        #expect(!coordinator.contains("FlexAdjustmentView"))
+        #expect(
+            normalizedShell.contains(
+                "NavigationStack { MonthlyPlanningContainer() } "
+                + ".tabItem { \(planningLabel) } .tag(AppleRootSurface.monthlyPlanning)"
+            )
+        )
+        #expect(normalizedShell.contains("case .monthlyPlanning: MonthlyPlanningContainer()"))
+        #expect(!shell.contains("MonthlyPlanningSettingsView("))
+        #expect(!shell.contains("FlexAdjustmentView("))
     }
 
     @Test("Goal dashboard allocation CTA stays inside retained asset allocation flow")
@@ -123,6 +130,10 @@ struct GoalDashboardNavigationContractTests {
         #expect(!assembler.contains("HiddenRuntimeMode"))
         #expect(screen.contains("forecastRiskCard"))
         #expect(!screen.contains("shouldShowForecastModules"))
+    }
+
+    private func normalized(_ source: String) -> String {
+        source.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     private func repositoryRoot() -> URL {

@@ -318,8 +318,8 @@ struct Wave1UXContractTests {
         #expect(!goalsSidebar.contains("print("))
         #expect(!goalsSidebar.contains("Color.blue.opacity(0.1)"))
         #expect(!goalsSidebar.contains(".foregroundColor(.blue)"))
-        #expect(goalsSidebar.contains("AccessibleColors.primaryInteractive"))
-        #expect(goalsSidebar.contains("AccessibleColors.primaryInteractiveBackground"))
+        #expect(goalsSidebar.contains("DesignSystemColors.link(colorScheme)"))
+        #expect(goalsSidebar.contains(".listStyle(.sidebar)"))
         #expect(goalsSidebar.contains("goals.sidebar.portfolio_overview"))
 
         #expect(!staleDraftPreview.contains("print("))

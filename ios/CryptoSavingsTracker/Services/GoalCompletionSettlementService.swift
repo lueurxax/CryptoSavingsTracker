@@ -13,6 +13,7 @@ enum GoalCompletionSettlementError: Error, Equatable {
     case missingAsset(UUID)
     case allocationsChanged(UUID)
     case duplicateGoal(UUID)
+    case unsettledCashFlow
 }
 
 extension GoalCompletionSettlementError: LocalizedError {
@@ -30,6 +31,8 @@ extension GoalCompletionSettlementError: LocalizedError {
             return "Allocations changed while this review was open. Review the updated amounts."
         case .duplicateGoal:
             return "The same goal was included in this settlement more than once."
+        case .unsettledCashFlow:
+            return "Review this goal’s pending cash flow before changing its status."
         }
     }
 }
@@ -224,23 +227,27 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
         for goal: Goal,
         origin: GoalCompletionSettlementOrigin
     ) throws -> GoalCompletionSettlementPlan {
-        var inputs: [GoalCompletionAllocationInput] = []
-        for allocation in goal.allocations ?? [] where allocation.amountValue > 0 {
-            guard let asset = allocation.asset else {
-                throw GoalCompletionSettlementError.missingAsset(allocation.id)
-            }
+        let ledger = CashFlowLedger.projected(in: modelContext)
+        guard !ledger.goalHasUnsettledCashFlow(goal.id) else {
+            throw GoalCompletionSettlementError.unsettledCashFlow
+        }
+        let rawAllocations = goal.allocations ?? []
+        if let orphan = rawAllocations.first(where: { $0.amountValue > 0 && $0.asset == nil }) {
+            throw GoalCompletionSettlementError.missingAsset(orphan.id)
+        }
+        let inputs = goal.allocationBreakdown.filter { $0.amount > 0 }.map { allocation in
+            let asset = allocation.asset
+            let storedID = rawAllocations.first { $0.asset?.id == asset.id }?.id
             let mode = AssetBalanceAccountingModeResolver.resolve(asset: asset)
             let evidence = bestKnownBalanceEvidence(for: asset, mode: mode)
-            inputs.append(
-                GoalCompletionAllocationInput(
-                    allocationID: allocation.id,
-                    assetID: asset.id,
-                    assetCurrency: asset.currency,
-                    amount: allocation.amountValue,
-                    accountingMode: mode,
-                    bestKnownBalance: evidence.balance,
-                    balanceCapturedAt: evidence.capturedAt
-                )
+            return GoalCompletionAllocationInput(
+                allocationID: storedID ?? GoalBalanceCalculator.projectedID(goalID: goal.id, assetID: asset.id),
+                assetID: asset.id,
+                assetCurrency: asset.currency,
+                amount: allocation.amount,
+                accountingMode: mode,
+                bestKnownBalance: evidence.balance,
+                balanceCapturedAt: evidence.capturedAt
             )
         }
         return planner.makePlan(goalID: goal.id, origin: origin, allocations: inputs)
@@ -314,7 +321,11 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
         for item in settlement.plan.items {
             guard settlement.settlements[item.id] == .balanceAlreadyDecreased else { continue }
             guard let allocation = allocationsByID[item.id] else {
-                throw GoalCompletionSettlementError.allocationsChanged(settlement.goal.id)
+                // The completed snapshot releases a ledger-only allocation.
+                guard item.id == GoalBalanceCalculator.projectedID(
+                    goalID: settlement.goal.id, assetID: item.input.assetID
+                ) else { throw GoalCompletionSettlementError.allocationsChanged(settlement.goal.id) }
+                continue
             }
             guard let asset = allocation.asset else {
                 throw GoalCompletionSettlementError.missingAsset(allocation.id)

@@ -7,6 +7,16 @@ on:
       - "ios/CryptoSavingsTracker/Views/Planning/BudgetSummaryCard.swift"
       - "ios/CryptoSavingsTracker/Views/Planning/CompactGoalRequirementRow.swift"
       - "ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift"
+      - "ios/CryptoSavingsTracker/CryptoSavingsTrackerApp.swift"
+      - "ios/CryptoSavingsTracker/Utilities/BootstrapPolicyResolver.swift"
+      - "ios/CryptoSavingsTracker/Utilities/UITestFlags.swift"
+      - "ios/CryptoSavingsTracker/Views/ContentView.swift"
+      - "ios/CryptoSavingsTracker/Views/Planning/MonthlyExecutionView.swift"
+      - "ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift"
+      - "ios/CryptoSavingsTrackerUITests/ExecutionUserFlowUITests.swift"
+      - "ios/CryptoSavingsTrackerUITests/MonthlyPlanning*UITests.swift"
+      - "scripts/select_ios_test_destination.py"
+      - ".github/actions/prepare-ios-tests/**"
       - "ios/CryptoSavingsTracker/Views/AddGoalView.swift"
       - "ios/CryptoSavingsTracker/Views/EditGoalView.swift"
       - "ios/CryptoSavingsTracker/Views/Goals/GoalFormSupport.swift"
@@ -23,6 +33,16 @@ on:
       - "ios/CryptoSavingsTracker/Views/Planning/BudgetSummaryCard.swift"
       - "ios/CryptoSavingsTracker/Views/Planning/CompactGoalRequirementRow.swift"
       - "ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift"
+      - "ios/CryptoSavingsTracker/CryptoSavingsTrackerApp.swift"
+      - "ios/CryptoSavingsTracker/Utilities/BootstrapPolicyResolver.swift"
+      - "ios/CryptoSavingsTracker/Utilities/UITestFlags.swift"
+      - "ios/CryptoSavingsTracker/Views/ContentView.swift"
+      - "ios/CryptoSavingsTracker/Views/Planning/MonthlyExecutionView.swift"
+      - "ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift"
+      - "ios/CryptoSavingsTrackerUITests/ExecutionUserFlowUITests.swift"
+      - "ios/CryptoSavingsTrackerUITests/MonthlyPlanning*UITests.swift"
+      - "scripts/select_ios_test_destination.py"
+      - ".github/actions/prepare-ios-tests/**"
       - "ios/CryptoSavingsTracker/Views/AddGoalView.swift"
       - "ios/CryptoSavingsTracker/Views/EditGoalView.swift"
       - "ios/CryptoSavingsTracker/Views/Goals/GoalFormSupport.swift"
@@ -47,3 +67,35 @@ jobs:
         with:
           name: planning-form-copy-report
           path: artifacts/copy-contracts/planning-form-copy-report.json
+
+  ios-planning-ui:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: planning
+            filters: >-
+              -only-testing:CryptoSavingsTrackerUITests/MonthlyPlanningUITests
+              -only-testing:CryptoSavingsTrackerUITests/MonthlyPlanningCycleUITests
+              -only-testing:CryptoSavingsTrackerUITests/MonthlyPlanningRoutingUITests
+          - suite: contributions
+            filters: >-
+              -only-testing:CryptoSavingsTrackerUITests/ExecutionUserFlowUITests/testSharedAssetContributionFlow
+              -only-testing:CryptoSavingsTrackerUITests/ExecutionUserFlowUITests/testAddToCloseMonthSharedAssetOpensAllocationEditor
+              -only-testing:CryptoSavingsTrackerUITests/ExecutionUserFlowUITests/testExecutionDisplayCurrencyPersists
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/prepare-ios-tests
+      - name: Run iOS ${{ matrix.suite }} UI tests
+        env:
+          TEST_FILTERS: ${{ matrix.filters }}
+        run: |
+          read -r -a test_filters <<< "$TEST_FILTERS"
+          xcodebuild \
+            -project ios/CryptoSavingsTracker.xcodeproj \
+            -scheme CryptoSavingsTrackerUITests \
+            -destination "$IOS_TEST_DESTINATION" \
+            -parallel-testing-enabled NO \
+            "${test_filters[@]}" test

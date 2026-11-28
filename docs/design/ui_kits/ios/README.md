@@ -1,30 +1,14 @@
 # iOS UI Kit
 
-Interactive HTML recreation of CryptoSavingsTracker's iOS surface. Pixel‑adjacent (not pixel‑perfect) reproductions of the three primary screens.
+Open [index.html](index.html) to explore the four core finance references. The assembled kit loads [the shared design tokens](../../colors_and_type.css). Use Appearance to see all screens in light or dark mode, or compare them side by side. The page loads React and Babel from its pinned CDN scripts.
 
-## Screens
-
-| Screen | Source | File |
+| Reference | Native entry point | Demo interaction |
 |---|---|---|
-| Goals list | `ios/.../GoalsListView.swift` + `Shared/UnifiedGoalRowView.swift` | `GoalsListScreen.jsx` |
-| Goal dashboard | `ios/.../Dashboard/GoalDashboardScreen.swift` | `GoalDashboardScreen.jsx` |
-| Monthly plan | `ios/.../Planning/MonthlyPlanningContainer.swift` + `CompactGoalRequirementRow.swift` | `MonthlyPlanningScreen.jsx` |
-| Log contribution sheet | `Views/AddTransactionView.swift` | `LogContributionSheet.jsx` |
+| Goals | [GoalsListContainer.swift](../../../../ios/CryptoSavingsTracker/Views/Goals/GoalsListContainer.swift) | Open a sample goal. |
+| Goal Dashboard | [GoalDashboardScreen.swift](../../../../ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift) | Choose Log to open the sample sheet. |
+| Monthly Planning | [MonthlyPlanningContainer.swift](../../../../ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift) | Adjust a sample amount and inspect the changing total. |
+| Log Contribution | [AddTransactionView.swift](../../../../ios/CryptoSavingsTracker/Views/AddTransactionView.swift) | Edit the amount or note and close the sheet. |
 
-Device chrome uses the shared `ios-frame.jsx` starter.
+Dashboard and Settings tabs illustrate the root navigation labels and show placeholders. Plan commitment and contribution saving are fixture interactions. The app owns the live dates, calculations, selected asset, navigation, form behavior, and error recovery.
 
-## What's working
-
-- Tap a goal in the list → opens that goal's dashboard (with back nav)
-- "Log" on the dashboard → opens the bottom‑sheet
-- Sliders in the Monthly Plan screen adjust live totals and the % of income indicator
-- Dark mode toggle (bottom right of page)
-- Tab bar switches between Goals / Plan / Forecast / Profile
-
-## What's intentionally skipped
-
-- Forecast and Profile tabs are stubbed — the kit focuses on the dashboard + planning loop
-- Family Sharing, Onboarding, What‑If scenarios, Heatmap Calendar
-- Real currency conversion / live rate indicators
-
-These surfaces exist in the codebase but weren't included in this slice. See the file index in the root repo tree for pointers if you want to extend.
+Standalone JSX files in this directory are older references. The assembled page loads the implementation embedded in `index.html`. See the [design system](../../README.md) for the current contract.

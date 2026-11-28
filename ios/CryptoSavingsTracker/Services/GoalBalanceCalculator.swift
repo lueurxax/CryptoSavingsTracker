@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import CryptoKit
 
 /// Result of calculating a goal's current balance total from its asset allocations.
 struct GoalBalanceCalculation: Sendable {
@@ -66,16 +67,17 @@ struct GoalBalanceCalculator {
     func calculateCurrentTotal(for goal: Goal) async -> GoalBalanceCalculation {
         let goalID = goal.id
         let goalCurrency = goal.currency
-        let snapshots: [AllocationSnapshot] = (goal.allocations ?? []).compactMap { allocation in
-            guard let asset = allocation.asset else { return nil }
+        let snapshots: [AllocationSnapshot] = goal.allocationBreakdown.map { allocation in
+            let asset = allocation.asset
+            let existingID = goal.allocations?.first { $0.asset?.id == asset.id }?.id
             return AllocationSnapshot(
-                allocationID: allocation.id,
+                allocationID: existingID ?? Self.projectedID(goalID: goalID, assetID: asset.id),
                 assetID: asset.id,
                 assetCurrency: asset.currency,
                 manualBalance: asset.manualBalance,
                 address: asset.address,
                 chainId: asset.chainId,
-                amountValue: allocation.amountValue
+                amountValue: allocation.amount
             )
         }
 
@@ -109,6 +111,14 @@ struct GoalBalanceCalculator {
             hasConversionError: contributions.contains { $0.hasConversionError },
             financialInputEvidence: evidence
         )
+    }
+
+    static func projectedID(goalID: UUID, assetID: UUID) -> UUID {
+        let hash = Array(SHA256.hash(data: Data((goalID.uuidString + assetID.uuidString).utf8)))
+        return UUID(uuid: (
+            hash[0], hash[1], hash[2], hash[3], hash[4], hash[5], hash[6], hash[7],
+            hash[8], hash[9], hash[10], hash[11], hash[12], hash[13], hash[14], hash[15]
+        ))
     }
 }
 

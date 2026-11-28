@@ -1,6 +1,8 @@
 # Visual System Unification
 
-> Cross-platform visual token contract, component surface policy, and CI enforcement for finance-critical flows
+> v1 cross-platform visual token contract, component surface policy, and CI enforcement
+
+This document specifies the v1 checks for existing iOS and Android components. Its `interactive.primary` role is blue. The new content system defines an amber primary action and separate blue interaction roles. Use the [Midnight and Amber design system](design/README.md) for new and migrated surfaces. Track platform coverage in the [adoption review](design/ADOPTION_REVIEW.md).
 
 | Metadata | Value |
 |----------|-------|
@@ -70,7 +72,7 @@ The visual system enforces a governed cross-platform visual token contract with 
 
 | Artifact | Path |
 |----------|------|
-| Token manifest | `docs/design/visual-tokens.v1.json` |
+| v1 manifest | `docs/design/visual-tokens.v1.json` |
 | Schema | `docs/design/schemas/visual-tokens.schema.json` |
 | Schema validator | `scripts/validate_visual_tokens.py` |
 | Parity checker | `scripts/check_visual_token_parity.py` |
@@ -397,7 +399,7 @@ python3 scripts/validate_visual_wave_bundle.py --wave ${VISUAL_SYSTEM_WAVE}
 
 | Artifact | Path |
 |----------|------|
-| Token manifest | `docs/design/visual-tokens.v1.json` |
+| v1 manifest | `docs/design/visual-tokens.v1.json` |
 | Token schema | `docs/design/schemas/visual-tokens.schema.json` |
 | State matrix | `docs/design/visual-state-matrix.v1.json` |
 | Snapshot baseline | `docs/design/visual-snapshot-baseline.v1.json` |

@@ -35,29 +35,25 @@ struct AccessibleColors {
     static let primaryText = Color.primary
 
     /// Secondary text color with improved contrast (4.5:1 minimum)
-    static let secondaryText = Color(red: 0.40, green: 0.40, blue: 0.40)
+    static let secondaryText = adaptiveColor(
+        light: RGBColor(hex: 0x4A4A4A),
+        dark: RGBColor(hex: 0xD8D8DD)
+    )
     
     /// Tertiary text color with adequate contrast for less important text
     static let tertiaryText = Color(red: 0.55, green: 0.55, blue: 0.55)
     
     // MARK: - Status Colors
-    /// Success color with high contrast
-    static let success = adaptiveStatusColor(
-        light: RGBColor(red: 0.0, green: 0.60, blue: 0.0),
-        dark: RGBColor(red: 0.32, green: 0.84, blue: 0.45)
-    )
-    
-    /// Warning color with high contrast
-    static let warning = adaptiveStatusColor(
-        light: RGBColor(red: 0.85, green: 0.50, blue: 0.0),
-        dark: RGBColor(red: 1.0, green: 0.74, blue: 0.25)
-    )
-    
-    /// Error color with high contrast
-    static let error = adaptiveStatusColor(
-        light: RGBColor(red: 0.80, green: 0.0, blue: 0.0),
-        dark: RGBColor(red: 1.0, green: 0.45, blue: 0.40)
-    )
+    private static let successLight = RGBColor(hex: 0x00875A)
+    private static let successDark = RGBColor(hex: 0x66D9A3)
+    private static let warningLight = RGBColor(hex: 0xB84D00)
+    private static let warningDark = RGBColor(hex: 0xFFBD40)
+    private static let errorLight = RGBColor(hex: 0xCC0000)
+    private static let errorDark = RGBColor(hex: 0xFF7366)
+
+    static let success = adaptiveColor(light: successLight, dark: successDark)
+    static let warning = adaptiveColor(light: warningLight, dark: warningDark)
+    static let error = adaptiveColor(light: errorLight, dark: errorDark)
     
     // MARK: - Background Colors
     /// Light background with sufficient contrast for overlays
@@ -70,23 +66,32 @@ struct AccessibleColors {
     static let darkBackground = Color(red: 0.90, green: 0.90, blue: 0.90)
 
     /// Adaptive base surface matching system container backgrounds across light/dark modes
-    static let surfaceBase = adaptiveNeutralColor(
-        light: RGBColor(red: 1.0, green: 1.0, blue: 1.0),
-        dark: RGBColor(red: 0.12, green: 0.12, blue: 0.12)
+    static let surfaceBase = adaptiveColor(
+        light: RGBColor(hex: 0xFFFFFF),
+        dark: RGBColor(hex: 0x1E1E1E)
     )
 
     /// Adaptive subtle surface matching secondary grouped backgrounds across light/dark modes
-    static let surfaceSubtle = adaptiveNeutralColor(
-        light: RGBColor(red: 0.95, green: 0.95, blue: 0.95),
-        dark: RGBColor(red: 0.16, green: 0.16, blue: 0.18)
+    static let surfaceSubtle = adaptiveColor(
+        light: RGBColor(hex: 0xF2F2F2),
+        dark: RGBColor(hex: 0x29292E)
     )
     
     // MARK: - Interactive Colors
     /// Primary interactive color (accessible blue)
-    static let primaryInteractive = Color(red: 0.0, green: 0.48, blue: 0.80)
-    
-    /// Secondary interactive color (accessible teal)
-    static let secondaryInteractive = Color(red: 0.0, green: 0.56, blue: 0.56)
+    static let primaryInteractive = adaptiveColor(
+        light: RGBColor(hex: 0x0066CC),
+        dark: RGBColor(hex: 0x66B3FF)
+    )
+
+    /// Secondary interactive color
+    static let secondaryInteractive = adaptiveColor(light: successLight, dark: successDark)
+
+    /// Foreground for filled actions using interactive and status colors.
+    static let onAccentFill = adaptiveColor(
+        light: RGBColor(hex: 0xFFFFFF),
+        dark: RGBColor(hex: 0x1E1E1E)
+    )
     
     /// Primary interactive background with proper opacity
     static let primaryInteractiveBackground = primaryInteractive.opacity(0.1)
@@ -98,23 +103,9 @@ struct AccessibleColors {
     static let hoverBackground = Color(red: 0.95, green: 0.95, blue: 0.95)
     
     // MARK: - Status Background Colors
-    /// Success background with proper opacity
-    static let successBackground = adaptiveStatusBackground(
-        light: RGBColor(red: 0.0, green: 0.60, blue: 0.0),
-        dark: RGBColor(red: 0.32, green: 0.84, blue: 0.45)
-    )
-    
-    /// Warning background with proper opacity
-    static let warningBackground = adaptiveStatusBackground(
-        light: RGBColor(red: 0.85, green: 0.50, blue: 0.0),
-        dark: RGBColor(red: 1.0, green: 0.74, blue: 0.25)
-    )
-    
-    /// Error background with proper opacity
-    static let errorBackground = adaptiveStatusBackground(
-        light: RGBColor(red: 0.80, green: 0.0, blue: 0.0),
-        dark: RGBColor(red: 1.0, green: 0.45, blue: 0.40)
-    )
+    static let successBackground = adaptiveStatusBackground(light: successLight, dark: successDark)
+    static let warningBackground = adaptiveStatusBackground(light: warningLight, dark: warningDark)
+    static let errorBackground = adaptiveStatusBackground(light: errorLight, dark: errorDark)
     
     // MARK: - Chart Specific Colors
     /// Achievement/celebration color (accessible yellow)
@@ -223,9 +214,15 @@ struct AccessibleColors {
         let red: Double
         let green: Double
         let blue: Double
+
+        init(hex: UInt32) {
+            red = Double((hex >> 16) & 0xFF) / 255
+            green = Double((hex >> 8) & 0xFF) / 255
+            blue = Double(hex & 0xFF) / 255
+        }
     }
 
-    private static func adaptiveStatusColor(light: RGBColor, dark: RGBColor) -> Color {
+    private static func adaptiveColor(light: RGBColor, dark: RGBColor) -> Color {
         #if canImport(UIKit)
         return Color(
             UIColor { traitCollection in
@@ -282,30 +279,6 @@ struct AccessibleColors {
         #endif
     }
 
-    private static func adaptiveNeutralColor(light: RGBColor, dark: RGBColor) -> Color {
-        #if canImport(UIKit)
-        return Color(
-            UIColor { traitCollection in
-                let source = traitCollection.userInterfaceStyle == .dark ? dark : light
-                return UIColor(red: source.red, green: source.green, blue: source.blue, alpha: 1)
-            }
-        )
-        #elseif canImport(AppKit)
-        return Color(
-            NSColor(name: nil) { appearance in
-                let source = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-                return NSColor(
-                    calibratedRed: source.red,
-                    green: source.green,
-                    blue: source.blue,
-                    alpha: 1
-                )
-            }
-        )
-        #else
-        return Color(red: light.red, green: light.green, blue: light.blue)
-        #endif
-    }
 }
 
 /// Extension to provide accessible color variants

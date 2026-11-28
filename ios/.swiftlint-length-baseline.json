@@ -1,0 +1,332 @@
+[
+  {
+    "text": "final class MonthlyExecutionViewModel: ObservableObject {",
+    "violation": {
+      "location": {
+        "character": 7,
+        "file": "/ios/CryptoSavingsTracker/ViewModels/MonthlyExecutionViewModel.swift",
+        "line": 16
+      },
+      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 483 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "final class MonthlyPlanningViewModel: ObservableObject {",
+    "violation": {
+      "location": {
+        "character": 7,
+        "file": "/ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift",
+        "line": 15
+      },
+      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 1160 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "}",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift",
+        "line": 1475
+      },
+      "reason": "File should contain 1000 lines or less: currently contains 1475",
+      "ruleDescription": "Files should not span too many lines.",
+      "ruleIdentifier": "file_length",
+      "ruleName": "File Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct AddAssetView: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/AddAssetView.swift",
+        "line": 19
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 749 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct AddGoalView: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/AddGoalView.swift",
+        "line": 12
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 581 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct AssetRowView: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/AssetRowView.swift",
+        "line": 53
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 697 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct AssetSharingView: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/AssetSharingView.swift",
+        "line": 9
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 588 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct CashFlowExchangeForm: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/CashFlow/CashFlowExchangeForm.swift",
+        "line": 4
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 568 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct GoalDashboardScreen: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift",
+        "line": 15
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 715 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "}",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/DashboardView.swift",
+        "line": 1021
+      },
+      "reason": "File should contain 1000 lines or less: currently contains 1021",
+      "ruleDescription": "Files should not span too many lines.",
+      "ruleIdentifier": "file_length",
+      "ruleName": "File Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct EditGoalView: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/EditGoalView.swift",
+        "line": 12
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 506 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "private struct ActiveGoalDetailContent: View {",
+    "violation": {
+      "location": {
+        "character": 9,
+        "file": "/ios/CryptoSavingsTracker/Views/GoalDetailView.swift",
+        "line": 304
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 482 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct BudgetCalculatorSheet: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/Planning/BudgetCalculatorSheet.swift",
+        "line": 11
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 744 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "}",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/Planning/BudgetCalculatorSheet.swift",
+        "line": 1045
+      },
+      "reason": "File should contain 1000 lines or less: currently contains 1045",
+      "ruleDescription": "Files should not span too many lines.",
+      "ruleIdentifier": "file_length",
+      "ruleName": "File Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct GoalRequirementRow: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/Planning/GoalRequirementRow.swift",
+        "line": 11
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 552 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct MonthlyExecutionView: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/Planning/MonthlyExecutionView.swift",
+        "line": 12
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 469 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "private struct MonthlyPlanningContainerContent: View {",
+    "violation": {
+      "location": {
+        "character": 9,
+        "file": "/ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift",
+        "line": 35
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 631 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct IOSCompactPlanningView: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift",
+        "line": 103
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 683 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "// MARK: - Preview",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift",
+        "line": 1455
+      },
+      "reason": "File should contain 1000 lines or less: currently contains 1455",
+      "ruleDescription": "Files should not span too many lines.",
+      "ruleIdentifier": "file_length",
+      "ruleName": "File Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct SearchableCurrencyPicker: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/SearchableCurrencyPicker.swift",
+        "line": 16
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 402 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "struct LocalBridgeSyncView: View {",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/Settings/LocalBridgeSyncView.swift",
+        "line": 9
+      },
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 926 lines",
+      "ruleDescription": "Type bodies should not span too many lines",
+      "ruleIdentifier": "type_body_length",
+      "ruleName": "Type Body Length",
+      "severity": "error"
+    }
+  },
+  {
+    "text": "}",
+    "violation": {
+      "location": {
+        "character": 1,
+        "file": "/ios/CryptoSavingsTracker/Views/Settings/LocalBridgeSyncView.swift",
+        "line": 1039
+      },
+      "reason": "File should contain 1000 lines or less: currently contains 1039",
+      "ruleDescription": "Files should not span too many lines.",
+      "ruleIdentifier": "file_length",
+      "ruleName": "File Length",
+      "severity": "error"
+    }
+  }
+]

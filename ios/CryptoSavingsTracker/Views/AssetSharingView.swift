@@ -167,18 +167,28 @@ struct AssetSharingView: View {
         }
     }
     
-    var pieData: (
-        allocations: [(goal: Goal, percentage: Double, chartPercentage: Double)],
-        pendingReview: Double,
-        pendingReviewChart: Double,
-        finishedReserved: Double,
-        finishedReservedChart: Double,
-        unallocated: Double,
-        unallocatedChart: Double
-    ) {
+    private struct AllocationPieData {
+        let allocations: [(goal: Goal, percentage: Double, chartPercentage: Double)]
+        let pendingReview: Double
+        let pendingReviewChart: Double
+        let finishedReserved: Double
+        let finishedReservedChart: Double
+        let unallocated: Double
+        let unallocatedChart: Double
+    }
+
+    private var pieData: AllocationPieData {
         let chartDenominator = max(bestKnownBalance, totalAmount)
         guard chartDenominator > 0 else {
-            return ([], 0, 0, 0, 0, 1.0, 1.0)
+            return AllocationPieData(
+                allocations: [],
+                pendingReview: 0,
+                pendingReviewChart: 0,
+                finishedReserved: 0,
+                finishedReservedChart: 0,
+                unallocated: 1,
+                unallocatedChart: 1
+            )
         }
         let displayDenominator = bestKnownBalance > AssetAllocationEditorPolicy.allocationEpsilon
             ? bestKnownBalance
@@ -190,14 +200,14 @@ struct AssetSharingView: View {
                 chartPercentage: max(0, $0.amount / chartDenominator)
             )
         }
-        return (
-            allocationsPercent,
-            breakdown.pendingReviewPercentage,
-            breakdown.pendingReviewChartPercentage,
-            breakdown.finishedReservedPercentage,
-            breakdown.finishedReservedChartPercentage,
-            breakdown.unallocatedPercentage,
-            breakdown.unallocatedChartPercentage
+        return AllocationPieData(
+            allocations: allocationsPercent,
+            pendingReview: breakdown.pendingReviewPercentage,
+            pendingReviewChart: breakdown.pendingReviewChartPercentage,
+            finishedReserved: breakdown.finishedReservedPercentage,
+            finishedReservedChart: breakdown.finishedReservedChartPercentage,
+            unallocated: breakdown.unallocatedPercentage,
+            unallocatedChart: breakdown.unallocatedChartPercentage
         )
     }
     
@@ -373,7 +383,7 @@ struct AssetSharingView: View {
             .font(.caption)
             .foregroundColor(.red)
             .padding()
-            .background(Color.red.opacity(0.1))
+            .background(AccessibleColors.error.opacity(0.1))
             .cornerRadius(10)
             .padding(.horizontal)
     }

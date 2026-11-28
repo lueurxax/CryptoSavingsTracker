@@ -99,7 +99,7 @@ struct GoalFormBottomActionBar: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
                 .background(isSaving ? Color.gray : AccessibleColors.primaryInteractive)
-                .foregroundStyle(.white)
+                .foregroundStyle(AccessibleColors.onAccentFill)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
             }
             .disabled(isSaving)
@@ -112,7 +112,7 @@ struct GoalFormBottomActionBar: View {
         .overlay(alignment: .top) {
             Divider()
         }
-        .shadow(color: Color.black.opacity(0.06), radius: 10, y: -2)
+        .visualElevation(.formFooter)
     }
 }
 

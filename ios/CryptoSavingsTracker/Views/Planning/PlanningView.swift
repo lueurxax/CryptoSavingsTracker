@@ -44,21 +44,21 @@ struct PlanningView: View {
         Group {
             #if os(iOS)
             if horizontalSizeClass == .compact {
-                iOSCompactPlanningView(
+                IOSCompactPlanningView(
                     viewModel: viewModel,
                     staleDrafts: staleDrafts,
                     goalNamesByID: staleDraftGoalNames,
                     onAddGoal: onAddGoal
                 )
             } else {
-                iOSRegularPlanningView(
+                IOSRegularPlanningView(
                     viewModel: viewModel,
                     staleDrafts: staleDrafts,
                     onAddGoal: onAddGoal
                 )
             }
             #else
-            macOSPlanningView(
+            MacOSPlanningView(
                 viewModel: viewModel,
                 staleDrafts: staleDrafts,
                 goalNamesByID: staleDraftGoalNames,
@@ -100,7 +100,7 @@ struct DockPhasePreferenceKey: PreferenceKey {
 
 // MARK: - iOS Compact Layout
 
-struct iOSCompactPlanningView: View {
+struct IOSCompactPlanningView: View {
     enum Tab: Equatable {
         case goals
         case adjust
@@ -928,7 +928,7 @@ struct iOSCompactPlanningView: View {
 
 // MARK: - iOS Regular Layout
 
-struct iOSRegularPlanningView: View {
+struct IOSRegularPlanningView: View {
     @ObservedObject var viewModel: MonthlyPlanningViewModel
     let staleDrafts: [MonthlyPlan]
     let onAddGoal: (() -> Void)?
@@ -980,7 +980,7 @@ struct iOSRegularPlanningView: View {
             .frame(minWidth: 300)
 
             // Right panel - Controls and statistics
-            macOSControlsPanel(viewModel: viewModel)
+            MacOSControlsPanel(viewModel: viewModel)
                 .frame(minWidth: 350)
         }
     }
@@ -1053,7 +1053,7 @@ struct iOSRegularPlanningView: View {
 
 // MARK: - macOS Layout
 
-struct macOSPlanningView: View {
+struct MacOSPlanningView: View {
     @ObservedObject var viewModel: MonthlyPlanningViewModel
     let staleDrafts: [MonthlyPlan]
     let goalNamesByID: [UUID: String]
@@ -1081,7 +1081,7 @@ struct macOSPlanningView: View {
     private var macOSLayout: some View {
         HSplitView {
             // Left sidebar - Summary and controls
-            macOSControlsPanel(viewModel: viewModel)
+            MacOSControlsPanel(viewModel: viewModel)
                 .frame(minWidth: 280, idealWidth: 320, maxWidth: 380)
 
             Group {
@@ -1244,7 +1244,7 @@ private struct PlanningRequirementsEmptyState: View {
 // MARK: - macOS Controls Panel
 
 #if os(macOS)
-struct macOSControlsPanel: View {
+struct MacOSControlsPanel: View {
     @ObservedObject var viewModel: MonthlyPlanningViewModel
     @State private var showingBudgetSheet = false
     @State private var flexDraft: Double?

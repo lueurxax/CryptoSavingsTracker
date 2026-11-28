@@ -152,7 +152,7 @@ struct AssetDetailView: View {
         .padding()
         .background(AccessibleColors.surfaceBase)
         .cornerRadius(12)
-        .shadow(radius: 2)
+        .visualElevation(.compact)
     }
     
     private var assetInfoSection: some View {
