@@ -57,6 +57,8 @@ struct AssetRowView: View {
     }
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Query private var allTransactions: [Transaction]
     
     let asset: Asset
@@ -133,11 +135,6 @@ struct AssetRowView: View {
         return NSDecimalNumber(decimal: cashFlow.allocations(for: asset)[goal.id, default: 0]).doubleValue
     }
 
-    private var goalAllocationPercentage: Double {
-        guard totalBalance > 0 else { return 0 }
-        return goalAllocationAmount / totalBalance
-    }
-
     private var allocatedBalance: Double {
         if goal != nil {
             return min(goalAllocationAmount, totalBalance)
@@ -149,55 +146,6 @@ struct AssetRowView: View {
         asset.unallocatedAmount
     }
 
-    private var allocationTint: Color {
-        #if os(macOS)
-        .secondary
-        #else
-        .purple
-        #endif
-    }
-
-    private var assetHeaderFill: Color {
-        #if os(macOS)
-        AccessibleColors.surfaceSubtle
-        #else
-        Color.gray.opacity(0.05)
-        #endif
-    }
-
-    @ViewBuilder
-    private var balanceLabels: some View {
-        if goal != nil {
-            Text("\(allocatedBalance, specifier: "%.6f") \(safeAssetCurrency)")
-                .font(.system(.body, design: .monospaced))
-                .fontWeight(.medium)
-                #if !os(macOS)
-                .foregroundColor(.purple)
-                #endif
-            Text("of \(totalBalance, specifier: "%.4f") total")
-                .font(.caption2)
-                .foregroundColor(.secondary)
-        } else {
-            Text("\(totalBalance, specifier: "%.6f") \(safeAssetCurrency)")
-                .font(.system(.body, design: .monospaced))
-                .fontWeight(.medium)
-
-            if hasOnChainAddress && manualBalance != 0 {
-                HStack(spacing: 4) {
-                    Text("Chain: \(onChainBalance, specifier: "%.4f")")
-                        .font(.caption2)
-                        .foregroundColor(.blue)
-                    Text("•")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                    Text("Manual: \(manualBalance, specifier: "%.4f")")
-                        .font(.caption2)
-                        .foregroundColor(.green)
-                }
-            }
-        }
-    }
-    
     init(
         asset: Asset, goal: Goal? = nil, cashFlow: CashFlowLedgerState, isExpanded: Bool,
         onToggleExpanded: @escaping () -> Void, onDelete: (() -> Void)? = nil
@@ -216,130 +164,8 @@ struct AssetRowView: View {
     
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Main Header
-            Button(action: onToggleExpanded) {
-                HStack(spacing: 12) {
-                    // Currency and address info
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(safeAssetCurrency)
-                                .font(.headline)
-                                .fontWeight(.semibold)
-                            
-                            if hasMultipleGoalAllocations {
-                                Image(systemName: "chart.pie.fill")
-                                    .font(.caption)
-                                    .foregroundColor(allocationTint)
-                            }
-                        }
-                        
-                        if let address = safeAssetAddress {
-                            Text("\(String(address.prefix(8)))...\(String(address.suffix(6)))")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                                .monospaced()
-                        }
+            assetHeader
 
-                        if let publicCryptoTrackingStatus {
-                            Label(publicCryptoTrackingStatus.title, systemImage: publicCryptoTrackingStatus.systemImage)
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
-                        
-                        if goal != nil {
-                            HStack(spacing: 4) {
-                                Image(systemName: "chart.pie.fill")
-                                    .font(.caption2)
-                                    .foregroundColor(allocationTint)
-                                Text("\(Int(goalAllocationPercentage * 100))%")
-                                    .font(.caption2)
-                                    .fontWeight(.medium)
-                                    .foregroundColor(allocationTint)
-                                Text("•")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                                Text("\(allocatedBalance, specifier: "%.4f") \(safeAssetCurrency)")
-                                    .font(.caption2)
-                                    .foregroundColor(allocationTint)
-                            }
-                        }
-                    }
-                    
-                    Spacer()
-                    
-                    // Balance and refresh
-                    HStack(spacing: 8) {
-                        if hasOnChainAddress {
-                            Button(action: {
-                                Task {
-                                    await refreshBalances()
-                                }
-                            }) {
-                                #if os(macOS)
-                                Group {
-                                    if isRefreshing || isLoadingBalance {
-                                        ProgressView().controlSize(.small)
-                                    } else {
-                                        Image(systemName: "arrow.clockwise")
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                }
-                                .frame(width: 20, height: 20)
-                                #else
-                                Image(systemName: isRefreshing ? "arrow.clockwise.circle.fill" : "arrow.clockwise.circle")
-                                    .foregroundColor(isRefreshing ? .gray : .blue)
-                                    .imageScale(.medium)
-                                #endif
-                            }
-                            .buttonStyle(PlainButtonStyle())
-                            #if os(macOS)
-                            .accessibilityLabel("Refresh asset balance")
-                            .disabled(isRefreshing || isLoadingBalance)
-                            #else
-                            .disabled(isRefreshing)
-                            #endif
-                        }
-                        
-                        VStack(alignment: .trailing, spacing: 2) {
-                            #if os(macOS)
-                            if isLoadingBalance && lastBalanceUpdate == nil {
-                                Text("—")
-                                    .font(.system(.body, design: .monospaced))
-                                if goal != nil {
-                                    Text("Updating total")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
-                            } else {
-                                balanceLabels
-                            }
-                            #else
-                            if isLoadingBalance {
-                                ProgressView()
-                                    .scaleEffect(0.6)
-                            } else {
-                                balanceLabels
-                            }
-                            #endif
-                        }
-                        
-                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
-                        .foregroundColor(.secondary)
-                        .imageScale(.small)
-                }
-                // Make the entire card hit-testable (background + padding), not just the visible text.
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            // Prevent identifier duplication across child nodes in XCTest snapshots.
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("assetRow-\(safeAssetCurrency)")
-            .buttonStyle(PlainButtonStyle())
-            .padding()
-            .background(assetHeaderFill)
-            .cornerRadius(12)
-        }
-            
             // Expanded Content
             if isExpanded {
                 VStack(alignment: .leading, spacing: 12) {
@@ -841,5 +667,125 @@ struct AssetRowView: View {
                 isLoadingTransactions = false
             }
         }
+    }
+}
+
+private extension AssetRowView {
+    var assetHeader: some View {
+        HStack(spacing: 8) {
+            Button(action: onToggleExpanded) {
+                HStack(spacing: 12) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            assetIdentity.fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 0)
+                            balanceSummary(alignment: .trailing)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            assetIdentity
+                            balanceSummary(alignment: .leading)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .imageScale(.small)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                        .accessibilityHidden(true)
+                }
+                .platformTouchTarget()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("assetRow-\(safeAssetCurrency)")
+
+            if hasOnChainAddress {
+                assetRefreshButton
+            }
+        }
+    }
+
+    var assetIdentity: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(safeAssetCurrency)
+                    .font(.headline)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
+                if hasMultipleGoalAllocations {
+                    Image(systemName: "chart.pie.fill")
+                        .font(.caption)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                        .accessibilityLabel("Shared across goals")
+                }
+            }
+
+            if let address = safeAssetAddress {
+                Text("\(String(address.prefix(8)))…\(String(address.suffix(6)))")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            }
+
+            if let publicCryptoTrackingStatus {
+                Label(publicCryptoTrackingStatus.title, systemImage: publicCryptoTrackingStatus.systemImage)
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            }
+        }
+    }
+
+    func balanceSummary(alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            if isLoadingBalance && lastBalanceUpdate == nil {
+                Text("Updating balance…")
+                    .font(.footnote)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            } else {
+                let balance = assetNumber(allocatedBalance)
+                let total = assetNumber(totalBalance)
+                let assigned = assetNumber(goalAllocationAmount)
+                Text(balance)
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
+                if goal != nil, assigned != total, goalAllocationAmount > totalBalance {
+                    Text("\(assigned) assigned")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(DesignSystemColors.warning(colorScheme))
+                } else if goal != nil, balance != total {
+                    Text("\(total) total")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                } else if goal == nil, hasOnChainAddress, manualBalance != 0 {
+                    Text("Chain: \(assetNumber(onChainBalance))")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    Text("Manual: \(assetNumber(manualBalance))")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                }
+            }
+        }
+    }
+
+    var assetRefreshButton: some View {
+        Button {
+            Task { await refreshBalances() }
+        } label: {
+            Image(systemName: "arrow.clockwise")
+                .foregroundStyle(DesignSystemColors.link(colorScheme))
+                .platformTouchTarget()
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Refresh asset balance")
+        .disabled(isRefreshing || isLoadingBalance)
+    }
+
+    func assetNumber(_ amount: Double) -> String {
+        CurrencyFormatter.assetNumber(CashFlowMath.decimal(amount), currency: safeAssetCurrency, locale: locale)
     }
 }

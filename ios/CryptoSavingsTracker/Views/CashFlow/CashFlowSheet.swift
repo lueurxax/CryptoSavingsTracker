@@ -277,9 +277,7 @@ enum CashFlowText {
 
     static func format(_ amount: Decimal, currencyCode: String, locale: Locale = .current) -> String {
         let code = currencyCode.uppercased()
-        let units = MoneyQuantizer.minorUnits(for: code)
-        let minimum = Asset.isFiatCurrency(code) ? units : 0
-        let value = amount.formatted(.number.precision(.fractionLength(minimum...units)).locale(locale))
+        let value = CurrencyFormatter.assetNumber(amount, currency: code, locale: locale)
         return "\(value) \(code)"
     }
 

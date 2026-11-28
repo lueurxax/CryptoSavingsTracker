@@ -331,6 +331,8 @@ private struct ActiveGoalDetailContent: View {
     }
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     let goal: Goal
 
     @Query private var allAssets: [Asset]
@@ -397,31 +399,21 @@ private struct ActiveGoalDetailContent: View {
             )
             summaryRow(label: "Suggested deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
 
-            HStack(alignment: .firstTextBaseline) {
-                #if os(macOS)
-                if let lastRefresh {
-                    Text("Updated \(lastRefresh, format: .relative(presentation: .named))")
-                        .foregroundStyle(GoalDetailAppearance.secondary)
-                } else {
-                    Text("Refresh balances")
-                        .foregroundStyle(GoalDetailAppearance.secondary)
-                }
-                #else
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Refresh balances")
-                    if let lastRefresh {
-                        Text("Updated \(lastRefresh, format: .relative(presentation: .named))")
-                            .font(.caption)
-                            .foregroundStyle(AccessibleColors.secondaryText)
-                    }
-                }
-                #endif
-                Spacer()
+            VStack(alignment: .leading, spacing: 4) {
                 Button { Task { await refreshBalances() } } label: {
-                    Label("Refresh", systemImage: goalViewModel.isLoading ? "arrow.clockwise.circle.fill" : "arrow.clockwise.circle")
+                    Label(goalViewModel.isLoading ? "Refreshing balances…" : "Refresh balances",
+                          systemImage: "arrow.clockwise")
                 }
                 .disabled(goalViewModel.isLoading)
-                .buttonStyle(.bordered)
+                .buttonStyle(.borderless)
+                .tint(DesignSystemColors.link(colorScheme))
+                .platformTouchTarget()
+
+                if let lastRefresh {
+                    Text("Updated \(lastRefresh, format: .relative(presentation: .named))")
+                        .font(.footnote)
+                        .foregroundStyle(GoalDetailAppearance.secondary)
+                }
             }
             .goalDetailRowSurface()
 
@@ -473,15 +465,21 @@ private struct ActiveGoalDetailContent: View {
                         )
                         if asset.isManualFiatCash, goal.lifecycleStatus == .active,
                            ledger.allocations(for: asset)[goal.id] != nil {
-                            Menu("Goal cash", systemImage: "banknote") {
+                            Menu {
                                 Button("Replace goal cash") {
                                     cashRoute = .replacement(goalID: goal.id, cashAssetID: asset.id)
                                 }
                                 if asset.isManualEURCash {
                                     Button("Set aside cash for a payment") { paymentAsset = asset }
                                 }
+                            } label: {
+                                Label("Manage cash", systemImage: "banknote")
+                                    .font(.subheadline.weight(.medium))
                             }
+                            .buttonStyle(.borderless)
+                            .tint(DesignSystemColors.link(colorScheme))
                             .platformTouchTarget()
+                            .accessibilityLabel("Manage cash for \(asset.currency.uppercased())")
                             .accessibilityIdentifier("goalCashActions-\(asset.currency.uppercased())")
                         } else if asset.currency.uppercased() == "USDT" {
                             Button("USDT transaction history") { historyAsset = asset }
@@ -489,7 +487,6 @@ private struct ActiveGoalDetailContent: View {
                                 .goalDetailRowSurface()
                         }
                     }
-                    .listRowInsets(EdgeInsets())
                     .goalDetailRowSurface()
                 }
                 .onDelete(perform: deleteAssets)
@@ -745,25 +742,39 @@ private struct ActiveGoalDetailContent: View {
             .goalDetailRowSurface()
     }
 
-    @ViewBuilder
     private func transactionRow(_ transaction: Transaction) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(transaction.comment?.isEmpty == false ? transaction.comment ?? "Transaction" : "Transaction")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AccessibleColors.primaryText)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(transaction.date.formatted(date: .abbreviated, time: .omitted))
-                    .font(.footnote)
-                    .foregroundStyle(GoalDetailAppearance.secondary)
-            }
-            Spacer(minLength: 12)
-            Text("\(String(format: "%.6f", transaction.amount)) \(transaction.asset?.currency ?? goal.currency)")
-                .font(.subheadline.monospacedDigit())
-                .foregroundStyle(transaction.amount >= 0 ? AccessibleColors.success : AccessibleColors.error)
-                .multilineTextAlignment(.trailing)
+        let details = VStack(alignment: .leading, spacing: 4) {
+            Text(transaction.comment?.isEmpty == false ? transaction.comment ?? "Transaction" : "Transaction")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                 .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(transaction.date, format: .dateTime.day().month(.abbreviated).year())
+                .font(.footnote)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+        }
+        let currency = transaction.asset?.currency ?? goal.currency
+        let number = CurrencyFormatter.assetNumber(
+            CashFlowMath.decimal(transaction.amount), currency: currency, locale: locale
+        )
+        let amount = Text("\(number) \(currency)")
+            .font(.subheadline.monospacedDigit())
+            .foregroundStyle(transaction.amount >= 0
+                ? DesignSystemColors.success(colorScheme)
+                : DesignSystemColors.error(colorScheme))
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                details
+                Spacer(minLength: 0)
+                amount.fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                details
+                amount
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("goalDetailTransactionRow")
