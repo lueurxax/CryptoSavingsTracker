@@ -17,6 +17,9 @@ struct UnifiedGoalRowView: View {
     let style: GoalRowStyle
     let refreshTrigger: UUID?
     
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var viewModel: GoalRowViewModel
     
     // MARK: - Initialization
@@ -64,57 +67,62 @@ struct UnifiedGoalRowView: View {
     }
 
     private var standardRow: some View {
-        HStack(spacing: style == .compact ? 8 : 12) {
-            // Emoji or icon
+        HStack(alignment: .top, spacing: style == .compact ? 8 : 12) {
             emojiView
-            
-            // Main content - takes full width, no trailing chevron
+                .foregroundStyle(DesignSystemColors.secondaryText(scheme))
+                .background(DesignSystemColors.card(scheme), in: RoundedRectangle(cornerRadius: 10))
+
             VStack(alignment: .leading, spacing: style == .compact ? 4 : 8) {
-                // Primary row with name and optional status
                 primaryRow
 
-                // Secondary row with details (no percentage text)
                 if style != .minimal {
                     secondaryRow
                 }
 
-                // Progress bar (this is the only progress indicator needed)
                 progressBar
 
-                // Optional description
                 if style.showsDescription, let description = goal.goalDescription, !description.isEmpty {
                     descriptionView(description)
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, style.verticalPadding)
     }
 
     #if os(macOS)
     private var desktopSidebarRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DesignSystemLayout.contentInset / 2) {
             emojiView
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(goal.name)
                     .font(.body.weight(.medium))
                     .lineLimit(1)
-                Text(viewModel.timeRemainingText)
-                    .font(.caption)
-                    .foregroundStyle(viewModel.isUrgent ? AccessibleColors.warning : Color.secondary)
-                    .lineLimit(1)
+
+                HStack(spacing: 4) {
+                    if viewModel.isUrgent {
+                        Image(systemName: "exclamationmark.triangle")
+                            .accessibilityHidden(true)
+                    }
+                    Text(viewModel.timeRemainingText)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
 
             Spacer(minLength: 4)
 
             if viewModel.hasError {
-                Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(AccessibleColors.warning)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             } else {
                 ProgressView(value: max(0, min(1, viewModel.asyncProgress)))
                     .controlSize(.mini)
-                    .tint(viewModel.asyncProgress >= 1 ? AccessibleColors.success : Color.accentColor)
                     .frame(width: 48)
+                    .transaction(updateProgressTransaction)
                     .accessibilityHidden(true)
             }
         }
@@ -126,161 +134,165 @@ struct UnifiedGoalRowView: View {
         goal.targetAmount.formatted(.currency(code: goal.currency).precision(.fractionLength(0)))
     }
     #endif
-    
+
     // MARK: - View Components
-    
+
     private var emojiView: some View {
         Group {
             if let emoji = viewModel.displayEmoji, !emoji.isEmpty {
                 Text(emoji)
                     .font(style.emojiSize)
-                    .frame(width: emojiFrameSize, height: emojiFrameSize)
-                    .accessibilityHidden(true)
             } else {
                 Image(systemName: "target")
                     .font(style == .compact ? .caption : .title2)
-                    .foregroundColor(.accessibleSecondary)
-                    .frame(width: emojiFrameSize, height: emojiFrameSize)
-                    .accessibilityHidden(true)
             }
         }
+        .frame(width: emojiFrameSize, height: emojiFrameSize)
+        .accessibilityHidden(true)
     }
-    
+
+    private var title: some View {
+        Text(goal.name)
+            .font(.headline)
+            .foregroundStyle(DesignSystemColors.primaryText(scheme))
+            .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
     private var primaryRow: some View {
-        HStack {
-            Text(goal.name)
-                .font(style == .compact ? .headline : .headline)
-                .fontWeight(.medium)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer()
-
-            // Status badge only shown for exceptional states (achieved, urgent, behind)
-            if style.showsStatusBadge, let badge = viewModel.statusBadge {
-                statusBadgeView(badge)
-            } else if style == .compact {
-                // Compact style shows time remaining instead
-                Text(viewModel.timeRemainingText)
-                    .font(.caption2)
-                    .foregroundColor(viewModel.isUrgent ? .red : .secondary)
-            }
-        }
-    }
-    
-    private var secondaryRow: some View {
-        HStack(spacing: style == .compact ? 8 : 16) {
-            if style == .detailed {
-                // Time remaining with icon
-                HStack(spacing: 4) {
-                    Image(systemName: viewModel.isUrgent ? "exclamationmark.triangle.fill" : "calendar")
-                        .font(.caption2)
-                        .foregroundColor(viewModel.isUrgent ? AccessibleColors.error : .accessibleSecondary)
-
-                    Text(viewModel.timeRemainingText)
-                        .font(.subheadline)
-                        .foregroundColor(viewModel.isUrgent ? AccessibleColors.error : .accessibleSecondary)
+        if style.showsStatusBadge, let badge = viewModel.statusBadge {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    statusBadgeView(badge)
                 }
-            } else if style == .compact {
-                // Compact style shows target amount with proper formatting
-                Text("Target: \(viewModel.formatAmount(goal.targetAmount, currency: goal.currency))")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    title.layoutPriority(1)
+                    Spacer(minLength: 0)
+                    statusBadgeView(badge)
+                }
             }
-
-            Spacer()
-
-            // Amount only - progress bar shows percentage visually
-            if style == .detailed {
-                Text(viewModel.amountText)
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                    .foregroundColor(.primary)
+        } else if style == .compact {
+            HStack(spacing: 8) {
+                title
+                Spacer(minLength: 0)
+                deadline
             }
+        } else {
+            title
         }
     }
-    
+
+    @ViewBuilder
+    private var secondaryRow: some View {
+        if style == .detailed {
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 4) {
+                    deadline
+                    amount
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    deadline
+                    Spacer(minLength: 0)
+                    amount.layoutPriority(1)
+                }
+            }
+        } else if style == .compact {
+            Text("Target: \(viewModel.formatAmount(goal.targetAmount, currency: goal.currency))")
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(DesignSystemColors.secondaryText(scheme))
+        }
+    }
+
+    private var deadline: some View {
+        HStack(spacing: 4) {
+            Image(systemName: viewModel.isUrgent ? "exclamationmark.triangle.fill" : "calendar")
+                .accessibilityHidden(true)
+            Text(viewModel.timeRemainingText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .font(style == .compact ? .caption2 : .subheadline)
+        .foregroundStyle(viewModel.isUrgent ? DesignSystemColors.error(scheme) : DesignSystemColors.secondaryText(scheme))
+    }
+
+    private var amount: some View {
+        Text(viewModel.amountText)
+            .font(.subheadline.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(DesignSystemColors.primaryText(scheme))
+    }
+
     private var progressBar: some View {
         GeometryReader { geometry in
+            let track = Capsule()
             ZStack(alignment: .leading) {
+                track.fill(DesignSystemColors.progressTrack(scheme))
+
                 if viewModel.isLoading && !viewModel.hasLoadedInitialData {
-                    // Show shimmer effect while loading
-                    RoundedRectangle(cornerRadius: style == .compact ? 1 : 2)
-                        .fill(Color.gray.opacity(0.1))
-                        .frame(height: style.progressBarHeight)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: style == .compact ? 1 : 2)
-                                .fill(
-                                    LinearGradient(
-                                        gradient: Gradient(colors: [
-                                            Color.gray.opacity(0.1),
-                                            Color.gray.opacity(0.3),
-                                            Color.gray.opacity(0.1)
-                                        ]),
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                                .frame(width: geometry.size.width * 0.3, height: style.progressBarHeight)
-                                .offset(x: geometry.size.width * viewModel.shimmerOffset)
-                                .animation(
-                                    Animation.linear(duration: 1.5)
-                                        .repeatForever(autoreverses: false),
-                                    value: viewModel.shimmerOffset
-                                )
-                        )
+                    if !reduceMotion {
+                        track.fill(DesignSystemColors.secondaryText(scheme).opacity(0.25))
+                            .frame(width: geometry.size.width * 0.3)
+                            .offset(x: geometry.size.width * viewModel.shimmerOffset)
+                            .animation(.linear(duration: 1.5).repeatForever(autoreverses: false), value: viewModel.shimmerOffset)
+                    }
                 } else if viewModel.hasError {
-                    RoundedRectangle(cornerRadius: style == .compact ? 1 : 2)
-                        .fill(AccessibleColors.warning.opacity(0.35))
-                        .frame(height: style.progressBarHeight)
+                    track.fill(DesignSystemColors.warning(scheme).opacity(0.35))
                 } else {
-                    // Background track
-                    RoundedRectangle(cornerRadius: style == .compact ? 1 : 2)
-                        .fill(Color.gray.opacity(0.2))
-                        .frame(height: style.progressBarHeight)
-                    
-                    // Progress fill
-                    RoundedRectangle(cornerRadius: style == .compact ? 1 : 2)
-                        .fill(viewModel.progressBarColor)
-                        .frame(width: max(0, geometry.size.width * viewModel.progressAnimation), height: style.progressBarHeight)
-                        .animation(.easeInOut(duration: 0.6), value: viewModel.progressAnimation)
+                    track.fill(statusColor(viewModel.progressTone))
+                        .frame(width: geometry.size.width * min(1, max(0, viewModel.progressAnimation)))
+                        .animation(.easeInOut(duration: 0.22), value: viewModel.progressAnimation)
                 }
             }
+            .clipShape(track)
         }
         .frame(height: style.progressBarHeight)
+        .transaction(updateProgressTransaction)
+        .accessibilityHidden(true)
     }
-    
-    private func statusBadgeView(_ badge: (text: String, color: Color, icon: String)) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: badge.icon)
-                .font(.caption2)
-                .foregroundColor(badge.color)
 
-            Text(badge.text)
-                .font(.caption)
-                .fontWeight(.medium)
-                .foregroundColor(badge.color)
+    private func updateProgressTransaction(_ transaction: inout SwiftUI.Transaction) {
+        if reduceMotion {
+            transaction.animation = nil
+            transaction.disablesAnimations = true
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(badge.color.opacity(0.1))
-        .cornerRadius(8)
     }
-    
+
+    private func statusBadgeView(_ badge: (text: String, tone: GoalRowStatusTone, icon: String)) -> some View {
+        let color = statusColor(badge.tone)
+        return Label(badge.text, systemImage: badge.icon)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(color.opacity(scheme == .dark ? 0.18 : 0.10), in: Capsule())
+    }
+
+    private func statusColor(_ tone: GoalRowStatusTone) -> Color {
+        switch tone {
+        case .success: DesignSystemColors.success(scheme)
+        case .warning: DesignSystemColors.warning(scheme)
+        case .error: DesignSystemColors.error(scheme)
+        }
+    }
+
     private func descriptionView(_ description: String) -> some View {
         Text(description)
             .font(.caption)
-            .foregroundColor(.accessibleSecondary)
+            .foregroundStyle(DesignSystemColors.secondaryText(scheme))
             .lineLimit(2)
             .truncationMode(.tail)
     }
-    
+
     // MARK: - Helper Properties
     
     private var emojiFrameSize: CGFloat {
         switch style {
         case .detailed, .card:
-            return 32
+            return 40
         case .compact:
             return 20
         case .minimal:

@@ -16,19 +16,19 @@ struct CashEditorSheet<Content: View>: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    content().cashFlowCard()
+                    content().designSystemCard(.groupedFields)
                     if let error {
                         Label(error, systemImage: "exclamationmark.circle")
-                            .foregroundStyle(VisualComponentTokens.statusError)
+                            .foregroundStyle(DesignSystemColors.error(scheme))
                             .accessibilityAddTraits(.updatesFrequently)
                     }
-                    Button(action, action: onSave).buttonStyle(CashFlowPrimaryButtonStyle())
+                    Button(action, action: onSave).buttonStyle(DesignSystemPrimaryButtonStyle())
                 }
                 .padding(20)
                 .frame(maxWidth: 500)
                 .frame(maxWidth: .infinity)
             }
-            .background(CashFlowTheme.canvas(scheme))
+            .background(DesignSystemColors.canvas(scheme))
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

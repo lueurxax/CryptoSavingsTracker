@@ -11,6 +11,12 @@ import Foundation
 import SwiftUI
 import Combine
 
+enum GoalRowStatusTone {
+    case success
+    case warning
+    case error
+}
+
 /// ViewModel for unified goal row display across all platforms
 @MainActor
 class GoalRowViewModel: ObservableObject, ErrorAwareViewModel {
@@ -83,37 +89,37 @@ class GoalRowViewModel: ObservableObject, ErrorAwareViewModel {
     
     /// Status badge information - only shows for exceptional states
     /// Returns nil for normal "in progress" goals to reduce visual noise
-    var statusBadge: (text: String, color: Color, icon: String)? {
+    var statusBadge: (text: String, tone: GoalRowStatusTone, icon: String)? {
         if hasError {
             return (
                 "Balance unavailable",
-                AccessibleColors.warning,
+                .warning,
                 "exclamationmark.triangle.fill"
             )
         }
         let progress = asyncProgress
         if progress >= 1.0 {
-            return ("Achieved", AccessibleColors.success, "checkmark.circle.fill")
+            return ("Achieved", .success, "checkmark.circle.fill")
         } else if progress >= 0.75 {
-            return ("Almost There", AccessibleColors.success, "star.fill")
+            return ("Almost There", .success, "star.fill")
         } else if goal.daysRemaining < 30 && progress < 0.9 {
-            return ("Urgent", AccessibleColors.error, "exclamationmark.triangle.fill")
+            return ("Urgent", .error, "exclamationmark.triangle.fill")
         } else if goal.daysRemaining < 60 && progress < 0.5 {
-            return ("Behind", AccessibleColors.warning, "exclamationmark.circle.fill")
+            return ("Behind", .warning, "exclamationmark.circle.fill")
         }
         // Return nil for normal progress - no badge needed
         return nil
     }
     
-    /// Progress bar color based on progress percentage
-    var progressBarColor: Color {
+    /// Progress bar tone based on progress percentage
+    var progressTone: GoalRowStatusTone {
         let progress = asyncProgress
         if progress >= 0.75 {
-            return AccessibleColors.success
+            return .success
         } else if progress >= 0.5 {
-            return AccessibleColors.warning
+            return .warning
         } else {
-            return AccessibleColors.error
+            return .error
         }
     }
     

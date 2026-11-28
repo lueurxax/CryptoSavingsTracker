@@ -46,11 +46,11 @@ struct CashFlowSalaryForm: View {
         } footer: {
             if preview?.existing != nil && !editing {
                 Button("Edit entry") { editing = true }
-                    .buttonStyle(CashFlowPrimaryButtonStyle())
+                    .buttonStyle(DesignSystemPrimaryButtonStyle())
                     .accessibilityIdentifier("cashFlowEditSalary")
             } else {
                 Button(busy ? "Saving…" : "Allocate salary") { Task { await save() } }
-                    .buttonStyle(CashFlowPrimaryButtonStyle())
+                    .buttonStyle(DesignSystemPrimaryButtonStyle())
                     .disabled(busy || preview == nil || hasInvalidAmounts || (total <= 0 && preview?.existing == nil)
                               || total > (preview?.maximum ?? 0))
                     .accessibilityIdentifier("cashFlowAllocateSalary")
@@ -139,7 +139,7 @@ struct CashFlowSalaryForm: View {
                 }
             }
         }
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
     }
 
     private func allocationFields(_ preview: CashSalaryPreview) -> some View {
@@ -178,7 +178,7 @@ struct CashFlowSalaryForm: View {
             }
         }
         .disabled(busy || (preview.existing != nil && !editing))
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
     }
 
     private func allocationInput(_ goal: UUID) -> Binding<String> {

@@ -47,17 +47,18 @@
     position: relative;
     isolation: isolate;
     overflow: hidden;
-    transition: transform 160ms cubic-bezier(0.2,0,0.2,1), filter 160ms;
+    transition: opacity var(--motion-press);
     letter-spacing: -0.01em;
     -webkit-tap-highlight-color: transparent;
   }
   .btn:hover { filter: brightness(1.07); }
-  .btn:active { transform: scale(0.975); filter: brightness(0.94); }
+  .btn:active { opacity: 0.85; }
+  .btn:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 2px; }
 
   /* Primary — amber, the brand CTA */
   .btn-primary {
-    background: linear-gradient(180deg, #FFD884 0%, #F5A623 60%, #C7821A 100%);
-    color: #1A0F00;
+    background: var(--action-primary-fill);
+    color: var(--fg-on-primary);
     text-shadow: 0 0.5px 0 rgba(255,224,160,0.5);
     box-shadow:
       0 1px 0 rgba(255,232,180,0.65) inset,
@@ -80,14 +81,14 @@
   .btn-tertiary {
     padding: 12px 16px;
     background: transparent;
-    color: #F5A623;
+    color: var(--link);
   }
-  .btn-tertiary:hover { background: rgba(245,166,35,0.08); }
+  .btn-tertiary:hover { background: var(--info-bg); }
 
   /* Destructive */
   .btn-destructive {
-    background: linear-gradient(180deg, #FF7A6B 0%, #D43A3A 100%);
-    color: #fff;
+    background: var(--error-bg);
+    color: var(--error);
     box-shadow:
       0 1px 0 rgba(255,180,170,0.5) inset,
       0 4px 12px rgba(204,0,0,0.35),
@@ -101,7 +102,7 @@
     cursor: not-allowed;
     border: 0.5px solid rgba(255,255,255,0.08);
   }
-  .btn-disabled:hover, .btn-disabled:active { filter: none; transform: none; }
+  .btn-disabled:hover, .btn-disabled:active { filter: none; opacity: 1; }
 
   /* Icon button */
   .btn-icon {
@@ -121,7 +122,7 @@
   }
 </style>
 </head>
-<body>
+<body data-theme="dark">
 <div class="stage">
 
   <div class="label">Primary actions</div>

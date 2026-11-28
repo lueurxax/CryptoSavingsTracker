@@ -22,6 +22,7 @@ struct GoalsListContainer: View {
     @Query private var archivedGoals: [Goal]
     @Binding var selectedView: DetailViewType
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showingAddGoal = false
     @State private var editingGoal: Goal?
     @State private var selectedGoalForAddAsset: Goal?
@@ -53,6 +54,13 @@ struct GoalsListContainer: View {
     var body: some View {
         NavigationStack {
             List {
+                if !goals.isEmpty {
+                    GoalsListSummary(goals: goals, refreshTrigger: refreshTrigger)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                }
+
                 if !familyShareCoordinator.sharedSections.isEmpty {
                     Section {
                         Color.clear
@@ -85,28 +93,31 @@ struct GoalsListContainer: View {
                         EmptyGoalsView {
                             showingAddGoal = true
                         }
+                        .listRowBackground(Color.clear)
                     } else {
                         ForEach(goals) { goal in
                             NavigationLink(destination: DetailContainerView(goal: goal, selectedView: $selectedView)) {
                                 UnifiedGoalRowView.iOS(goal: goal, refreshTrigger: refreshTrigger)
                             }
+                            .listRowBackground(DesignSystemColors.elevatedSurface(colorScheme))
+                            .listRowSeparatorTint(DesignSystemColors.surfaceStroke(colorScheme))
                             .accessibilityIdentifier("goalRow-\(goal.name)")
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button("Delete", role: .destructive) {
                                     deleteGoal(goal)
                                 }
-                                .tint(AccessibleColors.error)
+                                .tint(DesignSystemColors.error(colorScheme))
 
                                 Button("Status") {
                                     selectedGoalForLifecycleAction = goal
                                     showingLifecycleActions = true
                                 }
-                                .tint(AccessibleColors.warning)
+                                .tint(DesignSystemColors.warning(colorScheme))
 
                                 Button("Edit") {
                                     editingGoal = goal
                                 }
-                                .tint(AccessibleColors.primaryInteractive)
+                                .tint(DesignSystemColors.link(colorScheme))
                             }
                             .contextMenu {
                                 GoalContextMenu(
@@ -128,35 +139,25 @@ struct GoalsListContainer: View {
                 if !archivedGoals.isEmpty {
                     Section("Archived Goals") {
                         ForEach(archivedGoals) { goal in
-                            HStack(spacing: 12) {
-                                Image(systemName: "archivebox.fill")
-                                    .foregroundStyle(AccessibleColors.secondaryText)
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(goal.name)
-                                        .font(.body.weight(.medium))
-                                    Text("\(goal.currency) target: \(goal.targetAmount.formatted())")
-                                        .font(.caption)
-                                        .foregroundStyle(AccessibleColors.secondaryText)
-                                }
-
-                                Spacer()
-
-                                Button("Restore") {
-                                    restoreGoal(goal)
-                                }
-                                .buttonStyle(.borderless)
-                                .accessibilityIdentifier("restoreGoalButton-\(goal.name)")
+                            ArchivedGoalListRow(goal: goal) {
+                                restoreGoal(goal)
                             }
-                            .accessibilityElement(children: .contain)
-                            .accessibilityIdentifier("archivedGoalRow-\(goal.name)")
+                            .listRowBackground(DesignSystemColors.elevatedSurface(colorScheme))
+                            .listRowSeparatorTint(DesignSystemColors.surfaceStroke(colorScheme))
                         }
                     }
                 }
             }
+            #if os(iOS)
+            .listStyle(.insetGrouped)
+            #endif
+            .scrollContentBackground(.hidden)
+            .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Goals")
             .refreshable {
                 await refreshGoalData()
+                refreshTrigger = UUID()
             }
             .sheet(item: $selectedSharedGoal) { goal in
                 NavigationStack {

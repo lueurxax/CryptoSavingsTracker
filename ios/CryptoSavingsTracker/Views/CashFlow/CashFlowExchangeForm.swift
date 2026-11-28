@@ -71,7 +71,7 @@ struct CashFlowExchangeForm: View {
             Button(busy ? "Saving…" : actionTitle) {
                 Task { await save(draft: false) }
             }
-            .buttonStyle(CashFlowPrimaryButtonStyle())
+            .buttonStyle(DesignSystemPrimaryButtonStyle())
             .disabled(busy || !canRecord)
             .accessibilityIdentifier("cashFlowRecordExchange")
 
@@ -240,7 +240,7 @@ struct CashFlowExchangeForm: View {
             }
         }
         .disabled(busy)
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
     }
 
     private var receiptSection: some View {
@@ -298,7 +298,7 @@ struct CashFlowExchangeForm: View {
             }
         }
         .disabled(busy)
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
     }
 
     private var duplicateDebitSection: some View {
@@ -331,7 +331,7 @@ struct CashFlowExchangeForm: View {
                 }
             }
         }
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
     }
 
     private var feeSection: some View {
@@ -344,7 +344,7 @@ struct CashFlowExchangeForm: View {
             }
         }
         .disabled(busy)
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
     }
 
     private var feeFields: some View {
@@ -365,7 +365,7 @@ struct CashFlowExchangeForm: View {
                         Text("Fee amount · \(feeAsset.currency)").font(.subheadline)
                         TextField("Fee amount", text: $fee, prompt: Text("0"))
                             .textFieldStyle(.roundedBorder)
-                            .cashFlowDecimalKeyboard()
+                            .designSystemDecimalKeyboard()
                             .frame(minHeight: 44)
                             .monospacedDigit()
                             .disabled(feeTransaction != nil)
@@ -624,6 +624,6 @@ private struct ExchangeAllocationCard: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if visible { content.cashFlowCard() }
+        if visible { content.designSystemCard(.groupedFields) }
     }
 }

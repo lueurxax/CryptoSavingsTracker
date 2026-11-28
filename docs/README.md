@@ -49,7 +49,9 @@
 | [MONTHLY_PLANNING_BUDGET_HEALTH_WIDGET.md](MONTHLY_PLANNING_BUDGET_HEALTH_WIDGET.md) | Budget Health Widget specification: states, visual rules, accessibility, API reference | Developers |
 | [GOAL_DASHBOARD.md](GOAL_DASHBOARD.md) | Goal dashboard architecture: scene model, next-action resolver, module contract | Developers |
 | [NAVIGATION_PRESENTATION_CONSISTENCY.md](NAVIGATION_PRESENTATION_CONSISTENCY.md) | Navigation architecture, modal policy (MOD-01...MOD-05), CI enforcement | Developers |
-| [VISUAL_SYSTEM_UNIFICATION.md](VISUAL_SYSTEM_UNIFICATION.md) | Visual token contract, surface/elevation policy, CI gates, release certification | Developers |
+| [Design system](design/README.md) | Midnight and Amber roles, native mapping, and iOS UI kit | Design, Developers |
+| [Design system adoption review](design/ADOPTION_REVIEW.md) | Platform coverage, migration order, and verification scope | Design, Developers |
+| [VISUAL_SYSTEM_UNIFICATION.md](VISUAL_SYSTEM_UNIFICATION.md) | v1 token contract, compatibility CI gates, and release certification | Developers |
 | [FAMILY_SHARING.md](FAMILY_SHARING.md) | Read-only family sharing: CloudKit architecture, invitee surface, permission model, projection publish, and operational model | Developers |
 | [FAMILY_SHARING_FRESHNESS_SYNC.md](FAMILY_SHARING_FRESHNESS_SYNC.md) | Shipped freshness-sync runtime contract: auto-republish, invitee refresh, canonical freshness copy, data fields, tests, and release gates | Developers, QA, Release Managers |
 | [USER_GUIDES.md](USER_GUIDES.md) | Testing guide, migration guide, troubleshooting | Developers, QA |

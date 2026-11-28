@@ -50,7 +50,7 @@ struct CashFlowSheet: View {
         }
         #if os(iOS)
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(24)
+        .presentationCornerRadius(DesignSystemLayout.sheetCornerRadius)
         #elseif os(macOS)
         .frame(idealWidth: 540, minHeight: 440, idealHeight: 690, maxHeight: 780)
         #endif
@@ -83,10 +83,10 @@ struct CashFlowForm<Content: View, Footer: View>: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
-                .background(CashFlowTheme.canvas(scheme))
+                .background(DesignSystemColors.canvas(scheme))
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(CashFlowTheme.canvas(scheme).ignoresSafeArea())
+        .background(DesignSystemColors.canvas(scheme).ignoresSafeArea())
         .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -118,6 +118,7 @@ struct CashFlowForm<Content: View, Footer: View>: View {
 
 struct CashFlowPicker<Item: Identifiable>: View where Item.ID: Hashable {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
 
     let title: String
     let items: [Item]
@@ -143,7 +144,7 @@ struct CashFlowPicker<Item: Identifiable>: View where Item.ID: Hashable {
                     Spacer(minLength: 8)
                     if item.id == selectedID {
                         Image(systemName: "checkmark")
-                            .foregroundStyle(CashFlowTheme.amber)
+                            .foregroundStyle(DesignSystemColors.link(scheme))
                             .accessibilityHidden(true)
                     }
                 }
@@ -227,7 +228,7 @@ struct CashFlowAmountField: View {
                     .font(emphasized ? .title2 : .body)
                     .monospacedDigit()
                     .multilineTextAlignment(.trailing)
-                    .cashFlowDecimalKeyboard()
+                    .designSystemDecimalKeyboard()
                     .focused($focused)
                     .frame(minHeight: 44)
                     .accessibilityLabel(Text("\(title), \(currencyCode)"))
@@ -245,6 +246,7 @@ struct CashFlowAmountField: View {
 }
 
 struct CashFlowNotice: View {
+    @Environment(\.colorScheme) private var scheme
     let message: String
     var symbol = "info.circle"
     var warning = false
@@ -253,7 +255,7 @@ struct CashFlowNotice: View {
         Label(message, systemImage: symbol)
             .labelStyle(.titleAndIcon)
             .font(.footnote.weight(.medium))
-            .foregroundStyle(warning ? Color.primary : Color.secondary)
+            .foregroundStyle(warning ? DesignSystemColors.warning(scheme) : DesignSystemColors.secondaryText(scheme))
             .accessibilityAddTraits(.updatesFrequently)
     }
 }

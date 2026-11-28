@@ -38,7 +38,7 @@
   }
   .row > * { position: relative; z-index: 1; }
 
-  /* Color chip — solid square with the role's hue, white icon */
+  /* Tinted chip with its matching semantic foreground. */
   .chip {
     width: 44px; height: 44px;
     border-radius: 12px;
@@ -85,20 +85,20 @@
   }
 
   /* Per-role colors */
-  .row.brand   .chip { background: linear-gradient(180deg, #FFD884 0%, #F5A623 60%, #C7821A 100%); color: #1A0F00; }
+  .row.brand   .chip { background: var(--action-primary-fill); color: var(--fg-on-primary); }
   .row.brand   .chip { box-shadow: inset 0 1px 0 rgba(255,232,180,0.55), 0 4px 12px rgba(245,166,35,0.32); }
   .row.brand::before  { background: radial-gradient(closest-side, rgba(245,166,35,0.40), transparent 70%); }
 
-  .row.success .chip { background: linear-gradient(180deg, #00A36F, #00875A); }
+  .row.success .chip { background: var(--success-bg); color: var(--success); }
   .row.success::before{ background: radial-gradient(closest-side, rgba(0,135,90,0.32), transparent 70%); }
 
-  .row.warning .chip { background: linear-gradient(180deg, #D96A00, #B84D00); }
+  .row.warning .chip { background: var(--warning-bg); color: var(--warning); }
   .row.warning::before{ background: radial-gradient(closest-side, rgba(184,77,0,0.34), transparent 70%); }
 
-  .row.error   .chip { background: linear-gradient(180deg, #E5333D, #B00020); }
+  .row.error   .chip { background: var(--error-bg); color: var(--error); }
   .row.error::before  { background: radial-gradient(closest-side, rgba(204,0,0,0.32), transparent 70%); }
 
-  .row.info    .chip { background: linear-gradient(180deg, #3D7BD9, #1F5BBF); }
+  .row.info    .chip { background: var(--info-bg); color: var(--info); }
   .row.info::before   { background: radial-gradient(closest-side, rgba(120,175,255,0.30), transparent 70%); }
 
   .footnote {
@@ -111,7 +111,7 @@
   .footnote .gold { color: #F5A623; }
 </style>
 </head>
-<body class="glass">
+<body class="glass" data-theme="dark">
 <div class="stage col gap-3">
 
   <div class="stack">
@@ -121,7 +121,7 @@
       </div>
       <div class="text">
         <div class="role">Brand · Primary</div>
-        <div class="use">Banner liquid · CTA buttons · key totals</div>
+        <div class="use">Filled primary actions</div>
       </div>
       <div class="meta">
         <div class="token">primary</div>
@@ -134,12 +134,12 @@
         <svg viewBox="0 0 24 24" fill="none"><path d="M5 12.5l4.5 4.5L19 7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </div>
       <div class="text">
-        <div class="role">On Track</div>
+        <div class="role">On track</div>
         <div class="use">Goal pacing healthy · contribution succeeded</div>
       </div>
       <div class="meta">
         <div class="token">success</div>
-        <div class="hex">#00875A</div>
+        <div class="hex">#66D9A3</div>
       </div>
     </div>
 
@@ -148,12 +148,12 @@
         <svg viewBox="0 0 24 24" fill="none"><path d="M12 4l9 16H3L12 4z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 10v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.1" fill="currentColor"/></svg>
       </div>
       <div class="text">
-        <div class="role">At Risk</div>
+        <div class="role">At risk</div>
         <div class="use">Pacing slipping · forecast misses target date</div>
       </div>
       <div class="meta">
         <div class="token">warning</div>
-        <div class="hex">#B84D00</div>
+        <div class="hex">#FFBA70</div>
       </div>
     </div>
 
@@ -162,12 +162,12 @@
         <svg viewBox="0 0 24 24" fill="none"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
       </div>
       <div class="text">
-        <div class="role">Off Track</div>
+        <div class="role">Off track</div>
         <div class="use">Sync failed · validation error · destructive</div>
       </div>
       <div class="meta">
         <div class="token">error</div>
-        <div class="hex">#CC0000</div>
+        <div class="hex">#FF837A</div>
       </div>
     </div>
 
@@ -181,7 +181,7 @@
       </div>
       <div class="meta">
         <div class="token">info</div>
-        <div class="hex">#3D7BD9</div>
+        <div class="hex">#78AFFF</div>
       </div>
     </div>
   </div>

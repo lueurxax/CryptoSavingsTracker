@@ -14,6 +14,7 @@ struct GoalsSidebarView: View {
     let archivedGoals: [Goal]
     @Binding var selectedGoal: Goal?
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @State private var editingGoal: Goal?
     @State private var lifecycleErrorTitle = "Goal Not Updated"
     @State private var lifecycleErrorMessage: String?
@@ -30,6 +31,12 @@ struct GoalsSidebarView: View {
     
     var body: some View {
         List(selection: $selectedGoal) {
+            if !goals.isEmpty {
+                GoalsListSummary(goals: goals, compact: true)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+            }
+
             // Portfolio Overview Section
             Section {
                 Button(action: {
@@ -40,18 +47,10 @@ struct GoalsSidebarView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                     #else
-                    HStack {
-                        Image(systemName: "chart.pie.fill")
-                            .foregroundStyle(AccessibleColors.primaryInteractive)
-                        Text("Portfolio Overview")
-                            .foregroundStyle(AccessibleColors.primaryText)
-                            .fontWeight(.semibold)
-                        Spacer()
-                    }
-                    .padding(.vertical, 12)
-                    .padding(.horizontal, 8)
-                    .background(AccessibleColors.primaryInteractiveBackground)
-                    .cornerRadius(8)
+                    Label("Portfolio Overview", systemImage: "chart.pie")
+                        .foregroundStyle(DesignSystemColors.link(colorScheme))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                     #endif
                 }
                 .buttonStyle(.plain)
@@ -65,6 +64,7 @@ struct GoalsSidebarView: View {
                 ForEach(goals) { goal in
                     UnifiedGoalRowView.macOS(goal: goal)
                         .tag(goal)
+                        .accessibilityIdentifier("goalRow-\(goal.name)")
                         .contextMenu {
                             GoalSidebarContextMenu(
                                 goal: goal, 
@@ -78,28 +78,9 @@ struct GoalsSidebarView: View {
             if !archivedGoals.isEmpty {
                 Section("Archived Goals") {
                     ForEach(archivedGoals) { goal in
-                        HStack(spacing: 12) {
-                            Image(systemName: "archivebox.fill")
-                                .foregroundStyle(Color.secondary)
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(goal.name)
-                                    .font(.body.weight(.medium))
-                                Text("\(goal.currency) target: \(goal.targetAmount.formatted())")
-                                    .font(.caption)
-                                    .foregroundStyle(Color.secondary)
-                            }
-
-                            Spacer()
-
-                            Button("Restore") {
-                                restoreGoal(goal)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityIdentifier("restoreGoalButton-\(goal.name)")
+                        ArchivedGoalListRow(goal: goal) {
+                            restoreGoal(goal)
                         }
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("archivedGoalRow-\(goal.name)")
                     }
                 }
             }

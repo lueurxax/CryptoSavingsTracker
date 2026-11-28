@@ -18,7 +18,7 @@
     letter-spacing: 0.08em;
     margin: 14px 0 8px;
   }
-  .ramp { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+  .ramp { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; }
   .sw {
     aspect-ratio: 1 / 1.05;
     border-radius: 10px;
@@ -42,29 +42,27 @@
   <div class="sub">Both ramps — every theme picks one set of canvas/surface/foreground tokens. Swatch borders separate near-white tiles on the midnight panel.</div>
 
   <div class="ramp-label">Light theme</div>
-  <div class="ramp">
-    <div class="sw" style="background:#FAFAFA; color:#0A0F1F"><span class="name">bg</span><span class="hex">#FAFAFA</span></div>
-    <div class="sw" style="background:#FFFFFF; color:#0A0F1F"><span class="name">surface</span><span class="hex">#FFF</span></div>
-    <div class="sw" style="background:#F2F2F2; color:#0A0F1F"><span class="name">surface‑2</span><span class="hex">#F2F2F2</span></div>
-    <div class="sw" style="background:#1A1A1A; color:#fff"><span class="name">fg‑1</span><span class="hex">#1A1A1A</span></div>
-    <div class="sw" style="background:#4A4A4A; color:#fff"><span class="name">fg‑2</span><span class="hex">#4A4A4A</span></div>
-    <div class="sw" style="background:#6E6E73; color:#fff"><span class="name">fg‑3</span><span class="hex">#6E6E73</span></div>
-    <div class="sw" style="background:#B0B0B5; color:#1A1A1A"><span class="name">disabled</span><span class="hex">#B0B0B5</span></div>
+  <div class="ramp" data-theme="light">
+    <div class="sw" style="background:var(--bg); color:var(--fg-1)"><span class="name">Canvas</span><span class="hex">--bg</span></div>
+    <div class="sw" style="background:var(--surface); color:var(--fg-1)"><span class="name">Card</span><span class="hex">--surface</span></div>
+    <div class="sw" style="background:var(--surface-2); color:var(--fg-1)"><span class="name">Raised</span><span class="hex">--surface-2</span></div>
+    <div class="sw" style="background:var(--fg-1); color:var(--bg)"><span class="name">Primary</span><span class="hex">--fg-1</span></div>
+    <div class="sw" style="background:var(--fg-2); color:var(--bg)"><span class="name">Secondary</span><span class="hex">--fg-2</span></div>
+    <div class="sw" style="background:var(--fg-3); color:var(--bg)"><span class="name">Supporting</span><span class="hex">--fg-3</span></div>
+    <div class="sw" style="background:var(--fg-disabled); color:var(--bg)"><span class="name">Disabled</span><span class="hex">--fg-disabled</span></div>
   </div>
 
   <div class="ramp-label">Dark theme</div>
-  <div class="ramp">
-    <div class="sw" style="background:#05080F; color:#fff; border:0.5px solid rgba(120,175,255,0.18)"><span class="name">bg</span><span class="hex">#05080F</span></div>
-    <div class="sw" style="background:#0A0F1F; color:#fff; border:0.5px solid rgba(120,175,255,0.18)"><span class="name">surface</span><span class="hex">#0A0F1F</span></div>
-    <div class="sw" style="background:#121A2E; color:#fff; border:0.5px solid rgba(120,175,255,0.18)"><span class="name">surface‑2</span><span class="hex">#121A2E</span></div>
-    <div class="sw" style="background:#FFFFFF; color:#0A0F1F"><span class="name">fg‑1</span><span class="hex">#FFFFFF</span></div>
-    <div class="sw" style="background:#C7CCD9; color:#0A0F1F"><span class="name">fg‑2</span><span class="hex">#C7CCD9</span></div>
-    <div class="sw" style="background:#7A8499; color:#0A0F1F"><span class="name">fg‑3</span><span class="hex">#7A8499</span></div>
-    <div class="sw" style="background:#3A4257; color:#fff"><span class="name">disabled</span><span class="hex">#3A4257</span></div>
+  <div class="ramp" data-theme="dark">
+    <div class="sw" style="background:var(--bg); color:var(--fg-1)"><span class="name">Canvas</span><span class="hex">--bg</span></div>
+    <div class="sw" style="background:var(--surface); color:var(--fg-1)"><span class="name">Card</span><span class="hex">--surface</span></div>
+    <div class="sw" style="background:var(--surface-2); color:var(--fg-1)"><span class="name">Raised</span><span class="hex">--surface-2</span></div>
+    <div class="sw" style="background:var(--fg-1); color:var(--bg)"><span class="name">Primary</span><span class="hex">--fg-1</span></div>
+    <div class="sw" style="background:var(--fg-2); color:var(--bg)"><span class="name">Secondary</span><span class="hex">--fg-2</span></div>
+    <div class="sw" style="background:var(--fg-3); color:var(--bg)"><span class="name">Supporting</span><span class="hex">--fg-3</span></div>
+    <div class="sw" style="background:var(--fg-disabled); color:var(--bg)"><span class="name">Disabled</span><span class="hex">--fg-disabled</span></div>
   </div>
 
-  <div class="footnote">
-    Light surfaces default to <code>#FAFAFA</code> canvas with plain white cards. Dark mode uses <code>#0A0F1F</code> midnight (the banner base) with <code>#121A2E</code> raised surfaces. Foregrounds invert; the disabled token stays distinct from <code>fg‑3</code> in both modes.
-  </div>
+  <div class="footnote">Use the supporting role for readable captions. The disabled role is reserved for disabled controls.</div>
 </div>
 </body></html>

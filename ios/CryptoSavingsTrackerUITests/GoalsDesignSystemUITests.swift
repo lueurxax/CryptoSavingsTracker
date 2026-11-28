@@ -1,0 +1,105 @@
+import XCTest
+
+final class GoalsDesignSystemUITests: XCTestCase {
+    @MainActor
+    func testGoalsSummaryAndSelection() {
+        continueAfterFailure = false
+        #if os(iOS)
+        XCUIDevice.shared.orientation = .portrait
+        #endif
+
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA",
+            "UITEST_SEED_CASH_FLOW",
+            "UITEST_UI_FLOW",
+            "UITEST_START_ON_GOALS",
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+            "-ApplePersistenceIgnoreState", "YES",
+            "-mvp.settings.appearance", "light",
+            "-mvp.settings.displayCurrency", "EUR"
+        ]
+        app.launch()
+
+        #if os(macOS)
+        app.activate()
+        let screen = app.windows.firstMatch
+        if !screen.waitForExistence(timeout: 4) {
+            app.typeKey("n", modifierFlags: .command)
+        }
+        XCTAssertTrue(screen.waitForExistence(timeout: 8), "The test app should open a main window.")
+        #else
+        let screen = app
+        #endif
+
+        let summary = element("goalsListSummary", in: screen)
+        XCTAssertTrue(summary.waitForExistence(timeout: 10), "Goals should show a savings summary.")
+        assertText(
+            #"(?<![0-9.,])180(?:[.,]0+)?(?![0-9.,])"#,
+            in: element("goalsSummarySaved", in: screen),
+            "The savings summary should show the amount allocated to active goals."
+        )
+        assertText(
+            #"\bEUR\b|€"#,
+            in: element("goalsSummarySaved", in: screen),
+            "The savings summary should use the selected display currency."
+        )
+        assertText(
+            #"\b2\b"#,
+            in: element("goalsSummaryActiveCount", in: screen),
+            "The savings summary should count both active goals."
+        )
+
+        let holiday = element("goalRow-Holiday", in: screen)
+        assertText("Holiday", in: holiday, "The row should expose the goal name.")
+        #if os(iOS)
+        XCTAssertGreaterThanOrEqual(holiday.frame.height, 44, "The goal row should have a 44-point touch target.")
+        XCTAssertLessThanOrEqual(holiday.frame.height, 140, "A standard goal row should stay compact.")
+        #endif
+        attachScreenshot(of: screen, named: "Goals list")
+
+        let progress = element("goalSummaryProgress", in: screen)
+        #if os(macOS)
+        holiday.click()
+        #else
+        holiday.tap()
+        XCTAssertTrue(app.navigationBars["Holiday"].waitForExistence(timeout: 8))
+        #endif
+        assertText(#"\b18\s*%"#, in: progress, "Selecting Holiday should open its details and show its progress.")
+
+        #if os(macOS)
+        let repairs = element("goalRow-Home repairs", in: screen)
+        assertText("Home repairs", in: repairs, "The other goal should remain selectable from the sidebar.")
+        repairs.click()
+        assertText(#"\b0\s*%"#, in: progress, "Changing the sidebar selection should update the detail panel.")
+        #endif
+        attachScreenshot(of: screen, named: "Goal details")
+    }
+
+    private func element(_ identifier: String, in screen: XCUIElement) -> XCUIElement {
+        screen.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    private func assertText(
+        _ pattern: String,
+        in element: XCUIElement,
+        _ message: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        let expectedText = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard element.exists else { return false }
+            let text = [element.label, String(describing: element.value ?? "")].joined(separator: " ")
+            return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectedText], timeout: 8), .completed, message, file: file, line: line)
+    }
+
+    private func attachScreenshot(of screen: XCUIElement, named name: String) {
+        let attachment = XCTAttachment(screenshot: screen.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

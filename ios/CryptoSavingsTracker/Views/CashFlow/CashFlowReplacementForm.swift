@@ -5,6 +5,7 @@ struct CashFlowReplacementForm: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var scheme
 
     let goalID: UUID?
     let cashAssetID: UUID?
@@ -78,7 +79,7 @@ struct CashFlowReplacementForm: View {
                     }),
                     emphasized: true
                 )
-                .cashFlowCard(emphasized: true)
+                .designSystemCard(.featured)
             }
             selection
             if waiting {
@@ -101,7 +102,7 @@ struct CashFlowReplacementForm: View {
             Button(busy ? "Checking…" : previousQuote == nil ? "Confirm replacement" : "Confirm new amount") {
                 Task { await save() }
             }
-            .buttonStyle(CashFlowPrimaryButtonStyle())
+            .buttonStyle(DesignSystemPrimaryButtonStyle())
             .disabled(busy || waiting || !isValidAmount)
             .accessibilityIdentifier("cashFlowConfirmReplacement")
         }
@@ -165,13 +166,13 @@ struct CashFlowReplacementForm: View {
             sourceSelectionRow
             if fromPlan, cash?.isManualEURCash == true, source?.currency.uppercased() == "USDT" {
                 Toggle("Use spending reserve", isOn: $useReserve)
-                    .tint(CashFlowTheme.amber)
+                    .tint(DesignSystemColors.link(scheme))
                     .frame(minHeight: 44)
                     .onChange(of: useReserve) { _, _ in clearQuote() }
             }
         }
         .disabled(busy)
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
     }
 
     @ViewBuilder
@@ -278,7 +279,7 @@ struct CashFlowReplacementForm: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
 
         if quote.cashCurrency == "EUR", let amount, isValidAmount, let cashShortfall {
             let remaining = max(0, cashShortfall - amount)

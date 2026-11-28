@@ -74,7 +74,7 @@ struct CashSpendingSheet: View {
                     }
                     if !ledger.conflicts.isEmpty {
                         Label("Some cash operations need review.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(VisualComponentTokens.statusWarning)
+                            .foregroundStyle(DesignSystemColors.warning(scheme))
                     }
                     if data.cashAssets.isEmpty {
                         Text("Add a manual EUR cash asset to track cash on hand.")
@@ -86,7 +86,7 @@ struct CashSpendingSheet: View {
                 .frame(maxWidth: 580)
                 .frame(maxWidth: .infinity)
             }
-            .background(CashFlowTheme.canvas(scheme))
+            .background(DesignSystemColors.canvas(scheme))
             .navigationTitle("Cash plan")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -126,7 +126,7 @@ struct CashSpendingSheet: View {
                 AdaptiveSummaryRow(label: "Cash available to spend", value: CashSpendingData.euros(forecast.cashAvailable))
                 ProgressView(value: NSDecimalNumber(decimal: forecast.cashAvailable).doubleValue,
                              total: NSDecimalNumber(decimal: forecast.spending).doubleValue)
-                    .tint(CashFlowTheme.amber)
+                    .tint(DesignSystemColors.emphasis(scheme))
                     .accessibilityHidden(true)
             }
             AdaptiveSummaryRow(label: "Spending reserve · USDT", value: CashSpendingData.usdt(data.reserve))
@@ -136,7 +136,7 @@ struct CashSpendingSheet: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
         nextAction(forecast, data: data, ledger: ledger)
     }
 
@@ -180,7 +180,7 @@ struct CashSpendingSheet: View {
     }
 
     private func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).buttonStyle(CashFlowPrimaryButtonStyle())
+        Button(title, action: action).buttonStyle(DesignSystemPrimaryButtonStyle())
     }
 
     private func refreshEvidence(data: CashSpendingData) async {

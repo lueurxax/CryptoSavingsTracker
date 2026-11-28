@@ -4,27 +4,23 @@
 |---|---|
 | Status | Adopted |
 | Created | 2026-04-26 |
-| Platform | iOS first, Android/macOS parity follow-up |
-| Scope | Design-system adoption for primary finance flows |
-| Design source | `docs/design/` |
+| Platform | Apple first, Android adaptation follows |
+| Scope | Core finance migration and wider adoption |
+| Design source | [Design system](../design/README.md) |
 
 ---
 
 ## 1) Problem
 
-`docs/design` has been replaced with a new design-system package: brand assets, token CSS, preview cards, and an iOS UI kit for the main product loop. The current app still uses the previous visual contract in `AccessibleColors`, `VisualComponentTokens`, existing SwiftUI surfaces, and legacy release-gate documentation.
-
-The new package introduces a stronger branded direction: midnight surfaces, honey-amber primary actions, glass-style finance cards, updated neutral ramps, and refreshed previews for Goals List, Goal Dashboard, Monthly Planning, and Log Contribution. This conflicts with parts of the existing visual-system documentation that still define blue as the single interactive accent and reference token/schema files that were removed from `docs/design`.
-
-Without a governed migration, the app will drift into mixed visual languages: some screens will use the new amber/midnight brand layer, while release-blocking flows, tests, and docs continue enforcing the old blue-first token contract.
+CryptoSavingsTracker uses Midnight and Amber in parts of Cash Flow and the iOS design kit. Existing Apple surfaces still use v1 shared components, native controls, and feature-specific styling. Android uses Material 3. The [adoption review](../design/ADOPTION_REVIEW.md) records the state of each area and the verification scope.
 
 ## 2) Goals
 
-1. Make the new design system the canonical source for primary iOS product surfaces.
+1. Apply the shared content design system to Apple product surfaces and adapt it to Android.
 2. Resolve token and documentation conflicts before touching production UI.
 3. Migrate complete user-flow slices instead of isolated components.
 4. Preserve finance-app trust requirements: WCAG AA contrast, Dynamic Type, non-color status cues, deterministic recovery states, and restrained motion.
-5. Keep the migration reviewable by shipping behind explicit preview/internal gates until each flow is visually and functionally complete.
+5. Verify each complete flow in development and TestFlight before public release.
 
 ## 3) Non-Goals
 
@@ -39,38 +35,22 @@ Without a governed migration, the app will drift into mixed visual languages: so
 
 ### Canonical Brand Roles
 
-The proposal treats the new visual direction as intentional:
-
-- `brand.primary` becomes honey amber `#F5A623`.
-- `brand.background.dark` becomes midnight `#05080F` / `#0A0F1F`.
-- `interactive.primary` should use amber for primary CTAs in migrated branded flows.
-- Existing blue remains available for informational links, chart series, focus rings, and non-primary data accents until a separate accessibility pass proves amber is suitable everywhere.
-
-This avoids forcing amber into all legacy blue roles at once, while still making the new brand visible in the first migrated screens.
+The [design system](../design/README.md) defines the active roles and appearance values. Branded primary actions use honey amber with dark ink. Links and custom focus use blue, and featured amounts have their own adaptive text colors. Existing v1 CI inputs keep the blue interactive role during migration.
 
 ### Surface Policy
 
-Migrate from generic `.regularMaterial` usage to named design-system surfaces:
-
-- `CSTSurface.canvas`
-- `CSTSurface.card`
-- `CSTSurface.glassCard`
-- `CSTSurface.sheet`
-- `CSTSurface.row`
-- `CSTSurface.statusTint`
-
-The implementation may still use SwiftUI native material internally, but views must consume named tokens rather than ad hoc `.regularMaterial`, raw gradients, or per-view shadows.
+Apply named canvas, card, featured summary, sheet content, row, and status-tint roles. Featured summary glass has an opaque fallback. Apple navigation and presentations stay native, including macOS window chrome, sidebar, and keyboard behavior.
 
 ### Component Scope
 
-The first production slice should match the new iOS UI kit:
+The first production slice covers the iOS kit references:
 
 1. Goals List
 2. Goal Dashboard
 3. Monthly Planning
 4. Log Contribution Sheet
 
-These four surfaces form the core loop: choose goal -> understand status -> plan this month -> log contribution.
+The [adoption review](../design/ADOPTION_REVIEW.md#adoption-order-and-completion) covers the remaining app flows, macOS verification, and Android adaptation.
 
 ## 5) Proposed Migration Approach
 
@@ -79,10 +59,9 @@ These four surfaces form the core loop: choose goal -> understand status -> plan
 Migrate in four phases:
 
 1. **Phase 0: Design contract reconciliation**
-   - Update the design-system source-of-truth docs so `docs/design/README.md`, `colors_and_type.css`, previews, and `docs/VISUAL_SYSTEM_UNIFICATION.md` agree.
-   - Replace references to deleted token/schema/baseline files with the new source structure, or restore machine-readable token files generated from `colors_and_type.css`.
-   - Define the amber/blue split explicitly.
-   - Produce a token mapping table from CSS variables to Swift tokens.
+   - Adopt the shared CSS tokens in the design examples and document the Apple token mapping.
+   - Define the amber action, blue link and focus, and adaptive status roles.
+   - Document the v1 compatibility checks and publish the flow inventory.
 
 2. **Phase 1: Token layer and primitives**
    - Introduce a new Swift token layer, for example `DesignSystemColors`, `DesignSystemTypography`, `DesignSystemSpacing`, `DesignSystemSurfaces`, and `DesignSystemMotion`.
@@ -126,22 +105,7 @@ Rejected because the user-facing TestFlight app would diverge from the design so
 
 ### Phase 0: Reconcile Design Docs
 
-Deliverables:
-
-- `docs/design/README.md` updated to describe the amber/midnight system consistently.
-- `docs/VISUAL_SYSTEM_UNIFICATION.md` updated or superseded by a new current visual-system contract.
-- Machine-readable token source restored or generated from `colors_and_type.css`.
-- Migration map:
-  - CSS token
-  - Swift token
-  - current usage
-  - migrated usage
-  - status: `new`, `mapped`, `deprecated`, `needs decision`
-
-Acceptance:
-
-- No docs claim blue is the only primary CTA color while previews use amber.
-- No release-gate docs reference missing `docs/design/schemas/*` or deleted baseline files.
+The design review updated the [design rules and native mapping](../design/README.md), [CSS tokens](../design/colors_and_type.css), and [iOS UI kit](../design/ui_kits/ios/index.html). Existing [v1 checks](../VISUAL_SYSTEM_UNIFICATION.md) continue to describe the compatibility scope. The [adoption review](../design/ADOPTION_REVIEW.md) records native gaps, evidence, and remaining verification.
 
 ### Phase 1: Swift Design-System Layer
 
@@ -240,12 +204,10 @@ Acceptance:
 
 ## 7) Rollout Strategy
 
-Use the existing preview/internal gating pattern:
-
-1. Land token layer behind no visible behavior change.
-2. Enable migrated screens only in Preview/Internal mode.
-3. Run TestFlight validation with migrated flows.
-4. Promote one complete flow only after screenshots, accessibility checks, and functional smoke tests pass.
+1. Land the shared token layer and validate its primitives in development.
+2. Migrate one complete flow with its platform and recovery states.
+3. Verify the Apple slice in a TestFlight build before public release.
+4. Verify the Android adaptation with its own runtime evidence.
 
 Rollback:
 
@@ -260,7 +222,7 @@ Rollback:
 | Design docs conflict with previews | Developers implement different systems | Phase 0 blocks UI work until source-of-truth is reconciled |
 | Amber CTA fails contrast in some contexts | Accessibility regression | Keep amber on midnight/white only where contrast is proven; keep blue for info/focus/chart roles |
 | Glass surfaces reduce readability | Finance data becomes harder to scan | Use glass only through named surfaces with contrast tests; keep dense rows on calm solid surfaces when needed |
-| Mixed visual language ships | Product feels unfinished | Migrate by complete flow slices and gate public release |
+| Mixed visual treatments within a flow | Product feels unfinished | Migrate by complete flow slices and verify them before public release |
 | Existing planning/dashboard logic regresses | Core app functionality breaks | Preserve scene models/services; migrate presentation only first |
 | Raw literals creep back in | Design system becomes unenforceable | Restore or replace visual lint gates after token reconciliation |
 
@@ -277,13 +239,7 @@ Rollback:
   4. log contribution,
   5. return to updated state.
 
-## 10) Open Decisions
+## 10) Remaining implementation decisions
 
-1. Should the public primary CTA color become amber everywhere after migration, or only inside the branded core loop?
-2. Should the old machine-readable token manifest be restored, or should `colors_and_type.css` become the generated artifact from a new token source?
-3. Should Android wait until iOS proves the design system, or should token reconciliation include Android in Phase 1?
-4. Should the new glass style be used in Settings, or should Settings remain closer to native flat list rows?
-
-## 11) Recommended Next Step
-
-Approve Phase 0 as the first implementation proposal. It is the smallest safe starting point because it prevents the team from implementing contradictory token rules and gives the rest of the migration a stable contract.
+- Choose how the new native token layer and its machine-readable release checks share values with the design reference. Keep the v1 compatibility inputs until they have a replacement.
+- Validate Android fixed and dynamic schemes with the shared action and status roles before choosing the production theme mapping.

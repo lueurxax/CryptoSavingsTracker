@@ -5,33 +5,6 @@ enum CashFlowCurrency: String {
     case usdt = "USDT"
 }
 
-struct CashFlowPrimaryButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.headline)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 11)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .foregroundStyle(isEnabled ? CashFlowTheme.ink : Color.secondary)
-            .contentShape(Rectangle())
-            .background {
-                let shape = RoundedRectangle(cornerRadius: 12)
-                if !isEnabled {
-                    shape.fill(.quaternary)
-                } else if contrast == .increased || reduceTransparency || configuration.isPressed {
-                    shape.fill(CashFlowTheme.amber)
-                } else {
-                    CashFlowTheme.primaryButtonSurface(shape)
-                }
-            }
-    }
-}
-
 struct CashFlowHero: View {
     let title: String
     let amount: String
@@ -52,7 +25,7 @@ struct CashFlowHero: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cashFlowCard(emphasized: true)
+        .designSystemCard(.featured)
         .accessibilityElement(children: .combine)
     }
 
@@ -66,13 +39,11 @@ struct CashFlowHero: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(scheme))
             Text(amount)
-                .font(.largeTitle.bold())
-                .monospacedDigit()
-                .foregroundStyle(scheme == .dark ? CashFlowTheme.amberHighlight : CashFlowTheme.daylightAmount)
+                .designSystemAmount()
             if let detail {
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
+                Text(detail).font(.footnote).foregroundStyle(DesignSystemColors.secondaryText(scheme))
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -143,67 +114,9 @@ struct CashFlowAssetIcon: View {
         .frame(width: 30, height: 21)
     }
 
-    private var ink: Color { CashFlowTheme.assetInk(currency, scheme: scheme) }
+    private var ink: Color {
+        CashFlowTheme.assetInk(currency, scheme: scheme)
+    }
 
     private var tint: Color { ink.opacity(scheme == .dark ? 0.18 : 0.10) }
-}
-
-private struct CashFlowCardModifier: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    let emphasized: Bool
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: emphasized ? 18 : 14)
-        content
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                let flat = scheme == .dark ? CashFlowTheme.midnightCard : CashFlowTheme.daylightCard
-                if contrast == .increased || reduceTransparency || !emphasized {
-                    shape.fill(flat)
-                } else {
-                    shape.fill(
-                        LinearGradient(
-                            colors: scheme == .dark ? [CashFlowTheme.midnightCard, CashFlowTheme.midnight] : [.white, flat],
-                            startPoint: .topTrailing,
-                            endPoint: .bottomLeading
-                        )
-                    )
-                    .overlay {
-                        shape.fill(
-                            RadialGradient(
-                                colors: [CashFlowTheme.amber.opacity(0.12), .clear],
-                                center: .bottomLeading,
-                                startRadius: 0,
-                                endRadius: 160
-                            )
-                        )
-                    }
-                }
-            }
-            .overlay {
-                let rim = scheme == .dark ? CashFlowTheme.coolRim : (emphasized ? CashFlowTheme.amberShade : .secondary)
-                shape.strokeBorder(contrast == .increased ? Color.primary : rim.opacity(0.25), lineWidth: 1)
-                    .accessibilityHidden(true)
-                    .allowsHitTesting(false)
-            }
-    }
-}
-
-extension View {
-    func cashFlowCard(emphasized: Bool = false) -> some View {
-        modifier(CashFlowCardModifier(emphasized: emphasized))
-    }
-
-    @ViewBuilder
-    func cashFlowDecimalKeyboard() -> some View {
-        #if os(iOS)
-        keyboardType(.decimalPad)
-        #else
-        self
-        #endif
-    }
 }

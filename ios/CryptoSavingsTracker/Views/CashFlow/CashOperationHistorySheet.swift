@@ -27,7 +27,7 @@ struct CashOperationHistorySheet: View {
                             Label("Compare entries", systemImage: "exclamationmark.triangle")
                         }
                         .frame(minHeight: 44)
-                        .cashFlowCard()
+                        .designSystemCard(.groupedFields)
                     }
                     if ledger.unavailable {
                         Text("Cash operations are temporarily unavailable.").foregroundStyle(.secondary)
@@ -43,13 +43,13 @@ struct CashOperationHistorySheet: View {
                         entryCard(entry)
                     }
                     Button("Record exchange") { route = .exchange() }
-                        .buttonStyle(CashFlowPrimaryButtonStyle())
+                        .buttonStyle(DesignSystemPrimaryButtonStyle())
                 }
                 .padding(20)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
             }
-            .background(CashFlowTheme.canvas(scheme))
+            .background(DesignSystemColors.canvas(scheme))
             .navigationTitle("Cash operation history")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
@@ -110,7 +110,7 @@ struct CashOperationHistorySheet: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .cashFlowCard()
+        .designSystemCard(.groupedFields)
     }
 
     private func replacementAmount(_ amount: Decimal, assetID: UUID?) -> String {
