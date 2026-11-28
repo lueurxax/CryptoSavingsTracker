@@ -101,7 +101,7 @@ struct CashOnHandSheet: View {
     @State private var error: String?
     @State private var operationID = UUID()
 
-    private var cash: [Asset] { assets.filter(CashSpendingData.isCash) }
+    private var cash: [Asset] { assets.filter(\.isManualEURCash) }
     private var asset: Asset? { cash.first { $0.id == assetID } }
 
     var body: some View {

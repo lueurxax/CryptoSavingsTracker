@@ -105,10 +105,6 @@ struct CashFlowService {
         try ledger.read().reserve(for: asset.id)
     }
 
-    func protectedCash(goal: Goal, asset: Asset) throws -> Decimal {
-        try ledger.read().protected(for: asset.id, goalID: goal.id)
-    }
-
     func currentBalance(asset: Asset, refresh: Bool = false) async throws -> Decimal {
         let state = try ledger.read()
         guard !state.blockedAssetIDs.contains(asset.id) else { throw CashFlowServiceError.changedEntry }
@@ -224,8 +220,7 @@ struct CashFlowService {
         let balance = try await currentBalance(asset: source, refresh: refresh)
         let state = try ledger.read()
         let available = try availableUSDT(asset: source, balance: balance, useReserve: useReserve, state: state)
-        let cashAvailable = max(0, backedAllocations(asset: cash, balance: directBalance(cash, state: state), state: state)[goal.id, default: 0]
-            - state.protected(for: cash.id, goalID: goal.id))
+        let cashAvailable = try replacementCashCapacity(asset: cash, goal: goal, state: state)
         let maximum = CashFlowMath.rounded(min(cashAvailable, available * rate), scale: 2, mode: .down)
         return CashReplacementQuote(
             rate: rate,
@@ -234,6 +229,14 @@ struct CashFlowService {
             observedAt: observedAt,
             stateToken: try ledger.baseStateToken(for: [cash.id, source.id])
         )
+    }
+
+    func replacementCashCapacity(asset: Asset, goal: Goal, state: CashFlowLedgerState) throws -> Decimal {
+        try requireEURCash(asset)
+        guard !state.blockedAssetIDs.contains(asset.id) else { throw CashFlowServiceError.changedEntry }
+        guard asset.storedManualBalance.isFinite else { throw CashFlowServiceError.unavailableBalance }
+        let allocations = backedAllocations(asset: asset, balance: directBalance(asset, state: state), state: state)
+        return max(0, allocations[goal.id, default: 0] - state.protected(for: asset.id, goalID: goal.id))
     }
 
     private func cashRate() async throws -> ExchangeRateSnapshotEvidence {
@@ -304,9 +307,7 @@ struct CashFlowService {
     }
 
     func requireEURCash(_ asset: Asset) throws {
-        guard asset.currency.uppercased() == "EUR", asset.chainId == nil, asset.address == nil else {
-            throw CashFlowServiceError.wrongAsset
-        }
+        guard asset.isManualEURCash else { throw CashFlowServiceError.wrongAsset }
     }
 
     func checkDuplicateAsset(_ asset: Asset) throws {

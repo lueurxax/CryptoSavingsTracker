@@ -12,7 +12,7 @@ struct DashboardCashSpendingCard: View {
         let ledger = CashFlowLedger.projected(in: context)
         let cash = CashSpendingData(assets: assets, ledger: ledger).cashAvailable
         if !revisions.isEmpty || assets.contains(where: {
-            CashSpendingData.isCash($0) || $0.currency.uppercased() == "USDT"
+            $0.isManualEURCash || $0.currency.uppercased() == "USDT"
         }) {
             CashFlowHero(
                 title: "Cash available to spend",
@@ -219,11 +219,7 @@ struct CashSpendingData {
     let assets: [Asset]
     let ledger: CashFlowLedgerState
 
-    static func isCash(_ asset: Asset) -> Bool {
-        asset.currency.uppercased() == "EUR" && (asset.address ?? "").isEmpty && (asset.chainId ?? "").isEmpty
-    }
-
-    var cashAssets: [Asset] { assets.filter(Self.isCash) }
+    var cashAssets: [Asset] { assets.filter(\.isManualEURCash) }
     var cryptoAssets: [Asset] { assets.filter { $0.currency.uppercased() == "USDT" } }
     var reserve: Decimal { cryptoAssets.reduce(0) { $0 + ledger.reserve(for: $1.id) } }
 

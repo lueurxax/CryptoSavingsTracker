@@ -61,6 +61,7 @@ struct AssetRowView: View {
     
     let asset: Asset
     let goal: Goal? // Optional goal context to show allocation for specific goal
+    let cashFlow: CashFlowLedgerState
     let isExpanded: Bool
     let onToggleExpanded: () -> Void
     var onDelete: (() -> Void)? = nil
@@ -116,23 +117,20 @@ struct AssetRowView: View {
     }
     
     private var manualBalance: Double {
-        assetTransactions
+        let recorded = assetTransactions
             .filter { $0.source == .manual }
             .reduce(0) { $0 + $1.amount }
+        return recorded + NSDecimalNumber(decimal: cashFlow.balanceDelta(for: asset.id)).doubleValue
     }
     
     private var hasMultipleGoalAllocations: Bool {
-        (asset.allocations ?? []).count > 1
+        cashFlow.allocations(for: asset).count > 1
     }
 
     /// Allocation amount for this goal (in asset currency).
     private var goalAllocationAmount: Double {
-        guard let goal = goal,
-              let allocation = (asset.allocations ?? []).first(where: { $0.goal?.id == goal.id }) else {
-            // If no goal context, default to full balance
-            return totalBalance
-        }
-        return allocation.amountValue
+        guard let goal else { return totalBalance }
+        return NSDecimalNumber(decimal: cashFlow.allocations(for: asset)[goal.id, default: 0]).doubleValue
     }
 
     private var goalAllocationPercentage: Double {
@@ -200,9 +198,13 @@ struct AssetRowView: View {
         }
     }
     
-    init(asset: Asset, goal: Goal? = nil, isExpanded: Bool, onToggleExpanded: @escaping () -> Void, onDelete: (() -> Void)? = nil) {
+    init(
+        asset: Asset, goal: Goal? = nil, cashFlow: CashFlowLedgerState, isExpanded: Bool,
+        onToggleExpanded: @escaping () -> Void, onDelete: (() -> Void)? = nil
+    ) {
         self.asset = asset
         self.goal = goal
+        self.cashFlow = cashFlow
         self.isExpanded = isExpanded
         self.onToggleExpanded = onToggleExpanded
         self.onDelete = onDelete

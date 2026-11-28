@@ -45,7 +45,7 @@ struct Wave2UXRemediationContractTests {
         #expect(goalDetail.contains("No transactions yet"))
         #expect(goalDetail.contains("goalDetailZeroTransactions"))
         #expect(goalDetail.contains("goalDetailAddTransactionButton"))
-        #expect(goalDetail.contains("private var goalTransactions: [Transaction]"))
+        #expect(goalDetail.contains("transactionsSection(transactions: transactions, hasAssets:"))
         #expect(goalDetail.contains("selectedAssetForAddTransaction"))
         #expect(goalDetail.contains("showingTransactionAssetPicker"))
         #expect(goalDetail.contains("AddTransactionView(asset: asset, suggestedGoalID: goal.id)"))

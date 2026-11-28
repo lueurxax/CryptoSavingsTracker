@@ -104,7 +104,7 @@ struct CashFlowExchangeForm: View {
     }
 
     private var cashAssets: [Asset] {
-        assets.filter { $0.currency.uppercased() == "EUR" && ($0.address?.isEmpty ?? true) }
+        assets.filter(\.isManualEURCash)
             .sorted { CashFlowText.asset($0) < CashFlowText.asset($1) }
     }
 

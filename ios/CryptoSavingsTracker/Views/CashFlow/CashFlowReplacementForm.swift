@@ -5,8 +5,6 @@ struct CashFlowReplacementForm: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.locale) private var locale
-    @Query(sort: \Goal.name) private var goals: [Goal]
-    @Query private var assets: [Asset]
 
     let goalID: UUID?
     let cashAssetID: UUID?
@@ -15,6 +13,9 @@ struct CashFlowReplacementForm: View {
     let sourceAssetID: UUID?
     let cashShortfall: Decimal?
 
+    @State private var goals: [Goal] = []
+    @State private var assets: [Asset] = []
+    @State private var cashAllocations: [UUID: [UUID: Decimal]] = [:]
     @State private var goal: Goal?
     @State private var cash: Asset?
     @State private var source: Asset?
@@ -81,11 +82,7 @@ struct CashFlowReplacementForm: View {
     }
 
     private func cashAssets(for goal: Goal) -> [Asset] {
-        goal.uniqueAllocatedAssets.filter {
-            $0.currency.caseInsensitiveCompare("EUR") == .orderedSame
-                && ($0.address?.isEmpty ?? true)
-                && goal.getAllocationAmount(from: $0) > 0
-        }
+        assets.filter { cashAllocations[$0.id]?[goal.id] != nil }
     }
 
     private var selectionID: String {
@@ -118,7 +115,7 @@ struct CashFlowReplacementForm: View {
                     NavigationLink {
                         CashFlowPicker(title: "Cash asset", items: cashAssets(for: goal), selectedID: cash?.id,
                                        label: CashFlowText.asset, detail: {
-                            CashFlowText.format(Decimal(goal.getAllocationAmount(from: $0)), as: .eur, locale: locale)
+                            format(cashAllocations[$0.id]?[goal.id] ?? 0, .eur)
                         }) { newCash in
                             cash = newCash
                             quote = nil
@@ -232,18 +229,36 @@ struct CashFlowReplacementForm: View {
         initialized = true
         useReserve = fromPlan
         if let suggestedAmount { input = CashFlowText.input(suggestedAmount, as: .eur, locale: locale) }
-        if let available = availableGoals.first(where: { $0.id == goalID })
-            ?? (goalID == nil && availableGoals.count == 1 ? availableGoals.first : nil) {
-            setGoal(available)
-        } else if goalID != nil {
-            error = "No cash available for replacement in this goal."
+        do {
+            goals = try context.fetch(FetchDescriptor<Goal>(sortBy: [SortDescriptor(\.name)]))
+            assets = try context.fetch(FetchDescriptor<Asset>())
+            let ledger = try CashFlowLedger(context: context).read()
+            for asset in assets where asset.isManualEURCash {
+                cashAllocations[asset.id] = ledger.allocations(for: asset)
+            }
+            if let goalID {
+                guard let selected = goals.first(where: { $0.id == goalID }) else {
+                    error = "This goal is unavailable. Reopen the goal and try again."
+                    return
+                }
+                setGoal(selected)
+                if selected.lifecycleStatus != .active {
+                    error = "Cash can only be replaced in an active goal."
+                } else if cashAssets(for: selected).isEmpty || (cashAssetID != nil && cash == nil) {
+                    error = "No cash remains allocated to this goal from this cash asset."
+                }
+            } else if availableGoals.count == 1, let selected = availableGoals.first {
+                setGoal(selected)
+            }
+            source = usdtAssets.first { $0.id == sourceAssetID }
+        } catch {
+            self.error = error.localizedDescription
         }
-        source = usdtAssets.first { $0.id == sourceAssetID }
         dirty = false
     }
 
     private func updateQuote() async {
-        guard let goal, let cash else { return }
+        guard let goal, goal.lifecycleStatus == .active, let cash else { return }
         let service = CashFlowService(context: context)
         let requestID = selectionID
         let previous = quote
@@ -254,7 +269,14 @@ struct CashFlowReplacementForm: View {
         waiting = true
         defer { if !Task.isCancelled { waiting = false } }
         do {
-            protectedAmount = try service.protectedCash(goal: goal, asset: cash)
+            let ledger = try service.ledger.read()
+            protectedAmount = ledger.protected(for: cash.id, goalID: goal.id)
+            guard try service.replacementCashCapacity(asset: cash, goal: goal, state: ledger) > 0 else {
+                error = protectedAmount > 0
+                    ? "The available cash in this goal is set aside for a payment."
+                    : "No available cash backs this goal’s allocation."
+                return
+            }
             let selected: Asset
             if let source {
                 selected = source

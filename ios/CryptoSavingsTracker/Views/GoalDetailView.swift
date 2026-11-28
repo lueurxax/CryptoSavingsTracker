@@ -358,15 +358,24 @@ private struct ActiveGoalDetailContent: View {
     }
 
     private var goalAssets: [Asset] {
+        goalAssets(in: CashFlowLedger.projected(in: modelContext))
+    }
+
+    private func goalAssets(in ledger: CashFlowLedgerState) -> [Asset] {
         allAssets.filter { asset in
-            (asset.allocations ?? []).contains { allocation in
-                allocation.goal?.id == goal.id
+            if ledger.hasProjectedAllocations(for: asset.id) {
+                return ledger.allocations(for: asset)[goal.id] != nil
             }
+            return hasStoredAllocation(asset)
         }
     }
 
-    private var goalTransactions: [Transaction] {
-        let goalAssetIDs = Set(goalAssets.map(\.id))
+    private func hasStoredAllocation(_ asset: Asset) -> Bool {
+        (asset.allocations ?? []).contains { $0.goal?.id == goal.id }
+    }
+
+    private func goalTransactions(assets: [Asset]) -> [Transaction] {
+        let goalAssetIDs = Set(assets.map(\.id)).union(allAssets.lazy.filter(hasStoredAllocation).map(\.id))
         return allTransactions.filter { transaction in
             guard let assetID = transaction.asset?.id else { return false }
             return goalAssetIDs.contains(assetID)
@@ -427,7 +436,7 @@ private struct ActiveGoalDetailContent: View {
         }
     }
 
-    private func activeAssetsSection(assets: [Asset]) -> some View {
+    private func activeAssetsSection(assets: [Asset], ledger: CashFlowLedgerState) -> some View {
         Section("Assets") {
             if assets.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
@@ -447,6 +456,7 @@ private struct ActiveGoalDetailContent: View {
                         AssetRowView(
                             asset: asset,
                             goal: goal,
+                            cashFlow: ledger,
                             isExpanded: expandedAssets.contains(asset.id),
                             onToggleExpanded: {
                                 withAnimation(assetExpansionAnimation) {
@@ -461,7 +471,8 @@ private struct ActiveGoalDetailContent: View {
                                 performAssetMutation(.deleteSingle(asset))
                             }
                         )
-                        if CashSpendingData.isCash(asset) {
+                        if asset.isManualEURCash, goal.lifecycleStatus == .active,
+                           ledger.allocations(for: asset)[goal.id] != nil {
                             Menu("Goal cash", systemImage: "banknote") {
                                 Button("Replace goal cash with USDT") {
                                     cashRoute = .replacement(goalID: goal.id, cashAssetID: asset.id)
@@ -542,13 +553,6 @@ private struct ActiveGoalDetailContent: View {
         }
     }
 
-    private var hasPendingExchange: Bool {
-        guard !cashFlowRevisions.isEmpty else { return false }
-        return CashFlowLedger.projected(in: goal.modelContext).entries.contains {
-            $0.kind == .exchange && $0.status == .awaitingCash && $0.affectedGoalIDs.contains(goal.id)
-        }
-    }
-
     var body: some View {
         detailWithSheets
             .onReceive(NotificationCenter.default.publisher(for: .goalProgressRefreshed), perform: goalProgressRefreshed)
@@ -588,7 +592,7 @@ private struct ActiveGoalDetailContent: View {
                 Task { await loadBalances() }
             }
             .sheet(isPresented: $showsCashHistory) { CashOperationHistorySheet() }
-            .sheet(item: $cashRoute) { CashFlowSheet(route: $0) }
+            .sheet(item: $cashRoute) { CashFlowSheet(route: $0).environment(\.modelContext, modelContext) }
             .sheet(item: $paymentAsset) {
                 CashPaymentProtectionSheet(asset: $0, goal: goal)
             }
@@ -616,9 +620,10 @@ private struct ActiveGoalDetailContent: View {
     }
 
     private var refreshingDetail: some View {
-        let assets = goalAssets
-        let transactions = goalTransactions
-        return detailList(assets: assets, transactions: transactions)
+        let ledger = CashFlowLedger.projected(in: modelContext)
+        let assets = goalAssets(in: ledger)
+        let transactions = goalTransactions(assets: assets)
+        return detailList(assets: assets, transactions: transactions, ledger: ledger)
         #if os(macOS)
             .task(id: RefreshInputs(
                 goalID: goal.id,
@@ -656,10 +661,12 @@ private struct ActiveGoalDetailContent: View {
         #endif
     }
 
-    private func detailList(assets: [Asset], transactions: [Transaction]) -> some View {
+    private func detailList(assets: [Asset], transactions: [Transaction], ledger: CashFlowLedgerState) -> some View {
         List {
             goalSummarySection
-            if hasPendingExchange {
+            if ledger.entries.contains(where: {
+                $0.kind == .exchange && $0.status == .awaitingCash && $0.affectedGoalIDs.contains(goal.id)
+            }) {
                 Button {
                     showsCashHistory = true
                 } label: {
@@ -668,7 +675,7 @@ private struct ActiveGoalDetailContent: View {
                 .platformTouchTarget()
                 .goalDetailRowSurface()
             }
-            activeAssetsSection(assets: assets)
+            activeAssetsSection(assets: assets, ledger: ledger)
             transactionsSection(transactions: transactions, hasAssets: !assets.isEmpty)
             if let description = goal.goalDescription, !description.isEmpty { descriptionSection }
             if let linkString = goal.link, !linkString.isEmpty { linkSection }

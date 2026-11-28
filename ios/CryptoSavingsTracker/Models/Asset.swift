@@ -28,6 +28,10 @@ final class Asset {
     @Relationship(deleteRule: .cascade, inverse: \AssetAllocation.asset) var allocations: [AssetAllocation]?
     @Relationship(deleteRule: .nullify, inverse: \AllocationHistory.asset) var allocationHistory: [AllocationHistory]?
     
+    var isManualEURCash: Bool {
+        currency.uppercased() == "EUR" && (address ?? "").isEmpty && (chainId ?? "").isEmpty
+    }
+
     var storedManualBalance: Double {
         (transactions ?? [])
             .filter { $0.source == .manual }

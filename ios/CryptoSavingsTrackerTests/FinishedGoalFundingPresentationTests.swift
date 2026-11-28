@@ -170,7 +170,7 @@ struct FinishedGoalFundingPresentationTests {
         let transactionQuery = #"@Query(?:\([^\n]*\))?\s+private var allTransactions\b"#
         #expect(activeChildSource.range(of: transactionQuery, options: .regularExpression) != nil)
         #expect(activeChildSource.contains("private var goalAssets: [Asset]"))
-        #expect(activeChildSource.contains("private var goalTransactions: [Transaction]"))
+        #expect(activeChildSource.contains("private func goalTransactions("))
     }
 
     private func makeSnapshot(entries: [GoalCompletionSnapshot.Entry]) -> GoalCompletionSnapshot {

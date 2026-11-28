@@ -96,6 +96,33 @@ final class CashFlowServiceTests: XCTestCase {
         XCTAssertEqual(subsequent[repair.id, default: 0], 180, accuracy: 0.000_001)
     }
 
+    func testReplacementAcceptsLegacyCashWithEmptyWalletFields() async throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let goal = Goal(name: "Repairs", currency: "EUR", targetAmount: 1_000, deadline: Date() + 86_400)
+        let source = Asset(currency: "USDT")
+        let cash = Asset(currency: "EUR", address: "", chainId: "")
+        context.insert(goal)
+        context.insert(source)
+        context.insert(cash)
+        context.insert(Transaction(amount: 800, asset: source))
+        context.insert(Transaction(amount: 360, asset: cash))
+        context.insert(AssetAllocation(asset: cash, goal: goal, amount: 180))
+        try context.save()
+
+        let service = CashFlowService(context: context, rates: MockExchangeRateService(), freshRate: {
+            ExchangeRateSnapshotEvidence(from: "USDT", to: "EUR", rate: 0.8, timestamp: Date())
+        })
+        let quote = try await service.quote(source: source, cash: cash, goal: goal, useReserve: false)
+        XCTAssertEqual(quote.maximumCash, 180)
+        try await service.replaceCash(source: source, cash: cash, goal: goal, amount: 50, useReserve: false, quote: quote)
+
+        XCTAssertEqual(cash.currentAmount, 360)
+        XCTAssertEqual(cash.getAllocationAmount(for: goal), 130)
+        XCTAssertEqual(source.currentAmount, 800)
+        XCTAssertEqual(source.getAllocationAmount(for: goal), 62.5)
+    }
+
     func testProtectedCashCapsReplacementAndRateChangeRequiresConfirmation() async throws {
         let container = try makeContainer()
         let context = container.mainContext
