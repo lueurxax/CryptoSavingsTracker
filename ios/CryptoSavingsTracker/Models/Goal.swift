@@ -76,9 +76,8 @@ final class Goal {
     }
     
     var manualTotal: Double {
-        (allocations ?? []).reduce(0) { result, allocation in
-            guard let asset = allocation.asset else { return result }
-            let allocatedPortion = min(max(0, allocation.amountValue), asset.manualBalance)
+        allocationBreakdown.reduce(0) { result, allocation in
+            let allocatedPortion = min(max(0, allocation.amount), allocation.asset.manualBalance)
             return result + allocatedPortion
         }
     }
@@ -199,7 +198,7 @@ final class Goal {
     
     /// Get all assets allocated to this goal
     var allocatedAssets: [Asset] {
-        (allocations ?? []).compactMap { $0.asset }
+        allocationBreakdown.map(\.asset)
     }
     
     /// Get unique assets (without duplicates) allocated to this goal
@@ -220,8 +219,7 @@ final class Goal {
     
     /// Get the total amount allocated from a specific asset
     func getAllocationAmount(from asset: Asset) -> Double {
-        guard let allocation = (allocations ?? []).first(where: { $0.asset?.id == asset.id }) else { return 0.0 }
-        return allocation.amountValue
+        asset.getAllocationAmount(for: self)
     }
     
     /// Get the allocated value from a specific asset (capped by asset total)
@@ -232,9 +230,17 @@ final class Goal {
     
     /// Get allocation breakdown showing asset and amount pairs
     var allocationBreakdown: [(asset: Asset, amount: Double)] {
-        return (allocations ?? []).compactMap { allocation in
+        let state = CashFlowLedger.projected(in: modelContext)
+        let stored = (allocations ?? []).compactMap { allocation -> (asset: Asset, amount: Double)? in
             guard let asset = allocation.asset else { return nil }
-            return (asset: asset, amount: allocation.amountValue)
+            return (asset, allocation.amountValue)
+        }
+        let touched = state.touchedAllocationAssets(for: id)
+        guard let modelContext, !touched.isEmpty else { return stored }
+        let assets = (try? modelContext.fetch(FetchDescriptor<Asset>())) ?? []
+        return stored.filter { !touched.contains($0.asset.id) } + assets.compactMap { asset in
+            guard touched.contains(asset.id), let amount = state.allocations(for: asset)[id] else { return nil }
+            return (asset, NSDecimalNumber(decimal: amount).doubleValue)
         }
     }
     

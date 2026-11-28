@@ -211,15 +211,11 @@ struct AllocationService {
             throw AllocationError.negativeAmount(amount)
         }
 
-        // Calculate new total with updated allocation
-        let currentAllocations = (asset.allocations ?? []).filter { $0.goal?.id != goal.id }
-        let currentTotal = currentAllocations.reduce(0.0) { partial, allocation in
-            partial + allocation.amountValue
+        let others = (asset.allocations ?? []).compactMap { allocation -> (goal: Goal, amount: Double)? in
+            guard let otherGoal = allocation.goal, otherGoal.id != goal.id else { return nil }
+            return (otherGoal, allocation.amountValue)
         }
-
-        guard currentTotal + amount <= asset.currentAmount else {
-            throw AllocationError.exceedsTotal(currentTotal + amount, asset.currentAmount)
-        }
+        try validateAllocations(others + [(goal, amount)], for: asset)
 
         let snapshot = PersistenceAllocationGraphSnapshot(
             assets: [asset],
@@ -279,6 +275,15 @@ struct AllocationService {
     ///   - goal: The goal to remove allocation from
     @MainActor
     func removeAllocation(for asset: Asset, from goal: Goal) throws {
+        let others = (asset.allocations ?? []).compactMap { allocation -> (goal: Goal, amount: Double)? in
+            guard let otherGoal = allocation.goal, otherGoal.id != goal.id else { return nil }
+            return (otherGoal, allocation.amountValue)
+        }
+        let state = CashFlowLedger.projected(in: modelContext)
+        guard state.allocationDelta(for: asset.id, goalID: goal.id) == 0 else {
+            throw AllocationError.cashFlowManaged
+        }
+        if state.references(assetID: asset.id) { try validateAllocations(others, for: asset) }
         if let allocation = (asset.allocations ?? []).first(where: { $0.goal?.id == goal.id }) {
             let snapshot = PersistenceAllocationGraphSnapshot(
                 assets: [asset],
@@ -337,11 +342,11 @@ struct AllocationService {
     /// Check if an asset can accommodate a new allocation amount
     @MainActor
     func canAllocate(asset: Asset, amount: Double, excludingGoal: Goal? = nil) -> Bool {
-        let currentAllocations = (asset.allocations ?? []).filter { $0.goal?.id != excludingGoal?.id }
-        let currentTotal = currentAllocations.reduce(0.0) { partial, allocation in
-            partial + allocation.amountValue
-        }
-        return currentTotal + amount <= asset.currentAmount
+        let state = CashFlowLedger.projected(in: modelContext)
+        guard !state.unavailable, !state.blockedAssetIDs.contains(asset.id) else { return false }
+        let currentTotal = asset.totalAllocatedAmount - (excludingGoal.map { asset.getAllocationAmount(for: $0) } ?? 0)
+        let reserve = NSDecimalNumber(decimal: state.reserve(for: asset.id)).doubleValue
+        return currentTotal + reserve + amount <= asset.currentAmount
     }
 
     /// Get the remaining unallocated amount for an asset
@@ -406,6 +411,9 @@ struct AllocationService {
     /// Remove all allocations for an asset (useful when deleting an asset)
     @MainActor
     func removeAllAllocations(for asset: Asset) throws {
+        let state = CashFlowLedger.projected(in: modelContext)
+        guard !state.hasProjectedAllocations(for: asset.id) else { throw AllocationError.cashFlowManaged }
+        if state.references(assetID: asset.id) { try validateAllocations([], for: asset) }
         let candidates = Array(asset.allocations ?? [])
         let snapshot = PersistenceAllocationGraphSnapshot(
             assets: [asset],
@@ -436,6 +444,10 @@ struct AllocationService {
     /// Remove all allocations for a goal (useful when deleting a goal)
     @MainActor
     func removeAllAllocations(for goal: Goal) throws {
+        let state = CashFlowLedger.projected(in: modelContext)
+        guard !state.goalHasUnsettledCashFlow(goal.id), state.touchedAllocationAssets(for: goal.id).isEmpty,
+              !state.protections.contains(where: { $0.goalID == goal.id })
+        else { throw AllocationError.cashFlowManaged }
         let candidates = Array(goal.allocations ?? [])
         let snapshot = PersistenceAllocationGraphSnapshot(
             assets: [],
@@ -480,15 +492,32 @@ struct AllocationService {
     /// Validate a complete set of allocations for an asset
     @MainActor
     func validateAllocations(_ allocations: [(goal: Goal, amount: Double)], for asset: Asset) throws {
-        let totalAmount = allocations.map(\.amount).reduce(0, +)
+        for entry in allocations {
+            guard entry.amount >= 0 else { throw AllocationError.negativeAmount(entry.amount) }
+        }
+        let state = CashFlowLedger.projected(in: modelContext)
+        guard !state.unavailable, !state.blockedAssetIDs.contains(asset.id) else { throw AllocationError.cashFlowManaged }
+        var totalAmount = allocations.map(\.amount).reduce(0, +)
+        if state.references(assetID: asset.id) {
+            let stored = (asset.allocations ?? []).reduce(into: [UUID: Double]()) { result, allocation in
+                guard let goalID = allocation.goal?.id else { return }
+                result[goalID, default: 0] += allocation.amountValue
+            }
+            let updated = Dictionary(allocations.map { ($0.goal.id, $0.amount) }, uniquingKeysWith: { _, newest in newest })
+            let projected = state.allocations(for: asset)
+            let effect = projected.values.reduce(0, +)
+            let availableDelta = NSDecimalNumber(decimal: effect).doubleValue - stored.values.reduce(0, +)
+            let reserved = NSDecimalNumber(decimal: state.reserve(for: asset.id)).doubleValue
+            for goalID in Set(stored.keys).union(updated.keys).union(projected.keys)
+            where updated[goalID, default: 0] != stored[goalID, default: 0] {
+                guard state.allocationDelta(for: asset.id, goalID: goalID) == 0,
+                      state.protected(for: asset.id, goalID: goalID) == 0
+                else { throw AllocationError.cashFlowManaged }
+            }
+            totalAmount += availableDelta + reserved
+        }
         guard totalAmount <= asset.currentAmount else {
             throw AllocationError.exceedsTotal(totalAmount, asset.currentAmount)
-        }
-
-        for entry in allocations {
-            guard entry.amount >= 0 else {
-                throw AllocationError.negativeAmount(entry.amount)
-            }
         }
     }
 
@@ -606,6 +635,7 @@ enum AllocationError: Error, LocalizedError {
     case negativeAmount(Double)
     case assetNotFound
     case goalNotFound
+    case cashFlowManaged
 
     var errorDescription: String? {
         switch self {
@@ -617,6 +647,8 @@ enum AllocationError: Error, LocalizedError {
             return "Asset not found"
         case .goalNotFound:
             return "Goal not found"
+        case .cashFlowManaged:
+            return "This allocation includes money managed by Cash Planning. Review its cash flow entries before changing it."
         }
     }
 }

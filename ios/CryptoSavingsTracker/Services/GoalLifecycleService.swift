@@ -85,6 +85,9 @@ struct GoalLifecycleService {
         removesAllocations: Bool,
         mutation: () -> Void
     ) throws {
+        guard !CashFlowLedger.projected(in: modelContext).goalHasUnsettledCashFlow(goal.id) else {
+            throw GoalCompletionSettlementError.unsettledCashFlow
+        }
         let allocations = removesAllocations ? Array(goal.allocations ?? []) : []
         let goalID = goal.id
         let executingPlans = try modelContext

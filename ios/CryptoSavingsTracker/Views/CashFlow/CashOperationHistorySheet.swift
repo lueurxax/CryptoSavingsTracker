@@ -1,0 +1,149 @@
+import SwiftData
+import SwiftUI
+
+@MainActor
+struct CashOperationHistorySheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @Environment(\.colorScheme) private var scheme
+    @Query private var revisions: [CashFlowRevisionRecord]
+    @State private var route: CashFlowRoute?
+    @State private var review: CashFlowConflict?
+    @State private var error: String?
+
+    var body: some View {
+        let ledger = revisions.isEmpty ? CashFlowLedgerState() : CashFlowLedger.projected(in: context)
+        let entries = ledger.entries.filter { ![.plan, .protection].contains($0.kind) && $0.status != .cancelled }
+            .sorted { $0.recordedAt > $1.recordedAt }
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(ledger.conflicts) { conflict in
+                        Button {
+                            review = conflict
+                        } label: {
+                            Label("Compare entries", systemImage: "exclamationmark.triangle")
+                        }
+                        .frame(minHeight: 44)
+                        .cashFlowCard()
+                    }
+                    if ledger.unavailable {
+                        Text("Cash operations are temporarily unavailable.").foregroundStyle(.secondary)
+                    } else if !ledger.pending.isEmpty {
+                        Label("Sync pending", systemImage: "arrow.trianglehead.clockwise")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    if entries.isEmpty, ledger.conflicts.isEmpty, ledger.pending.isEmpty, !ledger.unavailable {
+                        ContentUnavailableView("No cash operations", systemImage: "tray")
+                    }
+                    ForEach(entries, id: \.operationID) { entry in
+                        entryCard(entry)
+                    }
+                    Button("Record exchange") { route = .exchange() }
+                        .buttonStyle(CashFlowPrimaryButtonStyle())
+                }
+                .padding(20)
+                .frame(maxWidth: 560)
+                .frame(maxWidth: .infinity)
+            }
+            .background(CashFlowTheme.canvas(scheme))
+            .navigationTitle("Cash operation history")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+            }
+            .sheet(item: $route) { CashFlowSheet(route: $0) }
+            .sheet(item: $review) { conflict in
+                conflictView(conflict)
+            }
+            .alert("Cash operation needs review", isPresented: Binding(
+                get: { error != nil }, set: { if !$0 { error = nil } }
+            )) {
+                Button("OK", role: .cancel) { error = nil }
+            } message: {
+                Text(error ?? "")
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 470)
+        #endif
+    }
+
+    private func entryCard(_ entry: CashFlowRevision, editable: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title(entry)).font(.headline)
+            Text(entry.movementDate ?? entry.cashDate ?? entry.recordedAt, format: .dateTime.day().month().year())
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if let settings = entry.planSettings {
+                AdaptiveSummaryRow(label: "Plan through", value: settings.through.formatted(date: .abbreviated, time: .omitted))
+                AdaptiveSummaryRow(label: "Planned spending", value: CashSpendingData.euros(settings.spending))
+            }
+            if let protection = entry.protection {
+                AdaptiveSummaryRow(label: "Payment amount", value: CashSpendingData.euros(protection.paymentAmount ?? protection.amount))
+                AdaptiveSummaryRow(label: "Cash set aside", value: CashSpendingData.euros(protection.amount))
+            }
+            if let movement = entry.movementAmount {
+                AdaptiveSummaryRow(label: entry.kind == .salary ? "Deposit" : "USDT",
+                                   value: CashSpendingData.usdt(movement))
+            }
+            if let receipt = entry.cashAmount, entry.status == .recorded {
+                let label = entry.kind == .exchange ? "Cash received"
+                    : entry.kind == .cashCount ? "Cash counted" : "Cash freed up"
+                AdaptiveSummaryRow(label: label, value: CashSpendingData.euros(receipt))
+            } else if let expected = entry.expectedCash, entry.status == .awaitingCash {
+                AdaptiveSummaryRow(label: "Expected cash", value: CashSpendingData.euros(expected))
+            }
+            if editable && entry.kind == .exchange {
+                Button(entry.status == .awaitingCash ? "Enter cash received" : "Edit entry") {
+                    route = .exchange(assetID: entry.subjectAssetID, operationID: entry.operationID)
+                }
+                .frame(minHeight: 44)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cashFlowCard()
+    }
+
+    private func title(_ entry: CashFlowRevision) -> String {
+        switch (entry.kind, entry.status) {
+        case (.exchange, .awaitingCash): "Awaiting cash"
+        case (.exchange, .draft): "Exchange draft"
+        case (.exchange, _): "Exchange recorded"
+        case (.salary, _): "Salary allocated"
+        case (.replacement, _): "Goal cash replaced"
+        case (.ownTransfer, _): "Transfer between own addresses"
+        case (.cashCount, _): "Cash count"
+        default: "Planned spending"
+        }
+    }
+
+    private func conflictView(_ conflict: CashFlowConflict) -> some View {
+        NavigationStack {
+            List {
+                ForEach(conflict.versions, id: \.revisionID) { version in
+                    Section {
+                        entryCard(version, editable: false)
+                        Button("Keep this version") {
+                            do {
+                                try CashFlowLedger(context: context).resolve(conflict, keeping: version.revisionID)
+                                review = nil
+                            } catch {
+                                review = nil
+                                self.error = error.localizedDescription
+                            }
+                        }
+                        .frame(minHeight: 44)
+                    }
+                }
+            }
+            .navigationTitle("Compare entries")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Back") { review = nil } }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 400)
+        #endif
+    }
+}

@@ -1336,6 +1336,22 @@ final class CloudKitCutoverCoordinator: ObservableObject {
         manifest.targetCounts["CompletionEvent"] = eventsCopied
         manifest.skippedOrphans["CompletionEvent"] = eventsSkipped
 
+        if CashFlowLedger(context: source).supportsRevisions {
+            let revisions = try source.fetch(FetchDescriptor<CashFlowRevisionRecord>())
+            if !revisions.isEmpty {
+                guard CashFlowLedger(context: target).supportsRevisions else {
+                    throw CashFlowLedgerError.unavailable
+                }
+                state = .copyingData(progress: 0.98, entityName: "Cash flow")
+                for revision in revisions {
+                    target.insert(try CashFlowRevisionRecord(revision.decode()))
+                }
+                try target.save()
+                manifest.sourceCounts["CashFlowRevisionRecord"] = revisions.count
+                manifest.targetCounts["CashFlowRevisionRecord"] = revisions.count
+            }
+        }
+
         state = .copyingData(progress: 1.0, entityName: "Complete")
         return manifest
     }
@@ -1460,6 +1476,7 @@ final class CloudKitCutoverCoordinator: ObservableObject {
         check(CompletedExecution.self, name: "CompletedExecution")
         check(ExecutionSnapshot.self, name: "ExecutionSnapshot")
         check(CompletionEvent.self, name: "CompletionEvent")
+        check(CashFlowRevisionRecord.self, name: "CashFlowRevisionRecord")
 
         if !failures.isEmpty {
             throw ValidationError.multipleFailures(failures)

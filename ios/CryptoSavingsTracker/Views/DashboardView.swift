@@ -75,6 +75,7 @@ struct DashboardRefreshRequestID: Hashable {
     let portfolioFingerprint: DashboardPortfolioRefreshFingerprint
     let exchangeRateGeneration: UInt64
     let calendarDayStart: Date
+    var cashFlowRevisionIDs: Set<UUID> = []
 }
 
 struct DashboardGoalRefreshFingerprint: Hashable {
@@ -324,6 +325,7 @@ private struct DashboardSummarySnapshot {
 
 struct DashboardView: View {
     @Query(sort: \Goal.deadline) private var goals: [Goal]
+    @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @Environment(\.scenePhase) private var scenePhase
     @State private var summary: DashboardSummarySnapshot?
@@ -354,7 +356,8 @@ struct DashboardView: View {
         DashboardRefreshRequestID(
             portfolioFingerprint: portfolioRefreshFingerprint,
             exchangeRateGeneration: exchangeRateGeneration,
-            calendarDayStart: calendarDayStart
+            calendarDayStart: calendarDayStart,
+            cashFlowRevisionIDs: Set(cashFlowRevisions.map(\.revisionID))
         )
     }
 
@@ -438,6 +441,7 @@ struct DashboardView: View {
 
     @ViewBuilder
     private func dashboardContent(goals: [Goal]) -> some View {
+        DashboardCashSpendingCard()
         if goals.isEmpty {
             DashboardEmptyState()
         } else {

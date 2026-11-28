@@ -43,6 +43,8 @@ private struct MonthlyPlanningContainerContent: View {
     @State private var showActionErrorAlert = false
     @State private var actionErrorMessage = ""
     @State private var showingSettings = false
+    @State private var showingCashPlan = false
+    @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @State private var showingAddGoal = false
     @State private var hasInitiallyLoaded = false
     @State private var isExecuting = false  // Local @State synced from coordinator
@@ -102,6 +104,23 @@ private struct MonthlyPlanningContainerContent: View {
             }
         }
         #endif
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    showingCashPlan = true
+                } label: {
+                    Label("Cash plan", systemImage: "banknote")
+                }
+                .accessibilityIdentifier("monthlyCashPlan")
+                .platformTouchTarget()
+            }
+        }
+        .sheet(isPresented: $showingCashPlan) {
+            CashSpendingSheet()
+        }
+        .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
+            Task { await planningViewModel.loadMonthlyRequirements() }
+        }
         .onChange(of: executionCoordinator.isExecuting) { _, newValue in
             // Sync local @State from coordinator changes
             isExecuting = newValue

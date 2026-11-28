@@ -1,6 +1,6 @@
 # CryptoSavingsTracker Design System
 
-A design system for **CryptoSavingsTracker** — a cross‑platform crypto savings goal tracker. The repo (github.com/lueurxax/CryptoSavingsTracker) ships native apps on iOS 18+, macOS 15.5+, Android (~90%) and visionOS (planned); this design system captures the visual foundations governed in `docs/design/visual-tokens.v1.json` and the iOS/Android theme layers.
+A design system for **CryptoSavingsTracker**, a cross-platform savings goal tracker. New iOS finance flows use the adopted Midnight and Amber system. The assembled iOS kit shows the intended light and dark treatments. Existing native screens migrate by complete flow. [Design decision](../proposals/NEW_DESIGN_SYSTEM_MIGRATION_PROPOSAL.md) · [iOS UI Kit](ui_kits/ios/index.html)
 
 > Pet project that wants to look like a polished production finance app. Calm, trustworthy, accessibility‑first (WCAG AA).
 
@@ -10,7 +10,7 @@ A design system for **CryptoSavingsTracker** — a cross‑platform crypto savin
 
 | Source | Path (in upstream repo) |
 |---|---|
-| Token manifest | `docs/design/visual-tokens.v1.json` |
+| Design tokens | `docs/design/colors_and_type.css` |
 | Visual system doc | `docs/VISUAL_SYSTEM_UNIFICATION.md` |
 | Goal Dashboard spec | `docs/GOAL_DASHBOARD.md` |
 | iOS colors | `ios/CryptoSavingsTracker/Utilities/AccessibleColors.swift` |
@@ -56,14 +56,14 @@ Voice examples from the app:
 
 ## Visual Foundations
 
-**Personality:** calm, finance‑trustworthy, native‑first. Both platforms use their native surface language — iOS `.regularMaterial` over system backgrounds; Android solid neutral surfaces — and the design system explicitly calls this out as an *approved variant* rather than trying to unify it. The visual system is governed, with CI gates that forbid raw color/shadow literals in code.
+The iOS kit pairs calm financial summaries with one prominent action. Use the shared canvas, card, glass card, sheet, row and status roles. Android continues to use its native surfaces.
 
 ### Color
-- Primary blue (`#0066CC` Android / `#007ACC` iOS) is the single interactive accent. Used on primary buttons, links, focus rings, primary chart line.
+- Honey amber (`#F5A623`) identifies the primary action in new iOS finance flows. Use dark ink (`#1A0F00`) on the amber button. Blue is available for links, focus and data accents.
 - Status semantics carry real weight: success = green (`#00875A`), warning = orange (`#B84D00`, darkened from `#CC6600` for AA contrast), error = red (`#CC0000`).
 - All status colors have paired backgrounds at 10% opacity light / 18% dark.
 - Chart palette is 10 colors chosen for WCAG AA foreground on white and colorblind distinguishability.
-- **No decorative gradients in finance‑critical flows.** Gradients may appear only on non‑critical chrome (shimmer skeletons use a neutral gray gradient).
+- Use the kit's shared glass and amber treatments for summary surfaces and primary actions. Keep text, inputs and status labels legible across the full fill.
 
 ### Typography
 - **SF Pro on Apple, Roboto on Android.** Web fallback uses the system stack. No custom brand font.
@@ -72,13 +72,14 @@ Voice examples from the app:
 - Headings use slight negative letter‑spacing (`-0.01em` → `-0.02em`).
 
 ### Surfaces & Backgrounds
-- **Calm surfaces** are default for finance content. iOS uses `.regularMaterial` (blurred translucent); Android uses solid `#FFFFFF` / `#1E1E1E`.
+- iOS uses pale layered surfaces in light appearance and Midnight surfaces in dark appearance. The kit defines separate fills and rims for cards, sheets and rows.
 - Full‑bleed imagery is not used. No repeating patterns. No hand‑drawn illustrations.
-- Backgrounds are plain neutrals: `#FAFAFA` light, `#121212` dark.
+- The iOS kit canvas is `#FAFBFD` in light appearance and `#0A0F1F` in dark appearance.
 
 ### Corner Radii
+- The assembled iOS kit uses 18px for the Monthly Planning summary, 14px for grouped sheet fields and 24px for the sheet's top corners.
 - Settings rows: **10px**
-- Planning cards & rows: **12px**
+- Standard planning cards & rows: **12px**
 - Dashboard summary cards: **12px**
 - Dashboard hero cards: **16px**
 - Pills / badges: fully rounded
@@ -108,9 +109,9 @@ Three tiers from the token manifest:
 - Primary button press: opacity 0.85, no scale change.
 
 ### Transparency & Blur
-- iOS `.regularMaterial` is the signature look for finance cards.
+- On iOS, use the kit's glass card treatment for prominent financial summaries. Use solid fills when transparency is reduced.
 - Status backgrounds are 10% (light) / 18% (dark) tint, never solid.
-- No decorative glass; modal scrims are `rgba(0,0,0,0.32)`.
+- Use the sheet scrim specified for each appearance in the assembled iOS kit.
 
 ### Layout Rules
 - Tab bar fixed on iPhone; sidebar split view on iPad/macOS; bottom nav on Android.

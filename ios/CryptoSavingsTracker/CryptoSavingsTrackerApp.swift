@@ -65,7 +65,10 @@ struct CryptoSavingsTrackerApp: App {
         let shouldSeedGoalsOnly = UITestFlags.shouldSeedGoals
         let shouldSeedManyGoals = UITestFlags.shouldSeedManyGoals
         let shouldSeedFinishedSettlements = UITestFlags.shouldSeedFinishedSettlements
-        guard shouldSeedGoalsOnly || shouldSeedManyGoals || shouldSeedFinishedSettlements else { return }
+        let shouldSeedCashFlow = UITestFlags.shouldSeedCashFlow
+        guard shouldSeedGoalsOnly || shouldSeedManyGoals || shouldSeedFinishedSettlements || shouldSeedCashFlow else {
+            return
+        }
         didRunUITestSeed = true
 
         OnboardingManager.shared.completeOnboarding()
@@ -82,6 +85,35 @@ struct CryptoSavingsTrackerApp: App {
             await seedUITestFinishedSettlements(context: context)
         }
 
+        if shouldSeedCashFlow {
+            seedUITestCashFlow(context: context)
+        }
+    }
+
+    @MainActor
+    private static func seedUITestCashFlow(context: ModelContext) {
+        do {
+            let date = Date()
+            let through = Calendar.current.date(byAdding: .day, value: 15, to: date) ?? date
+            let holiday = Goal(name: "Holiday", currency: "EUR", targetAmount: 1_000, deadline: through, emoji: "🏖️")
+            let repair = Goal(name: "Home repairs", currency: "EUR", targetAmount: 1_000, deadline: through)
+            let cash = Asset(currency: "EUR")
+            let crypto = Asset(currency: "USDT")
+            context.insert(holiday)
+            context.insert(repair)
+            context.insert(cash)
+            context.insert(crypto)
+            context.insert(Transaction(amount: 360, asset: cash))
+            context.insert(Transaction(amount: 800, asset: crypto))
+            context.insert(AssetAllocation(asset: cash, goal: holiday, amount: 180))
+            try context.save()
+            try CashFlowLedger(context: context).commit(CashFlowRevision(
+                kind: .plan, status: .recorded, entryKey: "cash-flow-plan",
+                planSettings: CashFlowPlanSettings(through: through, spending: 450)
+            ))
+        } catch {
+            AppLog.error("UITest cash flow seed failed: \(error)", category: .ui)
+        }
     }
 
     @MainActor
@@ -263,6 +295,8 @@ struct CryptoSavingsTrackerApp: App {
         didRunUITestReset = true
 
         do {
+            let cashFlowRevisions = try context.fetch(FetchDescriptor<CashFlowRevisionRecord>())
+            cashFlowRevisions.forEach { context.delete($0) }
             let completedExecutions = try context.fetch(FetchDescriptor<CompletedExecution>())
             let execRecords = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
             let snapshots = try context.fetch(FetchDescriptor<ExecutionSnapshot>())
@@ -294,7 +328,7 @@ struct CryptoSavingsTrackerApp: App {
             UserDefaults.standard.set("UI Test Owner", forKey: "familyShare.ownerName")
             await DIContainer.shared.familyShareAcceptanceCoordinator.resetAllNamespaces()
 
-            if UITestFlags.shouldSeedFinishedSettlements {
+            if UITestFlags.shouldSeedFinishedSettlements || UITestFlags.shouldSeedCashFlow {
                 await runUITestSeedIfNeeded(context: context)
             }
             AppLog.info("UITEST_RESET_DATA cleared all entities", category: .ui)

@@ -350,6 +350,16 @@ final class MonthlyExecutionViewModel: ObservableObject {
                 }
             }
             .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: CashFlowLedger.didChange)
+            .sink { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.progressCache.invalidate()
+                    await self.refresh()
+                }
+            }
+            .store(in: &cancellables)
     }
 
     private func loadContributedTotals(for record: MonthlyExecutionRecord) async -> Bool {

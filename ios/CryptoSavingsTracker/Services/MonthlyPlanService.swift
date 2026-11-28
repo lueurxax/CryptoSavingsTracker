@@ -781,8 +781,8 @@ private struct MonthlyPlanFinancialSourceFingerprint: Equatable {
             deadline = goal.deadline.timeIntervalSinceReferenceDate.bitPattern
             startDate = goal.startDate.timeIntervalSinceReferenceDate.bitPattern
             lifecycleStatusRawValue = goal.lifecycleStatusRawValue
-            allocations = (goal.allocations ?? [])
-                .map(AllocationInput.init)
+            allocations = goal.allocationBreakdown
+                .map { AllocationInput(asset: $0.asset, amount: $0.amount, goalID: goal.id) }
                 .sorted { $0.id.uuidString < $1.id.uuidString }
         }
     }
@@ -793,11 +793,11 @@ private struct MonthlyPlanFinancialSourceFingerprint: Equatable {
         let goalID: UUID?
         let asset: AssetInput?
 
-        init(allocation: AssetAllocation) {
-            id = allocation.id
-            amount = allocation.amountValue.bitPattern
-            goalID = allocation.goal?.id
-            asset = allocation.asset.map(AssetInput.init)
+        init(asset: Asset, amount: Double, goalID: UUID) {
+            id = GoalBalanceCalculator.projectedID(goalID: goalID, assetID: asset.id)
+            self.amount = amount.bitPattern
+            self.goalID = goalID
+            self.asset = AssetInput(asset: asset)
         }
     }
 

@@ -49,6 +49,12 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         "UNI": "uniswap"
     ]
 
+    private var coinGeckoHeaders: [String: String] {
+        var headers = ["accept": "application/json"]
+        if hasValidConfiguration() { headers["x-cg-demo-api-key"] = apiKey }
+        return headers
+    }
+
     private static func normalizedCurrencyCode(_ code: String) -> String {
         code.uppercased()
     }
@@ -98,6 +104,12 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         let canonicalFrom = Self.normalizedCurrencyCode(from)
         let canonicalTo = Self.normalizedCurrencyCode(to)
 
+        #if DEBUG
+        if let fixture = Self.cashFlowTestQuote(from: canonicalFrom, to: canonicalTo) {
+            return Double(bitPattern: fixture.rate)
+        }
+        #endif
+
         // Track this pair for staleness checking by refreshRatesIfStale()
         trackPair(from: canonicalFrom, to: canonicalTo)
 
@@ -120,6 +132,23 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         cacheRate(from: canonicalFrom, to: canonicalTo, rate: rate)
         
         return rate
+    }
+
+    /// Cash replacement confirms against the provider instead of permitting an expired estimate.
+    func fetchFreshCashReplacementRate() async throws -> ExchangeRateSnapshotEvidence {
+        #if DEBUG
+        if let fixture = Self.cashFlowTestQuote(from: "USDT", to: "EUR") { return fixture }
+        #endif
+
+        guard !isOffline else { throw ExchangeRateError.networkError }
+        trackPair(from: "USDT", to: "EUR")
+        let rate = try await fetchRateFromAPI(from: "USDT", to: "EUR")
+        guard rate.isFinite, rate > 0 else { throw ExchangeRateError.rateNotAvailable }
+        cacheRate(from: "USDT", to: "EUR", rate: rate)
+        guard let evidence = rateSnapshotEvidence(from: "USDT", to: "EUR") else {
+            throw ExchangeRateError.rateNotAvailable
+        }
+        return evidence
     }
     
     private func getCachedRate(from: String, to: String) -> Double? {
@@ -194,10 +223,7 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         var request = URLRequest(url: components.url!)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
-        request.allHTTPHeaderFields = [
-            "accept": "application/json",
-            "x-cg-demo-api-key": apiKey
-        ]
+        request.allHTTPHeaderFields = coinGeckoHeaders
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -232,10 +258,7 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         var request = URLRequest(url: components.url!)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
-        request.allHTTPHeaderFields = [
-            "accept": "application/json",
-            "x-cg-demo-api-key": apiKey
-        ]
+        request.allHTTPHeaderFields = coinGeckoHeaders
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -272,10 +295,7 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         var request = URLRequest(url: components.url!)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
-        request.allHTTPHeaderFields = [
-            "accept": "application/json",
-            "x-cg-demo-api-key": apiKey
-        ]
+        request.allHTTPHeaderFields = coinGeckoHeaders
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -320,10 +340,7 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
         var request = URLRequest(url: components.url!)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
-        request.allHTTPHeaderFields = [
-            "accept": "application/json",
-            "x-cg-demo-api-key": apiKey
-        ]
+        request.allHTTPHeaderFields = coinGeckoHeaders
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -468,6 +485,9 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
     func rateSnapshotEvidence(from: String, to: String) -> ExchangeRateSnapshotEvidence? {
         let canonicalFrom = Self.normalizedCurrencyCode(from)
         let canonicalTo = Self.normalizedCurrencyCode(to)
+        #if DEBUG
+        if let fixture = Self.cashFlowTestQuote(from: canonicalFrom, to: canonicalTo) { return fixture }
+        #endif
         let usdPegged: Set<String> = ["USD", "USDT", "USDC"]
 
         if canonicalFrom == canonicalTo
@@ -497,6 +517,14 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
             )
         }
     }
+
+    #if DEBUG
+    private static func cashFlowTestQuote(from: String, to: String) -> ExchangeRateSnapshotEvidence? {
+        guard from == "USDT", to == "EUR",
+              ProcessInfo.processInfo.arguments.contains("UITEST_SEED_CASH_FLOW") else { return nil }
+        return ExchangeRateSnapshotEvidence(from: from, to: to, rate: 0.90, timestamp: Date())
+    }
+    #endif
 
     /// Track a currency pair for staleness checking by `refreshRatesIfStale()`.
     private func trackPair(from: String, to: String) {

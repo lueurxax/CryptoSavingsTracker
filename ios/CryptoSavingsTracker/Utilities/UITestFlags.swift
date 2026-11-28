@@ -42,6 +42,10 @@ enum UITestFlags {
         args.contains(where: { $0.hasPrefix("UITEST") })
     }
 
+    static var shouldSeedCashFlow: Bool {
+        args.contains("UITEST_SEED_CASH_FLOW")
+    }
+
     static var shouldSeedGoals: Bool {
         args.contains("UITEST_SEED_GOALS")
     }

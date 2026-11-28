@@ -998,11 +998,16 @@ private func tapForce(_ element: XCUIElement) {
 private func clearTextField(_ textField: XCUIElement) {
     guard let currentValue = textField.value as? String, !currentValue.isEmpty else { return }
 
+    #if os(macOS)
+    textField.click()
+    textField.typeKey("a", modifierFlags: .command)
+    #else
     // Triple-tap to select all text
     textField.tap(withNumberOfTaps: 3, numberOfTouches: 1)
 
     // Small delay to let selection happen
     usleep(100_000) // 100ms
+    #endif
 
     // Delete selected text
     textField.typeText(XCUIKeyboardKey.delete.rawValue)

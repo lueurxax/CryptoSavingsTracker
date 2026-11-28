@@ -544,6 +544,10 @@ final class AssetMutationService: AssetMutationServiceProtocol {
 
     private func assertAssetsAreNotProtectedByExecutionEvidence(_ assets: [Asset]) throws {
         guard !assets.isEmpty else { return }
+        let cashFlow = try CashFlowLedger(context: modelContext).read()
+        if assets.contains(where: { cashFlow.references(assetID: $0.id) }) {
+            throw PersistenceMutationError.validationFailed("This asset is linked to a cash operation. Keep the asset to preserve its history.")
+        }
         let now = Date()
         let records = try modelContext.fetch(FetchDescriptor<MonthlyExecutionRecord>())
             .filter { record in
@@ -743,6 +747,9 @@ final class TransactionMutationService: TransactionMutationServiceProtocol {
     func deleteTransaction(_ transaction: Transaction) throws {
         try accessGuard.assertOwnerWritable(transaction: transaction)
         let transactionID = transaction.id
+        if try CashFlowLedger(context: modelContext).read().references(transactionID: transactionID) {
+            throw PersistenceMutationError.validationFailed("This transaction is linked to a cash operation. Edit the cash operation to correct it.")
+        }
         let descriptor = FetchDescriptor<Transaction>(
             predicate: #Predicate<Transaction> { candidate in
                 candidate.id == transactionID

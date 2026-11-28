@@ -336,6 +336,11 @@ private struct ActiveGoalDetailContent: View {
     @Query private var allAssets: [Asset]
     @Query(sort: \Transaction.date, order: .reverse) private var allTransactions: [Transaction]
     @State private var showingAddAsset = false
+    @State private var cashRoute: CashFlowRoute?
+    @State private var paymentAsset: Asset?
+    @State private var historyAsset: Asset?
+    @State private var showsCashHistory = false
+    @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @State private var showingTransactionAssetPicker = false
     @State private var selectedAssetForAddTransaction: Asset?
     @State private var expandedAssets: Set<UUID> = []
@@ -438,23 +443,38 @@ private struct ActiveGoalDetailContent: View {
                 .goalDetailRowSurface()
             } else {
                 ForEach(assets) { asset in
-                    AssetRowView(
-                        asset: asset,
-                        goal: goal,
-                        isExpanded: expandedAssets.contains(asset.id),
-                        onToggleExpanded: {
-                            withAnimation(assetExpansionAnimation) {
-                                if expandedAssets.contains(asset.id) {
-                                    expandedAssets.remove(asset.id)
-                                } else {
-                                    expandedAssets.insert(asset.id)
+                    VStack(alignment: .leading, spacing: 4) {
+                        AssetRowView(
+                            asset: asset,
+                            goal: goal,
+                            isExpanded: expandedAssets.contains(asset.id),
+                            onToggleExpanded: {
+                                withAnimation(assetExpansionAnimation) {
+                                    if expandedAssets.contains(asset.id) {
+                                        expandedAssets.remove(asset.id)
+                                    } else {
+                                        expandedAssets.insert(asset.id)
+                                    }
                                 }
+                            },
+                            onDelete: {
+                                performAssetMutation(.deleteSingle(asset))
                             }
-                        },
-                        onDelete: {
-                            performAssetMutation(.deleteSingle(asset))
+                        )
+                        if CashSpendingData.isCash(asset) {
+                            Menu("Goal cash", systemImage: "banknote") {
+                                Button("Replace goal cash with USDT") {
+                                    cashRoute = .replacement(goalID: goal.id, cashAssetID: asset.id)
+                                }
+                                Button("Set aside cash for a payment") { paymentAsset = asset }
+                            }
+                            .platformTouchTarget()
+                        } else if asset.currency.uppercased() == "USDT" {
+                            Button("USDT transaction history") { historyAsset = asset }
+                                .platformTouchTarget()
+                                .goalDetailRowSurface()
                         }
-                    )
+                    }
                     .listRowInsets(EdgeInsets())
                     .goalDetailRowSurface()
                 }
@@ -522,6 +542,13 @@ private struct ActiveGoalDetailContent: View {
         }
     }
 
+    private var hasPendingExchange: Bool {
+        guard !cashFlowRevisions.isEmpty else { return false }
+        return CashFlowLedger.projected(in: goal.modelContext).entries.contains {
+            $0.kind == .exchange && $0.status == .awaitingCash && $0.affectedGoalIDs.contains(goal.id)
+        }
+    }
+
     var body: some View {
         detailWithSheets
             .onReceive(NotificationCenter.default.publisher(for: .goalProgressRefreshed), perform: goalProgressRefreshed)
@@ -557,6 +584,20 @@ private struct ActiveGoalDetailContent: View {
                     .presentationDetents([.large])
             }
         #endif
+            .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
+                Task { await loadBalances() }
+            }
+            .sheet(isPresented: $showsCashHistory) { CashOperationHistorySheet() }
+            .sheet(item: $cashRoute) { CashFlowSheet(route: $0) }
+            .sheet(item: $paymentAsset) {
+                CashPaymentProtectionSheet(asset: $0, goal: goal)
+            }
+            .sheet(item: $historyAsset) { asset in
+                NavigationStack { TransactionHistoryView(asset: asset) }
+                #if os(macOS)
+                .frame(minWidth: 510, minHeight: 480)
+                #endif
+            }
             // NAV-MOD: MOD-01
             .sheet(item: $selectedAssetForAddTransaction) { asset in
                 AddTransactionView(asset: asset, suggestedGoalID: goal.id)
@@ -618,6 +659,15 @@ private struct ActiveGoalDetailContent: View {
     private func detailList(assets: [Asset], transactions: [Transaction]) -> some View {
         List {
             goalSummarySection
+            if hasPendingExchange {
+                Button {
+                    showsCashHistory = true
+                } label: {
+                    Label("Exchange in progress", systemImage: "clock")
+                }
+                .platformTouchTarget()
+                .goalDetailRowSurface()
+            }
             activeAssetsSection(assets: assets)
             transactionsSection(transactions: transactions, hasAssets: !assets.isEmpty)
             if let description = goal.goalDescription, !description.isEmpty { descriptionSection }

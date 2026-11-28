@@ -399,7 +399,7 @@ final class FamilyShareAccessGuard: FamilyShareAccessChecking {
     }
 
     func assertOwnerWritable(asset: Asset) throws {
-        let goalIDs = (asset.allocations ?? []).compactMap(\.goal?.id)
+        let goalIDs = asset.allocatedGoals.map(\.id)
         if let sharedGoalID = goalIDs.first(where: { isSharedGoalID($0) }) {
             try assertOwnerWritable(goalID: sharedGoalID)
         }
@@ -2721,20 +2721,15 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject {
 
     private func makeGoalProgressInputs(from goals: [Goal]) -> [GoalProgressInput] {
         goals.compactMap { goal in
-            let allocations = goal.allocations ?? []
-            guard allocations.allSatisfy({ $0.asset != nil }) else {
+            guard (goal.allocations ?? []).allSatisfy({ $0.asset != nil }) else {
                 return nil
             }
             return GoalProgressInput(
                 goalID: goal.id,
                 currency: goal.currency,
                 targetAmount: Decimal(goal.targetAmount),
-                allocations: allocations.compactMap { alloc in
-                    guard let asset = alloc.asset else { return nil }
-                    return AllocationInput(
-                        assetCurrency: asset.currency,
-                        allocatedAmount: Decimal(alloc.amountValue)
-                    )
+                allocations: goal.allocationBreakdown.map { allocation in
+                    AllocationInput(assetCurrency: allocation.asset.currency, allocatedAmount: Decimal(allocation.amount))
                 }
             )
         }
@@ -3218,14 +3213,11 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject {
         from goals: [Goal]
     ) throws -> [FamilyShareGoalProjectionSnapshot] {
         var goalSnapshots = try goals.map { goal in
-            var allocations = try (goal.allocations ?? []).map { allocation in
-                guard let asset = allocation.asset else {
-                    throw FamilyShareProjectionBuildError.orphanedAllocation(goal.id)
-                }
-                return AllocationInput(
-                    assetCurrency: asset.currency,
-                    allocatedAmount: Decimal(allocation.amountValue)
-                )
+            guard (goal.allocations ?? []).allSatisfy({ $0.asset != nil }) else {
+                throw FamilyShareProjectionBuildError.orphanedAllocation(goal.id)
+            }
+            var allocations = goal.allocationBreakdown.map { allocation in
+                AllocationInput(assetCurrency: allocation.asset.currency, allocatedAmount: Decimal(allocation.amount))
             }
             allocations.sort {
                 if $0.assetCurrency != $1.assetCurrency {

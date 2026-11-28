@@ -2,7 +2,7 @@
 
 | Metadata | Value |
 |---|---|
-| Status | Draft |
+| Status | Adopted |
 | Created | 2026-04-26 |
 | Platform | iOS first, Android/macOS parity follow-up |
 | Scope | Design-system adoption for primary finance flows |

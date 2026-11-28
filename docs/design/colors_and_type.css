@@ -34,7 +34,7 @@
   --fg-2: #4A4A4A;          /* secondary text */
   --fg-3: #6E6E73;          /* tertiary / caption */
   --fg-disabled: #B0B0B5;
-  --fg-on-primary: #FFFFFF;
+  --fg-on-primary: #1A0F00;    /* dark ink on the honey-amber primary action */
 
   /* ---------- Color · Semantic ---------- */
   --success: #00875A;

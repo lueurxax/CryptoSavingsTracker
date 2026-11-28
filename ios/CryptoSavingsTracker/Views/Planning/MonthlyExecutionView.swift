@@ -13,6 +13,7 @@ struct MonthlyExecutionView: View {
     @StateObject private var viewModel: MonthlyExecutionViewModel
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colorScheme) private var colorScheme
+    @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
 
     @State private var showCompletedSection = true
     @State private var showingCurrencyPicker = false
@@ -67,6 +68,9 @@ struct MonthlyExecutionView: View {
         #endif
         .task {
             await viewModel.loadCurrentMonth()
+        }
+        .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
+            Task { await viewModel.refresh() }
         }
         .refreshable {
             await viewModel.refresh()

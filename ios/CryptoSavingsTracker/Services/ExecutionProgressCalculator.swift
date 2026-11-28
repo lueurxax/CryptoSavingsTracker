@@ -12,11 +12,14 @@ import SwiftData
 final class ExecutionProgressCalculator {
     enum CalculationError: LocalizedError {
         case exchangeRateUnavailable(from: String, to: String)
+        case cashFlowUnavailable
 
         var errorDescription: String? {
             switch self {
             case .exchangeRateUnavailable(let from, let to):
                 return "A required execution exchange rate is unavailable: \(from.uppercased())->\(to.uppercased())."
+            case .cashFlowUnavailable:
+                return "The cash flow history is unavailable. Refresh it before calculating contributions."
             }
         }
     }
@@ -52,6 +55,16 @@ final class ExecutionProgressCalculator {
         let goalCurrencyById = Dictionary(uniqueKeysWithValues: goals.map { ($0.id, $0.currency) })
 
         let assets = try modelContext.fetch(FetchDescriptor<Asset>())
+        let cashFlow = CashFlowLedger.projected(in: modelContext)
+        guard !cashFlow.unavailable else { throw CalculationError.cashFlowUnavailable }
+        let entries = cashFlow.entries.filter(\.status.affectsBalances)
+        let classifiedMovements = Set((entries + cashFlow.conflicts.flatMap(\.versions)).flatMap { entry in
+            entry.kind == .exchange || entry.kind == .ownTransfer ? entry.referencedTransactionIDs : []
+        })
+        let groupedAllocations = Dictionary(grouping: entries.flatMap { entry in
+            entry.allocationDeltas.map { (entry.kind, $0) }
+        }, by: { $0.1.assetID })
+        let groupedBalances = Dictionary(grouping: entries.flatMap(\.balanceDeltas), by: \.assetID)
         let allHistories = (try? modelContext.fetch(FetchDescriptor<AllocationHistory>())) ?? []
 
         // Index histories by asset id for faster access.
@@ -77,7 +90,9 @@ final class ExecutionProgressCalculator {
                 guard let goalId = allocation.goal?.id else { return false }
                 return trackedGoalIds.contains(goalId)
             })
-            guard hasTrackedAllocation || historiesByAssetId[asset.id] != nil else { continue }
+            let cashAllocations = (groupedAllocations[asset.id] ?? []).filter { trackedGoalIds.contains($0.1.goalID) }
+            let cashBalances = groupedBalances[asset.id] ?? []
+            guard hasTrackedAllocation || historiesByAssetId[asset.id] != nil || !cashAllocations.isEmpty else { continue }
 
             let histories = historiesByAssetId[asset.id] ?? []
             let eligibleTransactions = (asset.transactions ?? [])
@@ -86,11 +101,17 @@ final class ExecutionProgressCalculator {
             // Compute balance at start by reversing from the best-known balance at `end`.
             // This keeps the calculator usable even when we don't have a full pre-start transaction ledger
             // (e.g., on-chain assets where we only persist a rolling window of chain history).
-            let endBalance = max(0, asset.currentAmount)
+            let cashBalanceAfterEnd = cashBalances.filter { $0.date > end }
+                .reduce(0) { $0 + double($1.amount) }
+            let bookedAfterEnd = eligibleTransactions.filter { $0.date > end }
+                .reduce(0) { $0 + $1.amount }
+            let endBalance = max(0, asset.currentAmount - cashBalanceAfterEnd - bookedAfterEnd)
             let deltaDuringWindow = eligibleTransactions
                 .filter { $0.date >= startedAt && $0.date <= end }
                 .reduce(0.0) { $0 + $1.amount }
-            let startBalance = max(0, endBalance - deltaDuringWindow)
+            let cashDeltaDuringWindow = cashBalances.filter { $0.date >= startedAt && $0.date <= end }
+                .reduce(0) { $0 + double($1.amount) }
+            let startBalance = max(0, endBalance - deltaDuringWindow - cashDeltaDuringWindow)
 
             // Determine targets at start (latest history <= startedAt).
             var targetsByGoalId: [UUID: Double] = [:]
@@ -108,11 +129,20 @@ final class ExecutionProgressCalculator {
                 }
             }
 
-            // Defensive fallback for dedicated assets:
-            // If an asset is allocated to exactly one tracked goal but lacks a baseline history at/Before `startedAt`,
-            // use the current allocation target as the starting target. This prevents "missing contributions"
-            // when AllocationHistory writes are absent (e.g., older data or edge UI flows), while still avoiding
-            // guessing for shared assets.
+            // A linked first write carries the original target. The present
+            // target may already include a contribution inside this window.
+            for goalId in trackedGoalIds where targetsByGoalId[goalId] == nil {
+                let first = histories.filter { $0.goalId == goalId && $0.timestamp > startedAt }.min {
+                    if $0.timestamp != $1.timestamp { return $0.timestamp < $1.timestamp }
+                    return $0.effectiveCreatedAt < $1.effectiveCreatedAt
+                }
+                if let baseline = first?.sourcePreviousAmount {
+                    targetsByGoalId[goalId] = max(0, baseline)
+                }
+            }
+
+            // Dedicated legacy assets without baseline evidence can still
+            // report deposits using their current target.
             let trackedAllocations = (asset.allocations ?? []).compactMap { allocation -> (goalId: UUID, amount: Double)? in
                 guard let goalId = allocation.goal?.id, trackedGoalIds.contains(goalId) else { return nil }
                 return (goalId, max(0, allocation.amountValue))
@@ -124,73 +154,88 @@ final class ExecutionProgressCalculator {
                 }
             }
 
+            var cashTargets: [UUID: Double] = [:]
+            for (_, delta) in cashAllocations where delta.date <= startedAt {
+                cashTargets[delta.goalID, default: 0] += double(delta.amount)
+            }
             var balance = startBalance
             var fundedByGoalId = fundedAmounts(
                 balance: balance,
-                targetsByGoalId: targetsByGoalId
+                targetsByGoalId: combinedTargets(legacy: targetsByGoalId, cash: cashTargets)
             )
 
-            // Group transactions and allocation updates by timestamp within the window.
-            var txAmountByTimestamp: [Date: Double] = [:]
-            for tx in eligibleTransactions where tx.date >= startedAt && tx.date <= end {
-                txAmountByTimestamp[tx.date, default: 0] += tx.amount
+            var legacyTransactions: [Date: Double] = [:]
+            var classifiedTransactions: [Date: Double] = [:]
+            for transaction in eligibleTransactions where transaction.date >= startedAt && transaction.date <= end {
+                if classifiedMovements.contains(transaction.id) {
+                    classifiedTransactions[transaction.date, default: 0] += transaction.amount
+                } else {
+                    legacyTransactions[transaction.date, default: 0] += transaction.amount
+                }
+            }
+            for delta in cashBalances where delta.date >= startedAt && delta.date <= end {
+                classifiedTransactions[delta.date, default: 0] += double(delta.amount)
             }
 
-            var allocationUpdatesByTimestamp: [Date: [UUID: (amount: Double, createdAt: Date)]] = [:]
+            var historyUpdates: [Date: [UUID: AllocationHistory]] = [:]
             for history in histories where history.timestamp > startedAt && history.timestamp <= end {
                 guard let goalId = history.goalId else { continue }
-                let newEntry = (amount: max(0, history.amount), createdAt: history.effectiveCreatedAt)
-                if let existing = allocationUpdatesByTimestamp[history.timestamp]?[goalId] {
-                    if newEntry.createdAt > existing.createdAt {
-                        allocationUpdatesByTimestamp[history.timestamp]?[goalId] = newEntry
-                    }
-                } else {
-                    allocationUpdatesByTimestamp[history.timestamp, default: [:]][goalId] = newEntry
-                }
+                let previous = historyUpdates[history.timestamp]?[goalId]
+                let isLater = previous.map { $0.effectiveCreatedAt < history.effectiveCreatedAt } ?? true
+                if isLater { historyUpdates[history.timestamp, default: [:]][goalId] = history }
             }
+            let cashUpdates = Dictionary(grouping: cashAllocations.filter { $0.1.date > startedAt && $0.1.date <= end },
+                                         by: { $0.1.date })
+            let timestamps = Set(legacyTransactions.keys).union(classifiedTransactions.keys)
+                .union(historyUpdates.keys).union(cashUpdates.keys).sorted()
 
-            let allTimestamps = Set(txAmountByTimestamp.keys).union(allocationUpdatesByTimestamp.keys)
-            let timestamps = allTimestamps.sorted()
+            func advance(at timestamp: Date, source: ContributionSource?) {
+                let next = fundedAmounts(
+                    balance: balance, targetsByGoalId: combinedTargets(legacy: targetsByGoalId, cash: cashTargets)
+                )
+                if let source {
+                    appendEvents(
+                        deltasByGoalId: deltasByGoalId(from: fundedByGoalId, to: next, epsilon: epsilon),
+                        timestamp: timestamp, source: source, asset: asset,
+                        goalCurrencyById: goalCurrencyById, into: &derived
+                    )
+                }
+                fundedByGoalId = next
+            }
 
             for timestamp in timestamps {
-                if let updates = allocationUpdatesByTimestamp[timestamp], !updates.isEmpty {
-                    for (goalId, entry) in updates {
-                        targetsByGoalId[goalId] = max(0, entry.amount)
-                    }
-                    let newFunded = fundedAmounts(
-                        balance: balance,
-                        targetsByGoalId: targetsByGoalId
-                    )
-                    let deltas = deltasByGoalId(from: fundedByGoalId, to: newFunded, epsilon: epsilon)
-                    appendEvents(
-                        deltasByGoalId: deltas,
-                        timestamp: timestamp,
-                        source: .assetReallocation,
-                        asset: asset,
-                        goalCurrencyById: goalCurrencyById,
-                        into: &derived
-                    )
-                    fundedByGoalId = newFunded
-                }
+                let histories = historyUpdates[timestamp] ?? [:]
+                let funds = cashUpdates[timestamp] ?? []
 
-                if let txDelta = txAmountByTimestamp[timestamp], abs(txDelta) > epsilon {
-                    balance += txDelta
-                    let newFunded = fundedAmounts(
-                        balance: balance,
-                        targetsByGoalId: targetsByGoalId
-                    )
-                    let deltas = deltasByGoalId(from: fundedByGoalId, to: newFunded, epsilon: epsilon)
-                    appendEvents(
-                        deltasByGoalId: deltas,
-                        timestamp: timestamp,
-                        source: .manualDeposit,
-                        asset: asset,
-                        goalCurrencyById: goalCurrencyById,
-                        into: &derived
-                    )
-                    fundedByGoalId = newFunded
+                // Physical effects of an exchange or replacement change the next
+                // baseline, even when their contribution value is zero.
+                for (goalID, history) in histories {
+                    if let transactionID = history.sourceTransactionId, classifiedMovements.contains(transactionID) {
+                        targetsByGoalId[goalID] = max(0, history.amount)
+                    }
+                }
+                for (kind, delta) in funds where kind != .salary {
+                    cashTargets[delta.goalID, default: 0] += double(delta.amount)
+                }
+                balance += classifiedTransactions[timestamp, default: 0]
+                advance(at: timestamp, source: nil)
+
+                for (goalID, history) in histories {
+                    if history.sourceTransactionId.map(classifiedMovements.contains) != true {
+                        targetsByGoalId[goalID] = max(0, history.amount)
+                    }
+                }
+                for (kind, delta) in funds where kind == .salary {
+                    cashTargets[delta.goalID, default: 0] += double(delta.amount)
+                }
+                advance(at: timestamp, source: .assetReallocation)
+
+                if let transactionDelta = legacyTransactions[timestamp], abs(transactionDelta) > epsilon {
+                    balance += transactionDelta
+                    advance(at: timestamp, source: .manualDeposit)
                 }
             }
+
         }
 
         return derived.sorted(by: { $0.timestamp < $1.timestamp })
@@ -259,6 +304,14 @@ final class ExecutionProgressCalculator {
         }
 
         return totals
+    }
+
+    private func double(_ value: Decimal) -> Double {
+        NSDecimalNumber(decimal: value).doubleValue
+    }
+
+    private func combinedTargets(legacy: [UUID: Double], cash: [UUID: Double]) -> [UUID: Double] {
+        legacy.merging(cash, uniquingKeysWith: +).mapValues { max(0, $0) }
     }
 
     private func fundedAmounts(

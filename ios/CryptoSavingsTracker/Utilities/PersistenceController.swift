@@ -183,7 +183,8 @@ struct PersistenceStackFactory {
             MonthlyExecutionRecord.self,
             CompletedExecution.self,
             CompletionEvent.self,
-            ExecutionSnapshot.self
+            ExecutionSnapshot.self,
+            CashFlowRevisionRecord.self
         ])
     }
 

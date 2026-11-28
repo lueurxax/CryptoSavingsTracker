@@ -2,6 +2,8 @@
 
 > Cross-platform visual token contract, component surface policy, and CI enforcement for finance-critical flows
 
+For new iOS finance flows, use the adopted Midnight and Amber palette and surface roles. The cross-platform checks below continue to cover existing implementations. [Adopted iOS design](proposals/NEW_DESIGN_SYSTEM_MIGRATION_PROPOSAL.md) · [Design system](design/README.md)
+
 | Metadata | Value |
 |----------|-------|
 | Status | ✅ Current |

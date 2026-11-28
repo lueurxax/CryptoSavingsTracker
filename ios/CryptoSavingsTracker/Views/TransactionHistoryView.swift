@@ -20,6 +20,8 @@ struct TransactionHistoryView: View {
     @State private var sortOrder: SortOrder = .dateDescending
     @State private var filterType: FilterType = .all
     @State private var showingAddTransaction = false
+    @State private var cashRoute: CashFlowRoute?
+    @State private var transferSource: Transaction?
     @State private var mutationRetryState = PersistenceMutationRetryPresentationState<MutationAction>()
     
     enum SortOrder: String, CaseIterable {
@@ -41,6 +43,9 @@ struct TransactionHistoryView: View {
 
     private var filteredTransactions: [Transaction] {
         var transactions = manualTransactions
+        if asset.currency.uppercased() == "USDT" {
+            transactions += (asset.transactions ?? []).filter(\.isVerifiedOnChainMovement)
+        }
         
         // Apply filter
         switch filterType {
@@ -77,8 +82,13 @@ struct TransactionHistoryView: View {
         return transactions
     }
     
-    private var totalBalance: Double {
-        manualTransactions.reduce(0) { $0 + $1.amount }
+    private var isUSDT: Bool { asset.currency.uppercased() == "USDT" }
+    private var totalBalance: Double { isUSDT ? asset.currentAmount : asset.manualBalance }
+    private var trackedUSDTBalanceIsKnown: Bool {
+        guard let chain = asset.chainId, let address = asset.address else { return true }
+        return BalanceCacheManager.shared.getCachedBalance(
+            for: BalanceCacheManager.balanceCacheKey(chainId: chain, address: address, symbol: asset.currency)
+        ) != nil
     }
     
     var body: some View {
@@ -104,7 +114,14 @@ struct TransactionHistoryView: View {
         .sheet(isPresented: $showingAddTransaction) {
             AddTransactionView(asset: asset)
         }
+        .sheet(item: $cashRoute) { CashFlowSheet(route: $0) }
+        .sheet(item: $transferSource) { OwnCashTransferSheet(outgoing: $0) }
         .toolbar {
+            if asset.currency.uppercased() == "USDT" {
+                ToolbarItem {
+                    Button("Record exchange") { cashRoute = .exchange(assetID: asset.id) }
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     showingAddTransaction = true
@@ -143,7 +160,7 @@ struct TransactionHistoryView: View {
                     .foregroundColor(.secondary)
                 
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(String(format: "%.6f", totalBalance))
+                    Text(isUSDT && !trackedUSDTBalanceIsKnown ? "Balance unknown" : String(format: "%.6f", totalBalance))
                         .font(.title)
                         .fontWeight(.bold)
                     
@@ -155,35 +172,35 @@ struct TransactionHistoryView: View {
             
             HStack(spacing: 20) {
                 VStack(spacing: 4) {
-                    Text("Deposits")
+                    Text(isUSDT ? "Manual deposits" : "Deposits")
                         .font(.caption)
                         .foregroundColor(.secondary)
                     
                     Text(String(format: "%.4f", manualTransactions.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }))
                         .font(.callout)
                         .fontWeight(.medium)
-                        .foregroundColor(.green)
+                        .foregroundColor(VisualComponentTokens.statusSuccess)
                 }
                 
                 Divider()
                     .frame(height: 30)
                 
                 VStack(spacing: 4) {
-                    Text("Withdrawals")
+                    Text(isUSDT ? "Manual withdrawals" : "Withdrawals")
                         .font(.caption)
                         .foregroundColor(.secondary)
                     
                     Text(String(format: "%.4f", abs(manualTransactions.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount })))
                         .font(.callout)
                         .fontWeight(.medium)
-                        .foregroundColor(.red)
+                        .foregroundColor(VisualComponentTokens.statusError)
                 }
                 
                 Divider()
                     .frame(height: 30)
                 
                 VStack(spacing: 4) {
-                    Text("Count")
+                    Text(isUSDT ? "Manual count" : "Count")
                         .font(.caption)
                         .foregroundColor(.secondary)
                     
@@ -232,14 +249,35 @@ struct TransactionHistoryView: View {
     private var transactionList: some View {
         List {
             ForEach(filteredTransactions) { transaction in
-                TransactionRow(transaction: transaction, currency: asset.currency)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                HStack {
+                    TransactionRow(transaction: transaction, currency: asset.currency)
+                    if CashFlowService.isEligibleMovement(transaction, positive: transaction.amount > 0) {
+                        Menu("Cash actions", systemImage: "ellipsis.circle") {
+                            if transaction.amount > 0 {
+                                Button("Allocate salary") {
+                                    cashRoute = .salary(assetID: asset.id, transactionID: transaction.id)
+                                }
+                            } else {
+                                Button("Record exchange") {
+                                    cashRoute = .exchange(assetID: asset.id, transactionID: transaction.id)
+                                }
+                                Button("Link own transfer") { transferSource = transaction }
+                            }
+                        }
+                        .labelStyle(.iconOnly)
+                        .platformTouchTarget()
+                        .accessibilityLabel("Cash actions")
+                    }
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    if transaction.source == .manual {
                         Button(role: .destructive) {
                             deleteTransaction(transaction)
                         } label: {
                             Label("Delete", systemImage: "trash")
                         }
                     }
+                }
             }
         }
         .listStyle(.plain)
@@ -307,7 +345,7 @@ struct TransactionRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Image(systemName: transaction.amount > 0 ? "arrow.down.circle" : "arrow.up.circle")
-                        .foregroundColor(transaction.amount > 0 ? .green : .red)
+                        .foregroundColor(transaction.amount > 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError)
                         .font(.caption)
                     
                     Text(String(format: "%.6f", abs(transaction.amount)))
@@ -334,9 +372,9 @@ struct TransactionRow: View {
             Spacer()
             
             Text(transaction.amount > 0 ? "+" : "")
-                .foregroundColor(transaction.amount > 0 ? .green : .red) +
+                .foregroundColor(transaction.amount > 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError) +
             Text(String(format: "%.4f", transaction.amount))
-                .foregroundColor(transaction.amount > 0 ? .green : .red)
+                .foregroundColor(transaction.amount > 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError)
                 .fontWeight(.medium)
         }
         .padding(.vertical, 4)
