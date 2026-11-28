@@ -11,6 +11,7 @@ import SwiftData
 struct SettingsView: View {
     static let syncSectionFooterCopy = SettingsUXCopy.syncSectionFooter
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @AppStorage(AppAppearance.storageKey) private var appearance = "system"
@@ -27,6 +28,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             settingsContent
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("settingsForm")
                 .navigationTitle("Settings")
                 #if os(iOS)
@@ -45,253 +47,177 @@ struct SettingsView: View {
         #endif
     }
 
-    @ViewBuilder
     private var settingsContent: some View {
-        #if os(macOS)
         GeometryReader { pane in
             ScrollView {
-                if pane.size.width >= 720 {
-                    HStack(alignment: .top, spacing: VisualComponentTokens.desktopSectionSpacing) {
-                        VStack(alignment: .leading, spacing: VisualComponentTokens.desktopSectionSpacing) {
-                            preferencesSection
-                            aboutSection
-                        }
-                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                        syncSharingSection
-                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(VisualComponentTokens.desktopContentInset)
-                } else {
-                    VStack(alignment: .leading, spacing: VisualComponentTokens.desktopSectionSpacing) {
-                        settingsSections
-                    }
-                    .padding(VisualComponentTokens.desktopContentInset)
-                }
+                settingsSections(width: pane.size.width)
+                    .frame(maxWidth: contentMaxWidth)
+                    .padding(DesignSystemLayout.contentInset)
+                    .frame(maxWidth: .infinity)
             }
         }
-        .background(SystemBackgrounds.base)
+        .background(DesignSystemColors.canvas(colorScheme))
+    }
+
+    private var contentMaxWidth: CGFloat {
+        #if os(macOS)
+        1_000
         #else
-        Form {
-            settingsSections
-        }
-        .formStyle(.grouped)
+        620
         #endif
     }
 
     @ViewBuilder
-    private var settingsSections: some View {
-        preferencesSection
-        syncSharingSection
-        aboutSection
+    private func settingsSections(width: CGFloat) -> some View {
+        #if os(macOS)
+        if width >= 720 {
+            HStack(alignment: .top, spacing: DesignSystemLayout.contentInset) {
+                VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
+                    preferencesSection
+                    aboutSection
+                }
+                .frame(maxWidth: .infinity)
+                syncSharingSection.frame(maxWidth: .infinity)
+            }
+        } else {
+            stackedSections
+        }
+        #else
+        stackedSections
+        #endif
+    }
+
+    private var stackedSections: some View {
+        VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
+            preferencesSection
+            syncSharingSection
+            aboutSection
+        }
     }
 
     private var preferencesSection: some View {
-        settingsSection("Preferences") {
-            currencyPicker
-            desktopRowDivider
-            appearancePicker
+        DesignSystemSettingsSection("Preferences", headerID: "settings.section.preferences") {
+            preferenceMenu("Display Currency", value: Text(displayCurrency), selection: $displayCurrency,
+                           id: "settings.preferences.currency") {
+                Text("USD").tag("USD")
+                Text("EUR").tag("EUR")
+                Text("GBP").tag("GBP")
+            }
+
+            DesignSystemSettingsRowDivider()
+
+            preferenceMenu("Appearance", value: Text(appearanceTitle), selection: $appearance,
+                           id: "settings.preferences.appearance") {
+                Text("System").tag("system")
+                Text("Light").tag("light")
+                Text("Dark").tag("dark")
+            }
         }
     }
 
     private var syncSharingSection: some View {
         let rows = syncSharingGateway.rows
-        return settingsSection("Sync & Sharing", footer: Self.syncSectionFooterCopy) {
+        return DesignSystemSettingsSection(
+            "Sync & Sharing", headerID: "settings.section.syncSharing", footer: Self.syncSectionFooterCopy
+        ) {
             ForEach(rows) { row in
                 syncSharingLink(row)
                 if row.id != rows.last?.id {
-                    desktopRowDivider
+                    DesignSystemSettingsRowDivider()
                 }
             }
         }
     }
 
     private var aboutSection: some View {
-        settingsSection("About") {
-            externalLink("Support", destination: supportURL)
-            desktopRowDivider
-            externalLink("Privacy Policy", destination: privacyPolicyURL)
-            desktopRowDivider
-            settingsRow(title: "Version", value: appVersion)
-        }
-    }
-
-    @ViewBuilder
-    private func settingsSection<Content: View>(
-        _ title: LocalizedStringKey,
-        footer: String? = nil,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        #if os(macOS)
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-
-            let shape = RoundedRectangle(cornerRadius: VisualComponentTokens.settingsRowCornerRadius)
-            VStack(spacing: 0, content: content)
-                .background(AccessibleColors.surfaceSubtle, in: shape)
-                .overlay { shape.strokeBorder(VisualComponentTokens.financeSurfaceStroke) }
-
-            if let footer {
-                Text(footer)
-                    .font(.footnote)
-                    .foregroundStyle(settingsSecondaryText)
+        DesignSystemSettingsSection("About", headerID: "settings.section.about") {
+            externalLink("Support", destination: supportURL, id: "settings.about.support")
+            DesignSystemSettingsRowDivider()
+            externalLink("Privacy Policy", destination: privacyPolicyURL, id: "settings.about.privacy")
+            DesignSystemSettingsRowDivider()
+            DesignSystemSettingsRow(Text("Version")) {
+                Text(appVersion)
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
-        }
-        #else
-        Section {
-            content()
-        } header: {
-            Text(title)
-        } footer: {
-            if let footer {
-                Text(footer)
-            }
-        }
-        #endif
-    }
-
-    @ViewBuilder
-    private var desktopRowDivider: some View {
-        #if os(macOS)
-        Divider()
-        #endif
-    }
-
-    private var currencyPicker: some View {
-        preferencePicker("Display Currency", selection: $displayCurrency) {
-            Text("USD").tag("USD")
-            Text("EUR").tag("EUR")
-            Text("GBP").tag("GBP")
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("settings.about.version")
         }
     }
 
-    private var appearancePicker: some View {
-        preferencePicker("Appearance", selection: $appearance) {
-            Text("System").tag("system")
-            Text("Light").tag("light")
-            Text("Dark").tag("dark")
+    private var appearanceTitle: LocalizedStringKey {
+        switch appearance {
+        case "light": "Light"
+        case "dark": "Dark"
+        default: "System"
         }
     }
 
     @ViewBuilder
-    private func preferencePicker<Choices: View>(
+    private func preferenceMenu<Choices: View>(
         _ title: LocalizedStringKey,
+        value: Text,
         selection: Binding<String>,
-        @ViewBuilder choices: () -> Choices
+        id: String,
+        @ViewBuilder choices: @escaping () -> Choices
     ) -> some View {
-        let picker = Picker(title, selection: selection, content: choices)
         #if os(macOS)
-        HStack(spacing: 12) {
-            Text(title)
-                .accessibilityHidden(true)
-            Spacer()
-            picker
+        DesignSystemSettingsRow(Text(title), titleIsAccessibilityHidden: true) {
+            Picker(title, selection: selection, content: choices)
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .accessibilityLabel(Text(title))
+                .accessibilityIdentifier(id)
         }
-        .modifier(SettingsRowLayout())
         #else
-        picker
+        Menu {
+            Picker("", selection: selection, content: choices)
+                .pickerStyle(.inline)
+        } label: {
+            DesignSystemSettingsRow(Text(title)) {
+                HStack(spacing: 6) {
+                    value.foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    accessory("chevron.up.chevron.down")
+                }
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .accessibilityLabel(Text("\(Text(title)), \(value)"))
+        .accessibilityIdentifier(id)
         #endif
     }
 
-    @ViewBuilder
     private func syncSharingLink(_ row: SettingsSyncSharingRow) -> some View {
-        let link = NavigationLink {
+        NavigationLink {
             SettingsSyncSharingDestinationView(row: row, gateway: syncSharingGateway)
         } label: {
-            syncSharingRow(row)
-        }
-        .accessibilityIdentifier(row.accessibilityIdentifier)
-        .accessibilityLabel(row.accessibilityLabel)
-        .accessibilityHint(SettingsUXCopy.navigationHint(destination: row.title))
-        #if os(macOS)
-        link.buttonStyle(.plain)
-        #else
-        link
-        #endif
-    }
-
-    @ViewBuilder
-    private func syncSharingRow(_ row: SettingsSyncSharingRow) -> some View {
-        let label = Label {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(row.title)
-                    .foregroundStyle(AccessibleColors.primaryText)
-                Text(row.detail)
-                    .font(.footnote)
-                    .foregroundStyle(settingsSecondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+            DesignSystemSettingsRow(Text(row.title), detail: Text(row.detail), systemImage: row.systemImage) {
+                accessory("chevron.forward")
             }
-        } icon: {
-            Image(systemName: row.systemImage)
-                .foregroundStyle(settingsIconColor)
-        }
-        #if os(macOS)
-        HStack {
-            label
-            Spacer()
-            Image(systemName: "chevron.right")
-                .imageScale(.small)
-                .foregroundStyle(settingsSecondaryText)
-                .accessibilityHidden(true)
-        }
-        .modifier(SettingsRowLayout())
-        #else
-        label
-        #endif
-    }
-
-    @ViewBuilder
-    private func externalLink(_ title: LocalizedStringKey, destination: URL) -> some View {
-        #if os(macOS)
-        Link(destination: destination) {
-            HStack {
-                Text(title)
-                    .foregroundStyle(AccessibleColors.primaryText)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .imageScale(.small)
-                    .foregroundStyle(settingsSecondaryText)
-                    .accessibilityHidden(true)
-            }
-            .modifier(SettingsRowLayout())
         }
         .buttonStyle(.plain)
-        #else
+        .accessibilityLabel(row.accessibilityLabel)
+        .accessibilityValue(row.detail)
+        .accessibilityHint(SettingsUXCopy.navigationHint(destination: row.title))
+        .accessibilityIdentifier(row.accessibilityIdentifier)
+    }
+
+    private func externalLink(_ title: LocalizedStringKey, destination: URL, id: String) -> some View {
         Link(destination: destination) {
-            settingsRow(title: title, value: "Open")
+            DesignSystemSettingsRow(Text(title)) {
+                accessory("arrow.up.right")
+            }
         }
-        #endif
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(title))
+        .accessibilityIdentifier(id)
     }
 
-    @ViewBuilder
-    private func settingsRow(title: LocalizedStringKey, value: String) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            Text(value)
-                .foregroundStyle(settingsSecondaryText)
-        }
-        .modifier(SettingsRowLayout())
-    }
-
-    private var settingsSecondaryText: Color {
-        #if os(macOS)
-        Color.secondary
-        #else
-        AccessibleColors.secondaryText
-        #endif
-    }
-
-    private var settingsIconColor: Color {
-        #if os(macOS)
-        Color.secondary
-        #else
-        AccessibleColors.primaryInteractive
-        #endif
+    private func accessory(_ systemImage: String) -> some View {
+        Image(systemName: systemImage)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(DesignSystemColors.link(colorScheme))
+            .accessibilityHidden(true)
     }
 
     private var appVersion: String {
@@ -312,19 +238,5 @@ private struct SettingsSyncSharingDestinationView: View {
 
     var body: some View {
         gateway.makeDestination(for: row, activeGoals: activeGoals)
-    }
-}
-
-private struct SettingsRowLayout: ViewModifier {
-    func body(content: Content) -> some View {
-        #if os(macOS)
-        content
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        #else
-        content
-        #endif
     }
 }

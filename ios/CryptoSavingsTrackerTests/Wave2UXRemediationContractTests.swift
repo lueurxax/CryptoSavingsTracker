@@ -75,6 +75,7 @@ struct Wave2UXRemediationContractTests {
             "ios/CryptoSavingsTracker/Views/Goals/GoalsListSummary.swift",
             "ios/CryptoSavingsTracker/Views/GoalDetailView.swift",
             "ios/CryptoSavingsTracker/Views/Settings/SettingsView.swift",
+            "ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemSettings.swift",
             "ios/CryptoSavingsTracker/Views/Components/AdaptiveSummaryRow.swift",
             "ios/CryptoSavingsTracker/Views/Components/EmptyGoalsView.swift",
             "ios/CryptoSavingsTracker/Views/Components/ErrorBannerView.swift"

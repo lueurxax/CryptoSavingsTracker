@@ -98,7 +98,7 @@ struct MVPContainmentContractTests {
         #expect(!settingsView.contains("refreshAllState"))
         #expect(!settingsView.contains("FamilyAccessView"))
         #expect(!settingsView.contains("LocalBridgeSyncView"))
-        #expect(settingsView.contains("settingsSection(\"Sync & Sharing\""))
+        #expect(settingsView.contains(#""Sync & Sharing", headerID: "settings.section.syncSharing""#))
         #expect(!settingsView.contains("isSyncSharingSectionEnabled"))
         #expect(!settingsView.contains("CSVExportService"))
         #expect(!settingsView.contains("MonthlyPlanningSettingsView"))
