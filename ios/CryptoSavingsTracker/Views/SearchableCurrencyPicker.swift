@@ -33,8 +33,6 @@ struct SearchableCurrencyPicker: View {
     #endif
     #endif
     
-    private static let isoFiatCurrencyCodes = Set(Locale.Currency.isoCurrencies.map(\.identifier).map { $0.uppercased() })
-    
     init(selectedCurrency: Binding<String>, pickerType: CurrencyPickerType = .crypto, titleOverride: String? = nil) {
         self._selectedCurrency = selectedCurrency
         self.pickerType = pickerType
@@ -42,119 +40,26 @@ struct SearchableCurrencyPicker: View {
     }
     
     private var fiatCurrencyInfos: [CoinInfo] {
-        let fiatCodes = currencyViewModel.supportedCurrencies.filter { Self.isoFiatCurrencyCodes.contains($0.uppercased()) }
-        return fiatCodes.map { CoinInfo(id: $0.lowercased(), symbol: $0, name: $0) }
+        CurrencySearch.fiatCoins(from: currencyViewModel.supportedCurrencies)
     }
-    
+
     private var currentSelection: CoinInfo? {
         let candidates = pickerType == .fiat ? fiatCurrencyInfos : currencyViewModel.coinInfos
         return candidates.first(where: { $0.symbol.uppercased() == selectedCurrency.uppercased() })
     }
 
     private var filteredAll: [CoinInfo] {
-        if pickerType == .fiat {
-            // For fiat currencies, we need to create fake CoinInfo objects from the strings
-            let fiatList = fiatCurrencyInfos
-            
-            if searchText.isEmpty {
-                return fiatList.sorted { $0.symbol.lowercased() < $1.symbol.lowercased() }
-            } else {
-                let searchLower = searchText.lowercased()
-                let filtered = fiatList.filter { coin in
-                    coin.symbol.localizedCaseInsensitiveContains(searchText)
-                }
-                
-                // Apply smart sorting (same algorithm as macOS)
-                return filtered.sorted { first, second in
-                    let firstSymbolMatch = first.symbol.lowercased() == searchLower
-                    let secondSymbolMatch = second.symbol.lowercased() == searchLower
-                    
-                    // Exact symbol match comes first
-                    if firstSymbolMatch && !secondSymbolMatch {
-                        return true
-                    }
-                    if secondSymbolMatch && !firstSymbolMatch {
-                        return false
-                    }
-                    
-                    // Then symbol starts with search term
-                    let firstSymbolStarts = first.symbol.lowercased().hasPrefix(searchLower)
-                    let secondSymbolStarts = second.symbol.lowercased().hasPrefix(searchLower)
-                    
-                    if firstSymbolStarts && !secondSymbolStarts {
-                        return true
-                    }
-                    if secondSymbolStarts && !firstSymbolStarts {
-                        return false
-                    }
-                    
-                    // Finally, maintain alphabetical order
-                    return first.symbol.lowercased() < second.symbol.lowercased()
-                }
-            }
-        } else {
-            // For crypto currencies, use smart sorting (same as macOS)
-            if searchText.isEmpty {
-                return currencyViewModel.coinInfos.sorted { $0.symbol.lowercased() < $1.symbol.lowercased() }
-            } else {
-                let searchLower = searchText.lowercased()
-                let filtered = currencyViewModel.coinInfos.filter { coin in
-                    coin.symbol.lowercased().contains(searchLower) ||
-                    coin.name.lowercased().contains(searchLower)
-                }
-                
-                // Apply smart sorting (same algorithm as macOS)
-                return filtered.sorted { first, second in
-                    let firstSymbolMatch = first.symbol.lowercased() == searchLower
-                    let firstNameMatch = first.name.lowercased() == searchLower
-                    let secondSymbolMatch = second.symbol.lowercased() == searchLower
-                    let secondNameMatch = second.name.lowercased() == searchLower
-                    
-                    // Exact symbol match comes first
-                    if firstSymbolMatch && !secondSymbolMatch {
-                        return true
-                    }
-                    if secondSymbolMatch && !firstSymbolMatch {
-                        return false
-                    }
-                    
-                    // Then exact name match
-                    if firstNameMatch && !secondNameMatch {
-                        return true
-                    }
-                    if secondNameMatch && !firstNameMatch {
-                        return false
-                    }
-                    
-                    // Then symbol starts with search term
-                    let firstSymbolStarts = first.symbol.lowercased().hasPrefix(searchLower)
-                    let secondSymbolStarts = second.symbol.lowercased().hasPrefix(searchLower)
-                    
-                    if firstSymbolStarts && !secondSymbolStarts {
-                        return true
-                    }
-                    if secondSymbolStarts && !firstSymbolStarts {
-                        return false
-                    }
-                    
-                    // Then name starts with search term
-                    let firstNameStarts = first.name.lowercased().hasPrefix(searchLower)
-                    let secondNameStarts = second.name.lowercased().hasPrefix(searchLower)
-                    
-                    if firstNameStarts && !secondNameStarts {
-                        return true
-                    }
-                    if secondNameStarts && !firstNameStarts {
-                        return false
-                    }
-                    
-                    // Finally, maintain alphabetical order
-                    return first.symbol.lowercased() < second.symbol.lowercased()
-                }
-            }
+        let candidates = pickerType == .fiat ? fiatCurrencyInfos : currencyViewModel.coinInfos
+        if searchText.isEmpty {
+            return candidates.sorted { $0.symbol.lowercased() < $1.symbol.lowercased() }
         }
+        return CurrencySearch.rankedMatches(
+            in: candidates,
+            query: searchText,
+            localizedSymbolOnly: pickerType == .fiat
+        )
     }
-    
+
     private var filteredCoins: [CoinInfo] {
         Array(filteredAll.prefix(visibleCount))
     }

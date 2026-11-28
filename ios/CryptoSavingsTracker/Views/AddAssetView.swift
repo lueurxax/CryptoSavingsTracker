@@ -17,8 +17,6 @@ private enum AssetKind: String, CaseIterable, Identifiable {
 }
 
 struct AddAssetView: View {
-    private static let isoFiatCurrencyCodes = Set(Locale.Currency.isoCurrencies.map(\.identifier).map { $0.uppercased() })
-
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @StateObject private var currencyViewModel = CurrencyViewModel()
@@ -68,74 +66,10 @@ struct AddAssetView: View {
     }
     
     private var filteredCurrencies: [CoinInfo] {
-        let candidates: [CoinInfo]
-        if assetKind == .fiat {
-            let fiatCodes = currencyViewModel.supportedCurrencies.filter {
-                Self.isoFiatCurrencyCodes.contains($0.uppercased())
-            }
-            candidates = fiatCodes.map { CoinInfo(id: $0.lowercased(), symbol: $0, name: $0) }
-        } else {
-            candidates = currencyViewModel.coinInfos
-        }
-
-        if currencySearchText.isEmpty {
-            return candidates
-        }
-
-        let searchLower = currencySearchText.lowercased()
-        let filtered = candidates.filter { coin in
-            coin.symbol.lowercased().contains(searchLower) ||
-            coin.name.lowercased().contains(searchLower)
-        }
-
-        // Sort with exact matches first
-        return filtered.sorted { first, second in
-            let firstSymbolMatch = first.symbol.lowercased() == searchLower
-            let firstNameMatch = first.name.lowercased() == searchLower
-            let secondSymbolMatch = second.symbol.lowercased() == searchLower
-            let secondNameMatch = second.name.lowercased() == searchLower
-
-            // Exact symbol match comes first
-            if firstSymbolMatch && !secondSymbolMatch {
-                return true
-            }
-            if secondSymbolMatch && !firstSymbolMatch {
-                return false
-            }
-
-            // Then exact name match
-            if firstNameMatch && !secondNameMatch {
-                return true
-            }
-            if secondNameMatch && !firstNameMatch {
-                return false
-            }
-
-            // Then symbol starts with search term
-            let firstSymbolStarts = first.symbol.lowercased().hasPrefix(searchLower)
-            let secondSymbolStarts = second.symbol.lowercased().hasPrefix(searchLower)
-
-            if firstSymbolStarts && !secondSymbolStarts {
-                return true
-            }
-            if secondSymbolStarts && !firstSymbolStarts {
-                return false
-            }
-
-            // Then name starts with search term
-            let firstNameStarts = first.name.lowercased().hasPrefix(searchLower)
-            let secondNameStarts = second.name.lowercased().hasPrefix(searchLower)
-
-            if firstNameStarts && !secondNameStarts {
-                return true
-            }
-            if secondNameStarts && !firstNameStarts {
-                return false
-            }
-
-            // Finally, maintain alphabetical order
-            return first.symbol.lowercased() < second.symbol.lowercased()
-        }
+        let candidates = assetKind == .fiat
+            ? CurrencySearch.fiatCoins(from: currencyViewModel.supportedCurrencies)
+            : currencyViewModel.coinInfos
+        return CurrencySearch.rankedMatches(in: candidates, query: currencySearchText)
     }
 
     private var trackingStatusGuide: some View {
