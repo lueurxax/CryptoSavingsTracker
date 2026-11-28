@@ -362,7 +362,7 @@ struct BridgeImportValidationServiceTests {
             capabilityManifest: .current(),
             signingService: signingService
         )
-        let editedSnapshot = try makeEditedSnapshot(from: baseSnapshot)
+        let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot, includeExecutionHistory: false)
         let package = try reSign(
             SignedImportPackage(
                 packageID: "",
@@ -536,60 +536,6 @@ private func reSign(
         signedAt: canonicalPackage.signedAt,
         signature: signature
     )
-}
-
-@MainActor
-private func makeEditedSnapshot(from baseSnapshot: SnapshotEnvelope) throws -> SnapshotEnvelope {
-    let newAssetID = UUID()
-    let newAsset = BridgeAssetSnapshot(
-        id: newAssetID,
-        recordState: .active,
-        currency: "ETH",
-        address: "0xbridge000000000000000000000000000000000001",
-        chainId: "eth"
-    )
-    let newTransaction = BridgeTransactionSnapshot(
-        id: UUID(),
-        recordState: .active,
-        assetId: newAssetID,
-        amount: 1.25,
-        date: Date(timeIntervalSince1970: 1_700_000_000),
-        sourceRawValue: TransactionSource.manual.rawValue,
-        externalId: "bridge-import-transaction",
-        counterparty: "Bridge Import",
-        comment: "Applied from signed bridge package"
-    )
-
-    let assets = (baseSnapshot.assets + [newAsset]).sorted { $0.id.uuidString < $1.id.uuidString }
-    let transactions = (baseSnapshot.transactions + [newTransaction]).sorted { $0.id.uuidString < $1.id.uuidString }
-    let manifest = SnapshotManifest(
-        snapshotID: baseSnapshot.manifest.snapshotID,
-        canonicalEncodingVersion: baseSnapshot.manifest.canonicalEncodingVersion,
-        snapshotSchemaVersion: baseSnapshot.manifest.snapshotSchemaVersion,
-        exportedAt: baseSnapshot.manifest.exportedAt,
-        appModelSchemaVersion: baseSnapshot.manifest.appModelSchemaVersion,
-        entityCounts: [
-            BridgeEntityCount(name: "Goal", count: baseSnapshot.goals.count),
-            BridgeEntityCount(name: "Asset", count: assets.count),
-            BridgeEntityCount(name: "Transaction", count: transactions.count),
-            BridgeEntityCount(name: "AssetAllocation", count: baseSnapshot.assetAllocations.count),
-            BridgeEntityCount(name: "AllocationHistory", count: baseSnapshot.allocationHistories.count),
-            BridgeEntityCount(name: "MonthlyPlan", count: baseSnapshot.monthlyPlans.count),
-            BridgeEntityCount(name: "MonthlyExecutionRecord", count: baseSnapshot.monthlyExecutionRecords.count)
-        ],
-        baseDatasetFingerprint: ""
-    )
-
-    return try SnapshotEnvelope(
-        manifest: manifest,
-        goals: baseSnapshot.goals,
-        assets: assets,
-        transactions: transactions,
-        assetAllocations: baseSnapshot.assetAllocations,
-        allocationHistories: baseSnapshot.allocationHistories,
-        monthlyPlans: baseSnapshot.monthlyPlans,
-        monthlyExecutionRecords: baseSnapshot.monthlyExecutionRecords
-    ).withComputedFingerprint()
 }
 
 final class TestBridgePackageSigningService: BridgePackageSigning {

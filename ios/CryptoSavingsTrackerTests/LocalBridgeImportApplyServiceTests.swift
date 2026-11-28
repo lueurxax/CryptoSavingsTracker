@@ -8,58 +8,12 @@ import Testing
 struct LocalBridgeImportApplyServiceTests {
     @Test("Controller can load a signed package, surface review, and record approval")
     func controllerLoadsPackageAndApprovesReview() throws {
-        let runtimeController = try makePhase2BridgeRuntimeController()
-        let context = runtimeController.activeMainContext
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = Phase2BridgeSigningService()
-        let trustedDevice = signingService.makeTrustedDevice(displayName: "Bridge Mac")
-        let exportService = LocalBridgeSnapshotExportService(
-            persistenceController: runtimeController,
-            capabilityManifest: .current()
-        )
-        let validationService = LocalBridgeImportValidationService(
-            snapshotExportService: exportService,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let trustStore = Phase2BridgeTrustStore(devices: [trustedDevice])
-        let identityStore = LocalBridgeIdentityStore()
-        let importApplyService = LocalBridgeImportApplyService(
-            persistenceController: runtimeController,
-            snapshotExportService: exportService,
-            validationService: validationService,
-            receiptStore: InMemoryBridgeImportReceiptStore()
-        )
-        let artifactRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: artifactRoot, withIntermediateDirectories: true)
-        let artifactStore = LocalBridgeArtifactStore(appSupportURL: artifactRoot)
-        let controller = LocalBridgeSyncController(
-            trustStore: trustStore,
-            identityStore: identityStore,
-            snapshotExportService: exportService,
-            importValidationService: validationService,
-            importApplyService: importApplyService,
-            artifactStore: artifactStore,
-            workspaceStore: LocalBridgeTransientWorkspaceStore(appSupportURL: artifactRoot)
-        )
-
-        let baseSnapshot = try exportService.exportAuthoritativeSnapshot()
-        let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot)
-        let package = try makePhase2BridgeSignedPackage(
-            from: editedSnapshot,
-            baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
-            trustedDevice: trustedDevice,
-            signingService: signingService
-        )
-        let packageURL = artifactRoot.appendingPathComponent("bridge-import.json")
-        try package.canonicalEncodingData().write(to: packageURL, options: .atomic)
+        let (controller, packageURL, packageID, _) = try makeControllerImportFixture(fileName: "bridge-import.json")
 
         controller.loadImportPackage(from: packageURL)
 
         #expect(controller.latestImportArtifact != nil)
-        #expect(controller.importReviewStatus.reviewSummaryDTO?.package.packageID == package.packageID)
+        #expect(controller.importReviewStatus.reviewSummaryDTO?.package.packageID == packageID)
         #expect(controller.importReviewStatus.validationStatus != .failed)
         #expect(controller.pendingAction == LocalBridgePendingAction.reviewImport)
 
@@ -69,59 +23,13 @@ struct LocalBridgeImportApplyServiceTests {
         #expect(controller.pendingAction == .syncNow)
         #expect(controller.lastSyncOutcome == .succeeded)
         #expect(controller.sessionState.transportState == .importApplied)
-        #expect(controller.sessionState.lastImportedPackageID == package.packageID)
+        #expect(controller.sessionState.lastImportedPackageID == packageID)
         #expect(controller.operatorMessage?.contains("approved") == true)
     }
 
     @Test("Controller reject returns bridge flow to sync-now state without mutation")
     func controllerRejectsPackageAndClearsReviewRequirement() throws {
-        let runtimeController = try makePhase2BridgeRuntimeController()
-        let context = runtimeController.activeMainContext
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = Phase2BridgeSigningService()
-        let trustedDevice = signingService.makeTrustedDevice(displayName: "Bridge Mac")
-        let exportService = LocalBridgeSnapshotExportService(
-            persistenceController: runtimeController,
-            capabilityManifest: .current()
-        )
-        let validationService = LocalBridgeImportValidationService(
-            snapshotExportService: exportService,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let trustStore = Phase2BridgeTrustStore(devices: [trustedDevice])
-        let identityStore = LocalBridgeIdentityStore()
-        let importApplyService = LocalBridgeImportApplyService(
-            persistenceController: runtimeController,
-            snapshotExportService: exportService,
-            validationService: validationService,
-            receiptStore: InMemoryBridgeImportReceiptStore()
-        )
-        let artifactRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: artifactRoot, withIntermediateDirectories: true)
-        let artifactStore = LocalBridgeArtifactStore(appSupportURL: artifactRoot)
-        let controller = LocalBridgeSyncController(
-            trustStore: trustStore,
-            identityStore: identityStore,
-            snapshotExportService: exportService,
-            importValidationService: validationService,
-            importApplyService: importApplyService,
-            artifactStore: artifactStore,
-            workspaceStore: LocalBridgeTransientWorkspaceStore(appSupportURL: artifactRoot)
-        )
-
-        let baseSnapshot = try exportService.exportAuthoritativeSnapshot()
-        let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot)
-        let package = try makePhase2BridgeSignedPackage(
-            from: editedSnapshot,
-            baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
-            trustedDevice: trustedDevice,
-            signingService: signingService
-        )
-        let packageURL = artifactRoot.appendingPathComponent("bridge-import-reject.json")
-        try package.canonicalEncodingData().write(to: packageURL, options: .atomic)
+        let (controller, packageURL, _, _) = try makeControllerImportFixture(fileName: "bridge-import-reject.json")
 
         controller.loadImportPackage(from: packageURL)
         #expect(controller.pendingAction == .reviewImport)
@@ -139,59 +47,13 @@ struct LocalBridgeImportApplyServiceTests {
 
     @Test("Revoking trust invalidates the loaded import package from that device")
     func revokeTrustInvalidatesLoadedPackage() throws {
-        let runtimeController = try makePhase2BridgeRuntimeController()
-        let context = runtimeController.activeMainContext
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = Phase2BridgeSigningService()
-        let trustedDevice = signingService.makeTrustedDevice(displayName: "Bridge Mac")
-        let exportService = LocalBridgeSnapshotExportService(
-            persistenceController: runtimeController,
-            capabilityManifest: .current()
-        )
-        let validationService = LocalBridgeImportValidationService(
-            snapshotExportService: exportService,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let trustStore = Phase2BridgeTrustStore(devices: [trustedDevice])
-        let identityStore = LocalBridgeIdentityStore()
-        let importApplyService = LocalBridgeImportApplyService(
-            persistenceController: runtimeController,
-            snapshotExportService: exportService,
-            validationService: validationService,
-            receiptStore: InMemoryBridgeImportReceiptStore()
-        )
-        let artifactRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: artifactRoot, withIntermediateDirectories: true)
-        let artifactStore = LocalBridgeArtifactStore(appSupportURL: artifactRoot)
-        let controller = LocalBridgeSyncController(
-            trustStore: trustStore,
-            identityStore: identityStore,
-            snapshotExportService: exportService,
-            importValidationService: validationService,
-            importApplyService: importApplyService,
-            artifactStore: artifactStore,
-            workspaceStore: LocalBridgeTransientWorkspaceStore(appSupportURL: artifactRoot)
-        )
-
-        let baseSnapshot = try exportService.exportAuthoritativeSnapshot()
-        let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot)
-        let package = try makePhase2BridgeSignedPackage(
-            from: editedSnapshot,
-            baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
-            trustedDevice: trustedDevice,
-            signingService: signingService
-        )
-        let packageURL = artifactRoot.appendingPathComponent("bridge-import-revoke.json")
-        try package.canonicalEncodingData().write(to: packageURL, options: .atomic)
+        let (controller, packageURL, _, trustedDeviceID) = try makeControllerImportFixture(fileName: "bridge-import-revoke.json")
 
         controller.loadImportPackage(from: packageURL)
         #expect(controller.latestImportArtifact != nil)
         #expect(controller.hasLoadedImportPackage)
 
-        controller.revokeTrust(deviceID: trustedDevice.id)
+        controller.revokeTrust(deviceID: trustedDeviceID)
 
         #expect(controller.latestImportArtifact == nil)
         #expect(controller.hasLoadedImportPackage == false)
@@ -201,54 +63,10 @@ struct LocalBridgeImportApplyServiceTests {
 
     @Test("Drifted package is rejected before import review opens")
     func driftedPackageRejectedBeforeReview() throws {
-        let runtimeController = try makePhase2BridgeRuntimeController()
-        let context = runtimeController.activeMainContext
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = Phase2BridgeSigningService()
-        let trustedDevice = signingService.makeTrustedDevice(displayName: "Bridge Mac")
-        let exportService = LocalBridgeSnapshotExportService(
-            persistenceController: runtimeController,
-            capabilityManifest: .current()
+        let (controller, packageURL, _, _) = try makeControllerImportFixture(
+            fileName: "bridge-import-drift.json",
+            transformBaseFingerprint: { "stale-\($0)" }
         )
-        let validationService = LocalBridgeImportValidationService(
-            snapshotExportService: exportService,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let trustStore = Phase2BridgeTrustStore(devices: [trustedDevice])
-        let identityStore = LocalBridgeIdentityStore()
-        let importApplyService = LocalBridgeImportApplyService(
-            persistenceController: runtimeController,
-            snapshotExportService: exportService,
-            validationService: validationService,
-            receiptStore: InMemoryBridgeImportReceiptStore()
-        )
-        let artifactRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: artifactRoot, withIntermediateDirectories: true)
-        let artifactStore = LocalBridgeArtifactStore(appSupportURL: artifactRoot)
-        let controller = LocalBridgeSyncController(
-            trustStore: trustStore,
-            identityStore: identityStore,
-            snapshotExportService: exportService,
-            importValidationService: validationService,
-            importApplyService: importApplyService,
-            artifactStore: artifactStore,
-            workspaceStore: LocalBridgeTransientWorkspaceStore(appSupportURL: artifactRoot)
-        )
-
-        let baseSnapshot = try exportService.exportAuthoritativeSnapshot()
-        let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot)
-        let staleBaseFingerprint = "stale-\(baseSnapshot.manifest.baseDatasetFingerprint)"
-        let package = try makePhase2BridgeSignedPackage(
-            from: editedSnapshot,
-            baseDatasetFingerprint: staleBaseFingerprint,
-            trustedDevice: trustedDevice,
-            signingService: signingService
-        )
-        let packageURL = artifactRoot.appendingPathComponent("bridge-import-drift.json")
-        try package.canonicalEncodingData().write(to: packageURL, options: .atomic)
 
         controller.loadImportPackage(from: packageURL)
 
@@ -334,7 +152,7 @@ struct LocalBridgeImportApplyServiceTests {
         )
 
         let baseSnapshot = try exportService.exportSnapshot(from: ModelContext(container))
-        let editedSnapshot = try makeEditedSnapshot(from: baseSnapshot)
+        let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot)
         let package = try makeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
@@ -776,7 +594,7 @@ struct LocalBridgeImportApplyServiceTests {
         )
 
         let baseSnapshot = try exportService.exportSnapshot(from: ModelContext(container))
-        let editedSnapshot = try makeEditedSnapshot(from: baseSnapshot)
+        let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot)
         let package = try makeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
@@ -1324,6 +1142,65 @@ struct LocalBridgeImportApplyServiceTests {
         #expect(finalSnapshot.goals.allSatisfy { $0.completionSnapshotData == nil })
     }
 
+    private func makeControllerImportFixture(
+        fileName: String,
+        transformBaseFingerprint: (String) -> String = { $0 }
+    ) throws -> (
+        controller: LocalBridgeSyncController,
+        packageURL: URL,
+        packageID: String,
+        trustedDeviceID: UUID
+    ) {
+        let runtimeController = try makePhase2BridgeRuntimeController()
+        let context = runtimeController.activeMainContext
+        _ = try TestDataFactory.createFullCutoverTestData(in: context)
+
+        let signingService = Phase2BridgeSigningService()
+        let trustedDevice = signingService.makeTrustedDevice(displayName: "Bridge Mac")
+        let exportService = LocalBridgeSnapshotExportService(
+            persistenceController: runtimeController,
+            capabilityManifest: .current()
+        )
+        let validationService = LocalBridgeImportValidationService(
+            snapshotExportService: exportService,
+            capabilityManifest: .current(),
+            signingService: signingService
+        )
+        let trustStore = Phase2BridgeTrustStore(devices: [trustedDevice])
+        let identityStore = LocalBridgeIdentityStore()
+        let importApplyService = LocalBridgeImportApplyService(
+            persistenceController: runtimeController,
+            snapshotExportService: exportService,
+            validationService: validationService,
+            receiptStore: InMemoryBridgeImportReceiptStore()
+        )
+        let artifactRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: artifactRoot, withIntermediateDirectories: true)
+        let artifactStore = LocalBridgeArtifactStore(appSupportURL: artifactRoot)
+        let controller = LocalBridgeSyncController(
+            trustStore: trustStore,
+            identityStore: identityStore,
+            snapshotExportService: exportService,
+            importValidationService: validationService,
+            importApplyService: importApplyService,
+            artifactStore: artifactStore,
+            workspaceStore: LocalBridgeTransientWorkspaceStore(appSupportURL: artifactRoot)
+        )
+
+        let baseSnapshot = try exportService.exportAuthoritativeSnapshot()
+        let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot)
+        let package = try makePhase2BridgeSignedPackage(
+            from: editedSnapshot,
+            baseDatasetFingerprint: transformBaseFingerprint(baseSnapshot.manifest.baseDatasetFingerprint),
+            trustedDevice: trustedDevice,
+            signingService: signingService
+        )
+        let packageURL = artifactRoot.appendingPathComponent(fileName)
+        try package.canonicalEncodingData().write(to: packageURL, options: .atomic)
+        return (controller, packageURL, package.packageID, trustedDevice.id)
+    }
+
     private func approved(_ review: BridgeImportReviewStatus) -> BridgeImportReviewStatus {
         var approvedReview = review
         approvedReview.operatorDecision = .approved
@@ -1386,65 +1263,6 @@ struct LocalBridgeImportApplyServiceTests {
             completedExecutions: snapshot.completedExecutions,
             executionSnapshots: snapshot.executionSnapshots,
             completionEvents: snapshot.completionEvents
-        ).withComputedFingerprint()
-    }
-
-    private func makeEditedSnapshot(from baseSnapshot: SnapshotEnvelope) throws -> SnapshotEnvelope {
-        let newAssetID = UUID()
-        let newAsset = BridgeAssetSnapshot(
-            id: newAssetID,
-            recordState: .active,
-            currency: "ETH",
-            address: "0xbridge000000000000000000000000000000000001",
-            chainId: "eth"
-        )
-        let newTransaction = BridgeTransactionSnapshot(
-            id: UUID(),
-            recordState: .active,
-            assetId: newAssetID,
-            amount: 1.25,
-            date: Date(timeIntervalSince1970: 1_700_000_000),
-            sourceRawValue: TransactionSource.manual.rawValue,
-            externalId: "bridge-import-transaction",
-            counterparty: "Bridge Import",
-            comment: "Applied from signed bridge package"
-        )
-
-        let assets = (baseSnapshot.assets + [newAsset]).sorted { $0.id.uuidString < $1.id.uuidString }
-        let transactions = (baseSnapshot.transactions + [newTransaction]).sorted { $0.id.uuidString < $1.id.uuidString }
-        let manifest = SnapshotManifest(
-            snapshotID: baseSnapshot.manifest.snapshotID,
-            canonicalEncodingVersion: baseSnapshot.manifest.canonicalEncodingVersion,
-            snapshotSchemaVersion: baseSnapshot.manifest.snapshotSchemaVersion,
-            exportedAt: baseSnapshot.manifest.exportedAt,
-            appModelSchemaVersion: baseSnapshot.manifest.appModelSchemaVersion,
-            entityCounts: [
-                BridgeEntityCount(name: "Goal", count: baseSnapshot.goals.count),
-                BridgeEntityCount(name: "Asset", count: assets.count),
-                BridgeEntityCount(name: "Transaction", count: transactions.count),
-                BridgeEntityCount(name: "AssetAllocation", count: baseSnapshot.assetAllocations.count),
-                BridgeEntityCount(name: "AllocationHistory", count: baseSnapshot.allocationHistories.count),
-                BridgeEntityCount(name: "MonthlyPlan", count: baseSnapshot.monthlyPlans.count),
-                BridgeEntityCount(name: "MonthlyExecutionRecord", count: baseSnapshot.monthlyExecutionRecords.count),
-                BridgeEntityCount(name: "CompletedExecution", count: baseSnapshot.completedExecutions.count),
-                BridgeEntityCount(name: "ExecutionSnapshot", count: baseSnapshot.executionSnapshots.count),
-                BridgeEntityCount(name: "CompletionEvent", count: baseSnapshot.completionEvents.count)
-            ],
-            baseDatasetFingerprint: ""
-        )
-
-        return try SnapshotEnvelope(
-            manifest: manifest,
-            goals: baseSnapshot.goals,
-            assets: assets,
-            transactions: transactions,
-            assetAllocations: baseSnapshot.assetAllocations,
-            allocationHistories: baseSnapshot.allocationHistories,
-            monthlyPlans: baseSnapshot.monthlyPlans,
-            monthlyExecutionRecords: baseSnapshot.monthlyExecutionRecords,
-            completedExecutions: baseSnapshot.completedExecutions,
-            executionSnapshots: baseSnapshot.executionSnapshots,
-            completionEvents: baseSnapshot.completionEvents
         ).withComputedFingerprint()
     }
 

@@ -102,12 +102,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
                     participants: []
                 )
             )
-        let goal = Goal(
-            name: "School Fund",
-            currency: "USD",
-            targetAmount: 1_500,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("School Fund", targetAmount: 1_500)
         let coordinator = makeCoordinator(
             cloudSync: cloudSync,
             telemetry: telemetry,
@@ -134,12 +129,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
     func testShareAllGoalsTracksCreateFailureTelemetryWhenCloudSyncIsMissing() async {
         let telemetry = RecordingFamilyShareTelemetryTracker()
         let coordinator = makeCoordinator(telemetry: telemetry)
-        let goal = Goal(
-            name: "School Fund",
-            currency: "USD",
-            targetAmount: 1_500,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("School Fund", targetAmount: 1_500)
 
         await coordinator.shareAllGoals([goal])
 
@@ -156,28 +146,10 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
             ).projectionPayload
         )
         let cloudSync = StubFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: FamilyShareOwnerViewState(
-                    namespaceID: ownerNamespaceID,
-                    lifecycleState: .sharedActive,
-                    participantCount: 1,
-                    pendingParticipantCount: 0,
-                    activeParticipantCount: 1,
-                    revokedParticipantCount: 0,
-                    failedParticipantCount: 0,
-                    summaryCopy: "Shared goals are active.",
-                    primaryActionCopy: "Manage Participants"
-                ),
-                participants: []
-            ),
+            ownerSnapshot: makeActiveOwnerSnapshot(namespaceID: ownerNamespaceID, activeParticipantCount: 1),
             publishedPayloads: [lastGoodPayload]
         )
-        let goal = Goal(
-            name: "School Fund",
-            currency: "USD",
-            targetAmount: 1_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("School Fund", targetAmount: 1_000)
         let asset = Asset(currency: "BTC")
         let transaction = Transaction(amount: 300, asset: asset)
         let allocation = AssetAllocation(asset: asset, goal: goal, amount: 300)
@@ -211,28 +183,10 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
             ).projectionPayload
         )
         let cloudSync = StubFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: FamilyShareOwnerViewState(
-                    namespaceID: ownerNamespaceID,
-                    lifecycleState: .sharedActive,
-                    participantCount: 1,
-                    pendingParticipantCount: 0,
-                    activeParticipantCount: 1,
-                    revokedParticipantCount: 0,
-                    failedParticipantCount: 0,
-                    summaryCopy: "Shared goals are active.",
-                    primaryActionCopy: "Manage Participants"
-                ),
-                participants: []
-            ),
+            ownerSnapshot: makeActiveOwnerSnapshot(namespaceID: ownerNamespaceID, activeParticipantCount: 1),
             publishedPayloads: [lastGoodPayload]
         )
-        let goal = Goal(
-            name: "School Fund",
-            currency: "USD",
-            targetAmount: 1_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("School Fund", targetAmount: 1_000)
         let asset = Asset(currency: "USD")
         let allocation = AssetAllocation(asset: asset, goal: goal, amount: 300)
         goal.allocations = [allocation]
@@ -256,12 +210,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testExistingShareStartupFetchesEveryRequiredRatePair() async {
         let ownerNamespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let goal = Goal(
-            name: "Diversified Fund",
-            currency: "USD",
-            targetAmount: 50_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("Diversified Fund", targetAmount: 50_000)
         let bitcoin = Asset(currency: "BTC")
         let ether = Asset(currency: "ETH")
         let bitcoinAllocation = AssetAllocation(asset: bitcoin, goal: goal, amount: 1)
@@ -292,18 +241,9 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testRevokedOwnerCannotBeRepublishedByParticipantOrMutationEvents() async {
         let ownerNamespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let activeSnapshot = FamilyShareOwnerShareSnapshot(
-            ownerState: FamilyShareOwnerViewState(
-                namespaceID: ownerNamespaceID,
-                lifecycleState: .sharedActive,
-                participantCount: 1,
-                pendingParticipantCount: 0,
-                activeParticipantCount: 1,
-                revokedParticipantCount: 0,
-                failedParticipantCount: 0,
-                summaryCopy: "Shared goals are active.",
-                primaryActionCopy: "Manage Participants"
-            ),
+        let activeSnapshot = makeActiveOwnerSnapshot(
+            namespaceID: ownerNamespaceID,
+            activeParticipantCount: 1,
             participants: [
                 FamilyShareParticipantSnapshot(
                     id: "participant",
@@ -315,12 +255,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
                 )
             ]
         )
-        let goal = Goal(
-            name: "School Fund",
-            currency: "USD",
-            targetAmount: 1_500,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("School Fund", targetAmount: 1_500)
         let cloudSync = StubFamilyShareCloudSync(ownerSnapshot: activeSnapshot)
         let coordinator = makeCoordinator(
             cloudSync: cloudSync,
@@ -368,35 +303,14 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testLateInFlightPublishIsCompensatedAfterOwnerRevokesShare() async throws {
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-a"
         )
-        let initialState = FamilyShareSeededNamespaceState(
-            ownerDisplayName: seededFixture.ownerDisplayName,
-            ownerState: seededFixture.ownerState,
-            inviteeState: seededFixture.inviteeState,
-            projectionPayload: initialPayload
-        )
-        try registry.seed(initialState)
 
-        let goal = Goal(
-            name: "Late publish B",
-            currency: "USD",
-            targetAmount: 2_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("Late publish B", targetAmount: 2_000)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload
         )
         let coordinator = makeCoordinator(
@@ -457,40 +371,18 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testFailedLatePublishCompensationPersistsRevocationUntilRelaunchRetryAcknowledges() async throws {
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-a"
-        )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
         )
 
         let suiteName = "FamilyShareRevocationRecovery.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         let tombstoneStore = FamilyShareRevocationTombstoneStore(defaults: defaults)
-        let goal = Goal(
-            name: "Late publish requiring durable revoke",
-            currency: "USD",
-            targetAmount: 3_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("Late publish requiring durable revoke", targetAmount: 3_000)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload,
             failingRevokeCalls: [2]
         )
@@ -554,23 +446,9 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testPendingRevocationRetriesOnForegroundAndBackoffUntilRemoteAcknowledges() async throws {
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-a"
-        )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
         )
 
         let suiteName = "FamilyShareRevocationLiveRetry.\(UUID().uuidString)"
@@ -584,10 +462,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         retryScheduled.expectedFulfillmentCount = 2
         let retryScheduler = ManualFamilyShareRetryScheduler(retryScheduled: retryScheduled)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload,
             failingRevokeCalls: [1, 2]
         )
@@ -649,23 +524,9 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
 
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-fresh-reshare"
-        )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
         )
 
         let suiteName = "FamilyShareFreshReshareRecovery.\(UUID().uuidString)"
@@ -677,10 +538,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         let tombstoneStore = FamilyShareRevocationTombstoneStore(defaults: defaults)
         let dirtyStore = FamilyShareDirtyStateStore(defaults: defaults)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload,
             failingRevokeCalls: [1],
             suspendFirstPublish: false
@@ -700,12 +558,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         XCTAssertTrue(tombstoneStore.isPending(namespaceKey: namespaceID.namespaceKey))
         XCTAssertEqual(cloudSync.revokeCallCount, 1)
 
-        let freshGoal = Goal(
-            name: "Fresh post-revoke share",
-            currency: "USD",
-            targetAmount: 21_000,
-            deadline: Date().addingTimeInterval(86_400 * 120)
-        )
+        let freshGoal = makeUSDGoal("Fresh post-revoke share", targetAmount: 21_000, daysUntilDeadline: 120)
         await coordinator.shareAllGoals([freshGoal])
 
         XCTAssertEqual(cloudSync.revokeCallCount, 2)
@@ -725,23 +578,9 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testFreshReshareFailureDoesNotAutoShareAfterLaterTombstoneRecovery() async throws {
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-failed-fresh-reshare"
-        )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
         )
 
         let suiteName = "FamilyShareFreshReshareFailure.\(UUID().uuidString)"
@@ -754,10 +593,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         let dirtyStore = FamilyShareDirtyStateStore(defaults: defaults)
         let retryScheduler = ManualFamilyShareRetryScheduler()
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload,
             failingRevokeCalls: [1, 2],
             suspendFirstPublish: false
@@ -775,12 +611,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         await coordinator.waitForInitialRefreshForTesting()
         await coordinator.revokeOwnerShare()
 
-        let freshGoal = Goal(
-            name: "Must require another explicit tap",
-            currency: "USD",
-            targetAmount: 22_000,
-            deadline: Date().addingTimeInterval(86_400 * 120)
-        )
+        let freshGoal = makeUSDGoal("Must require another explicit tap", targetAmount: 22_000, daysUntilDeadline: 120)
         await coordinator.shareAllGoals([freshGoal])
 
         XCTAssertEqual(cloudSync.revokeCallCount, 2)
@@ -803,35 +634,13 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testExplicitReshareWaitsForSuspendedOriginalRevokeBeforePublishing() async throws {
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-revoke"
         )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
-        )
-        let resharedGoal = Goal(
-            name: "Re-share after suspended revoke",
-            currency: "USD",
-            targetAmount: 4_500,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let resharedGoal = makeUSDGoal("Re-share after suspended revoke", targetAmount: 4_500)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload,
             suspendFirstRevoke: true,
             suspendFirstPublish: false
@@ -885,40 +694,18 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testExplicitReshareWaitsForInFlightRevokedPublicationToBeCompensated() async throws {
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-a"
-        )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
         )
 
         let suiteName = "FamilyShareRevocationReshare.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         let tombstoneStore = FamilyShareRevocationTombstoneStore(defaults: defaults)
-        let goal = Goal(
-            name: "Re-share after revoke",
-            currency: "USD",
-            targetAmount: 4_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("Re-share after revoke", targetAmount: 4_000)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload
         )
         let coordinator = makeCoordinator(
@@ -967,40 +754,18 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testEquivalentExplicitReshareAfterRevokeStartsANewShareGeneration() async throws {
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-a"
-        )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
         )
 
         let suiteName = "FamilyShareExplicitRevocationReshare.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         let tombstoneStore = FamilyShareRevocationTombstoneStore(defaults: defaults)
-        let goal = Goal(
-            name: "Explicit re-share after revoke",
-            currency: "USD",
-            targetAmount: 4_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("Explicit re-share after revoke", targetAmount: 4_000)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload
         )
         let coordinator = makeCoordinator(
@@ -1043,35 +808,13 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testOverlappingExplicitShareRequestsSerializeBeforePreparingOrRevoking() async throws {
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-a"
         )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
-        )
-        let goal = Goal(
-            name: "Double explicit share",
-            currency: "USD",
-            targetAmount: 5_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("Double explicit share", targetAmount: 5_000)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload
         )
         let coordinator = makeCoordinator(
@@ -1126,41 +869,14 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
 
     func testOverlappingMixedExplicitShareIntentsPreserveFIFOOrder() async throws {
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-mixed-intents"
         )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
-        )
-        let intentX = Goal(
-            name: "Intent X",
-            currency: "USD",
-            targetAmount: 5_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
-        let intentY = Goal(
-            name: "Intent Y",
-            currency: "USD",
-            targetAmount: 7_500,
-            deadline: Date().addingTimeInterval(86_400 * 120)
-        )
+        let intentX = makeUSDGoal("Intent X", targetAmount: 5_000)
+        let intentY = makeUSDGoal("Intent Y", targetAmount: 7_500, daysUntilDeadline: 120)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload
         )
         let coordinator = makeCoordinator(
@@ -1214,41 +930,14 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
 
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-queued-mutation"
         )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
-        )
-        let blockingX = Goal(
-            name: "Blocking X",
-            currency: "USD",
-            targetAmount: 5_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
-        let queuedY = Goal(
-            name: "Queued Y",
-            currency: "USD",
-            targetAmount: 7_500,
-            deadline: Date().addingTimeInterval(86_400 * 120)
-        )
+        let blockingX = makeUSDGoal("Blocking X", targetAmount: 5_000)
+        let queuedY = makeUSDGoal("Queued Y", targetAmount: 7_500, daysUntilDeadline: 120)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload
         )
         let coordinator = makeCoordinator(
@@ -1330,35 +1019,13 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
         let dirtyStore = FamilyShareDirtyStateStore(defaults: dirtyDefaults)
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-precommit-marker"
         )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
-        )
-        let goal = Goal(
-            name: "Call-time durable goal",
-            currency: "USD",
-            targetAmount: 14_000,
-            deadline: Date().addingTimeInterval(86_400 * 120)
-        )
+        let goal = makeUSDGoal("Call-time durable goal", targetAmount: 14_000, daysUntilDeadline: 120)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload
         )
         let coordinator = makeCoordinator(
@@ -1424,12 +1091,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
                 participants: []
             )
         )
-        let explicitGoal = Goal(
-            name: "Call-time goal",
-            currency: "USD",
-            targetAmount: 12_500,
-            deadline: Date().addingTimeInterval(86_400 * 120)
-        )
+        let explicitGoal = makeUSDGoal("Call-time goal", targetAmount: 12_500, daysUntilDeadline: 120)
         let providerError = NSError(
             domain: "FamilyShareAcceptanceCoordinatorTests",
             code: 41,
@@ -1474,46 +1136,14 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         let dirtyStore = FamilyShareDirtyStateStore(defaults: dirtyDefaults)
         let autoRepublishScheduler = ManualFamilyShareAutoRepublishScheduler()
 
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-inactive-catch-up"
         )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
-        )
-        let inactiveOwnerState = FamilyShareOwnerViewState(
-            namespaceID: namespaceID,
-            lifecycleState: .notShared,
-            participantCount: 0,
-            pendingParticipantCount: 0,
-            activeParticipantCount: 0,
-            revokedParticipantCount: 0,
-            failedParticipantCount: 0,
-            summaryCopy: "Not currently shared.",
-            primaryActionCopy: "Share with Family"
-        )
-        let goal = Goal(
-            name: "Call-time goal",
-            currency: "USD",
-            targetAmount: 8_000,
-            deadline: Date().addingTimeInterval(86_400 * 120)
-        )
+        let inactiveSnapshot = makeInactiveOwnerSnapshot(namespaceID: namespaceID)
+        let goal = makeUSDGoal("Call-time goal", targetAmount: 8_000, daysUntilDeadline: 120)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: inactiveOwnerState,
-                participants: []
-            ),
+            ownerSnapshot: inactiveSnapshot,
             remotePayload: initialPayload
         )
         let coordinator = makeCoordinator(
@@ -1546,12 +1176,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
             "An inactive lifecycle guard must persist the pending catch-up."
         )
 
-        cloudSync.setOwnerSnapshot(
-            FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            )
-        )
+        cloudSync.setOwnerSnapshot(activeSnapshot)
         await coordinator.refreshAllState()
         let didRunCatchUpRetry = await autoRepublishScheduler.runLatestActiveDebounce()
         XCTAssertTrue(
@@ -1596,31 +1221,12 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
         let dirtyStore = FamilyShareDirtyStateStore(defaults: dirtyDefaults)
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-relaunch-catch-up"
         )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
-        )
 
-        let goal = Goal(
-            name: "Call-time goal",
-            currency: "USD",
-            targetAmount: 9_000,
-            deadline: Date().addingTimeInterval(86_400 * 120)
-        )
+        let goal = makeUSDGoal("Call-time goal", targetAmount: 9_000, daysUntilDeadline: 120)
         var providerIsUnavailable = true
         let providerError = NSError(
             domain: "FamilyShareAcceptanceCoordinatorTests",
@@ -1628,10 +1234,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
             userInfo: [NSLocalizedDescriptionKey: "Synthetic pre-relaunch fetch failure"]
         )
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload,
             suspendFirstPublish: false
         )
@@ -1658,22 +1261,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         )
         goal.name = "Authoritative after relaunch"
         goal.targetAmount = 99_000
-        cloudSync.setOwnerSnapshot(
-            FamilyShareOwnerShareSnapshot(
-                ownerState: FamilyShareOwnerViewState(
-                    namespaceID: namespaceID,
-                    lifecycleState: .notShared,
-                    participantCount: 0,
-                    pendingParticipantCount: 0,
-                    activeParticipantCount: 0,
-                    revokedParticipantCount: 0,
-                    failedParticipantCount: 0,
-                    summaryCopy: "Not currently shared.",
-                    primaryActionCopy: "Share with Family"
-                ),
-                participants: []
-            )
-        )
+        cloudSync.setOwnerSnapshot(makeInactiveOwnerSnapshot(namespaceID: namespaceID))
         await coordinator.refreshAllState()
 
         XCTAssertTrue(
@@ -1684,12 +1272,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         )
 
         providerIsUnavailable = false
-        cloudSync.setOwnerSnapshot(
-            FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            )
-        )
+        cloudSync.setOwnerSnapshot(activeSnapshot)
         let relaunchScheduler = ManualFamilyShareAutoRepublishScheduler()
         let relaunchedCoordinator = makeCoordinator(
             cloudSync: cloudSync,
@@ -1735,31 +1318,12 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
         let dirtyStore = FamilyShareDirtyStateStore(defaults: dirtyDefaults)
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-observed-revoke"
         )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
-        )
 
-        let goal = Goal(
-            name: "Call-time goal",
-            currency: "USD",
-            targetAmount: 10_000,
-            deadline: Date().addingTimeInterval(86_400 * 120)
-        )
+        let goal = makeUSDGoal("Call-time goal", targetAmount: 10_000, daysUntilDeadline: 120)
         var providerIsUnavailable = true
         let providerError = NSError(
             domain: "FamilyShareAcceptanceCoordinatorTests",
@@ -1767,10 +1331,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
             userInfo: [NSLocalizedDescriptionKey: "Synthetic pre-revoke fetch failure"]
         )
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload,
             suspendFirstPublish: false
         )
@@ -1795,23 +1356,8 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
             })
         )
 
-        let inactiveOwnerState = FamilyShareOwnerViewState(
-            namespaceID: namespaceID,
-            lifecycleState: .notShared,
-            participantCount: 0,
-            pendingParticipantCount: 0,
-            activeParticipantCount: 0,
-            revokedParticipantCount: 0,
-            failedParticipantCount: 0,
-            summaryCopy: "Not currently shared.",
-            primaryActionCopy: "Share with Family"
-        )
-        cloudSync.setOwnerSnapshot(
-            FamilyShareOwnerShareSnapshot(
-                ownerState: inactiveOwnerState,
-                participants: []
-            )
-        )
+        let inactiveSnapshot = makeInactiveOwnerSnapshot(namespaceID: namespaceID)
+        cloudSync.setOwnerSnapshot(inactiveSnapshot)
         await coordinator.refreshAllState()
         XCTAssertTrue(
             dirtyStore.dirtyNamespaces().contains(where: {
@@ -1847,12 +1393,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         )
 
         providerIsUnavailable = false
-        cloudSync.setOwnerSnapshot(
-            FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            )
-        )
+        cloudSync.setOwnerSnapshot(activeSnapshot)
         await coordinator.refreshAllState()
         let didResurrectOnSameCoordinator = await scheduler.runLatestActiveDebounce()
         XCTAssertFalse(
@@ -1888,23 +1429,9 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
 
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-transient-inactive-refresh"
-        )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
         )
 
         let suiteName = "FamilyShareTransientInactivePublish.\(UUID().uuidString)"
@@ -1915,17 +1442,9 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
         let tombstoneStore = FamilyShareRevocationTombstoneStore(defaults: defaults)
         let dirtyStore = FamilyShareDirtyStateStore(defaults: defaults)
-        let goal = Goal(
-            name: "Automatic publish survives transient state",
-            currency: "USD",
-            targetAmount: 12_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("Automatic publish survives transient state", targetAmount: 12_000)
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: seededFixture.ownerState,
-                participants: []
-            ),
+            ownerSnapshot: activeSnapshot,
             remotePayload: initialPayload
         )
         let coordinator = makeCoordinator(
@@ -1945,23 +1464,11 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
         await cloudSync.waitUntilPublishStarts()
 
-        let inactiveOwnerState = FamilyShareOwnerViewState(
+        let inactiveSnapshot = makeInactiveOwnerSnapshot(
             namespaceID: namespaceID,
-            lifecycleState: .notShared,
-            participantCount: 0,
-            pendingParticipantCount: 0,
-            activeParticipantCount: 0,
-            revokedParticipantCount: 0,
-            failedParticipantCount: 0,
-            summaryCopy: "Temporarily not shared.",
-            primaryActionCopy: "Share with Family"
+            summaryCopy: "Temporarily not shared."
         )
-        cloudSync.setOwnerSnapshot(
-            FamilyShareOwnerShareSnapshot(
-                ownerState: inactiveOwnerState,
-                participants: []
-            )
-        )
+        cloudSync.setOwnerSnapshot(inactiveSnapshot)
         await coordinator.refreshAllState()
         XCTAssertEqual(coordinator.ownerState.lifecycleState, .notShared)
         XCTAssertEqual(cloudSync.revokeCallCount, 0)
@@ -2000,23 +1507,9 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
 
         let namespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
-        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
-        let registry = FamilyShareNamespaceRegistry(factory: factory)
-        let seededFixture = FamilyShareTestSeeder.makeSeed(
-            for: .ownerSharedActive,
-            namespaceID: namespaceID
-        )
-        let initialPayload = try payloadWithoutRemoteTimestamp(
-            from: XCTUnwrap(seededFixture.projectionPayload),
+        let (registry, activeSnapshot, initialPayload) = try makeSeededOwnerProjection(
+            namespaceID: namespaceID,
             contentHash: "projection-before-overlapping-refresh"
-        )
-        try registry.seed(
-            FamilyShareSeededNamespaceState(
-                ownerDisplayName: seededFixture.ownerDisplayName,
-                ownerState: seededFixture.ownerState,
-                inviteeState: seededFixture.inviteeState,
-                projectionPayload: initialPayload
-            )
         )
 
         let suiteName = "FamilyShareOverlappingRefresh.\(UUID().uuidString)"
@@ -2027,29 +1520,10 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         }
         let dirtyStore = FamilyShareDirtyStateStore(defaults: defaults)
         let tombstoneStore = FamilyShareRevocationTombstoneStore(defaults: defaults)
-        let goal = Goal(
-            name: "Overlapped refresh goal",
-            currency: "USD",
-            targetAmount: 16_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
-        let activeSnapshot = FamilyShareOwnerShareSnapshot(
-            ownerState: seededFixture.ownerState,
-            participants: []
-        )
-        let inactiveSnapshot = FamilyShareOwnerShareSnapshot(
-            ownerState: FamilyShareOwnerViewState(
-                namespaceID: namespaceID,
-                lifecycleState: .notShared,
-                participantCount: 0,
-                pendingParticipantCount: 0,
-                activeParticipantCount: 0,
-                revokedParticipantCount: 0,
-                failedParticipantCount: 0,
-                summaryCopy: "Temporarily not shared.",
-                primaryActionCopy: "Share with Family"
-            ),
-            participants: []
+        let goal = makeUSDGoal("Overlapped refresh goal", targetAmount: 16_000)
+        let inactiveSnapshot = makeInactiveOwnerSnapshot(
+            namespaceID: namespaceID,
+            summaryCopy: "Temporarily not shared."
         )
         let cloudSync = BlockingLatePublishFamilyShareCloudSync(
             ownerSnapshot: activeSnapshot,
@@ -2155,20 +1629,7 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
     func testProjectionBuildUsesOneImmutableGoalSnapshotAcrossRateAwait() async throws {
         let ownerNamespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
         let cloudSync = StubFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: FamilyShareOwnerViewState(
-                    namespaceID: ownerNamespaceID,
-                    lifecycleState: .sharedActive,
-                    participantCount: 0,
-                    pendingParticipantCount: 0,
-                    activeParticipantCount: 0,
-                    revokedParticipantCount: 0,
-                    failedParticipantCount: 0,
-                    summaryCopy: "Shared goals are active.",
-                    primaryActionCopy: "Manage Participants"
-                ),
-                participants: []
-            )
+            ownerSnapshot: makeActiveOwnerSnapshot(namespaceID: ownerNamespaceID, activeParticipantCount: 0)
         )
         let originalDeadline = Date(timeIntervalSince1970: 2_000_000_000)
         let originalModifiedAt = Date(timeIntervalSince1970: 1_900_000_000)
@@ -2219,27 +1680,9 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
     func testPublishedGoalStatusUsesFXConvertedProgress() async throws {
         let ownerNamespaceID = FamilyShareNamespaceID(ownerID: "test-owner", shareID: "test-share")
         let cloudSync = StubFamilyShareCloudSync(
-            ownerSnapshot: FamilyShareOwnerShareSnapshot(
-                ownerState: FamilyShareOwnerViewState(
-                    namespaceID: ownerNamespaceID,
-                    lifecycleState: .sharedActive,
-                    participantCount: 0,
-                    pendingParticipantCount: 0,
-                    activeParticipantCount: 0,
-                    revokedParticipantCount: 0,
-                    failedParticipantCount: 0,
-                    summaryCopy: "Shared goals are active.",
-                    primaryActionCopy: "Manage Participants"
-                ),
-                participants: []
-            )
+            ownerSnapshot: makeActiveOwnerSnapshot(namespaceID: ownerNamespaceID, activeParticipantCount: 0)
         )
-        let goal = Goal(
-            name: "One Bitcoin",
-            currency: "USD",
-            targetAmount: 10_000,
-            deadline: Date().addingTimeInterval(86_400 * 90)
-        )
+        let goal = makeUSDGoal("One Bitcoin", targetAmount: 10_000)
         let bitcoin = Asset(currency: "BTC")
         let allocation = AssetAllocation(asset: bitcoin, goal: goal, amount: 1)
         bitcoin.allocations = [allocation]
@@ -2720,6 +2163,82 @@ final class FamilyShareAcceptanceCoordinatorTests: XCTestCase {
         await store.remove(for: namespaceID)
         let clearedLocator = await store.locator(for: namespaceID)
         XCTAssertNil(clearedLocator)
+    }
+
+    private func makeUSDGoal(_ name: String, targetAmount: Double, daysUntilDeadline: Int = 90) -> Goal {
+        Goal(
+            name: name,
+            currency: "USD",
+            targetAmount: targetAmount,
+            deadline: Date().addingTimeInterval(86_400 * Double(daysUntilDeadline))
+        )
+    }
+
+    private func makeActiveOwnerSnapshot(
+        namespaceID: FamilyShareNamespaceID,
+        activeParticipantCount: Int,
+        participants: [FamilyShareParticipantSnapshot] = []
+    ) -> FamilyShareOwnerShareSnapshot {
+        FamilyShareOwnerShareSnapshot(
+            ownerState: FamilyShareOwnerViewState(
+                namespaceID: namespaceID,
+                lifecycleState: .sharedActive,
+                participantCount: activeParticipantCount,
+                pendingParticipantCount: 0,
+                activeParticipantCount: activeParticipantCount,
+                revokedParticipantCount: 0,
+                failedParticipantCount: 0,
+                summaryCopy: "Shared goals are active.",
+                primaryActionCopy: "Manage Participants"
+            ),
+            participants: participants
+        )
+    }
+
+    private func makeInactiveOwnerSnapshot(
+        namespaceID: FamilyShareNamespaceID,
+        summaryCopy: String = "Not currently shared."
+    ) -> FamilyShareOwnerShareSnapshot {
+        FamilyShareOwnerShareSnapshot(
+            ownerState: FamilyShareOwnerViewState(
+                namespaceID: namespaceID,
+                lifecycleState: .notShared,
+                participantCount: 0,
+                pendingParticipantCount: 0,
+                activeParticipantCount: 0,
+                revokedParticipantCount: 0,
+                failedParticipantCount: 0,
+                summaryCopy: summaryCopy,
+                primaryActionCopy: "Share with Family"
+            ),
+            participants: []
+        )
+    }
+
+    private func makeSeededOwnerProjection(
+        namespaceID: FamilyShareNamespaceID,
+        contentHash: String
+    ) throws -> (
+        registry: FamilyShareNamespaceRegistry,
+        activeSnapshot: FamilyShareOwnerShareSnapshot,
+        payload: FamilyShareProjectionPayload
+    ) {
+        let factory = FamilyShareNamespaceStoreFactory(environment: .preview)
+        let registry = FamilyShareNamespaceRegistry(factory: factory)
+        let seed = FamilyShareTestSeeder.makeSeed(for: .ownerSharedActive, namespaceID: namespaceID)
+        let payload = try payloadWithoutRemoteTimestamp(
+            from: XCTUnwrap(seed.projectionPayload),
+            contentHash: contentHash
+        )
+        try registry.seed(
+            FamilyShareSeededNamespaceState(
+                ownerDisplayName: seed.ownerDisplayName,
+                ownerState: seed.ownerState,
+                inviteeState: seed.inviteeState,
+                projectionPayload: payload
+            )
+        )
+        return (registry, FamilyShareOwnerShareSnapshot(ownerState: seed.ownerState, participants: []), payload)
     }
 
     private func seedLegacyInviteeCache(

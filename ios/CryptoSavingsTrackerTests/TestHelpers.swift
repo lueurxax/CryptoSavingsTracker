@@ -354,7 +354,10 @@ func makePhase2BridgeRuntimeController(
 }
 
 @MainActor
-func makePhase2BridgeEditedSnapshot(from baseSnapshot: SnapshotEnvelope) throws -> SnapshotEnvelope {
+func makePhase2BridgeEditedSnapshot(
+    from baseSnapshot: SnapshotEnvelope,
+    includeExecutionHistory: Bool = true
+) throws -> SnapshotEnvelope {
     let newAssetID = UUID()
     let newAsset = BridgeAssetSnapshot(
         id: newAssetID,
@@ -377,6 +380,14 @@ func makePhase2BridgeEditedSnapshot(from baseSnapshot: SnapshotEnvelope) throws 
 
     let assets = (baseSnapshot.assets + [newAsset]).sorted { $0.id.uuidString < $1.id.uuidString }
     let transactions = (baseSnapshot.transactions + [newTransaction]).sorted { $0.id.uuidString < $1.id.uuidString }
+    let completedExecutions = includeExecutionHistory ? baseSnapshot.completedExecutions : []
+    let executionSnapshots = includeExecutionHistory ? baseSnapshot.executionSnapshots : []
+    let completionEvents = includeExecutionHistory ? baseSnapshot.completionEvents : []
+    let executionHistoryCounts = includeExecutionHistory ? [
+        BridgeEntityCount(name: "CompletedExecution", count: completedExecutions.count),
+        BridgeEntityCount(name: "ExecutionSnapshot", count: executionSnapshots.count),
+        BridgeEntityCount(name: "CompletionEvent", count: completionEvents.count)
+    ] : []
     let manifest = SnapshotManifest(
         snapshotID: baseSnapshot.manifest.snapshotID,
         canonicalEncodingVersion: baseSnapshot.manifest.canonicalEncodingVersion,
@@ -390,11 +401,8 @@ func makePhase2BridgeEditedSnapshot(from baseSnapshot: SnapshotEnvelope) throws 
             BridgeEntityCount(name: "AssetAllocation", count: baseSnapshot.assetAllocations.count),
             BridgeEntityCount(name: "AllocationHistory", count: baseSnapshot.allocationHistories.count),
             BridgeEntityCount(name: "MonthlyPlan", count: baseSnapshot.monthlyPlans.count),
-            BridgeEntityCount(name: "MonthlyExecutionRecord", count: baseSnapshot.monthlyExecutionRecords.count),
-            BridgeEntityCount(name: "CompletedExecution", count: baseSnapshot.completedExecutions.count),
-            BridgeEntityCount(name: "ExecutionSnapshot", count: baseSnapshot.executionSnapshots.count),
-            BridgeEntityCount(name: "CompletionEvent", count: baseSnapshot.completionEvents.count)
-        ],
+            BridgeEntityCount(name: "MonthlyExecutionRecord", count: baseSnapshot.monthlyExecutionRecords.count)
+        ] + executionHistoryCounts,
         baseDatasetFingerprint: ""
     )
 
@@ -407,9 +415,9 @@ func makePhase2BridgeEditedSnapshot(from baseSnapshot: SnapshotEnvelope) throws 
         allocationHistories: baseSnapshot.allocationHistories,
         monthlyPlans: baseSnapshot.monthlyPlans,
         monthlyExecutionRecords: baseSnapshot.monthlyExecutionRecords,
-        completedExecutions: baseSnapshot.completedExecutions,
-        executionSnapshots: baseSnapshot.executionSnapshots,
-        completionEvents: baseSnapshot.completionEvents
+        completedExecutions: completedExecutions,
+        executionSnapshots: executionSnapshots,
+        completionEvents: completionEvents
     ).withComputedFingerprint()
 }
 

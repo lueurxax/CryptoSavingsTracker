@@ -89,38 +89,8 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testTatumV4LogIndexSurvivesDecodingAndDistinguishesMovementIdentity() throws {
-        let data = """
-        {
-          "result": [
-            {
-              "chain": "ethereum-mainnet",
-              "hash": "0xshared-log-transaction",
-              "address": "0x00000000000000000000000000000000000000aa",
-              "transactionIndex": 7,
-              "logIndex": 11,
-              "transactionType": "fungible",
-              "transactionSubtype": "incoming",
-              "amount": "2.5",
-              "tokenAddress": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-              "timestamp": 1754393687000,
-              "counterAddress": "0x00000000000000000000000000000000000000bb"
-            },
-            {
-              "chain": "ethereum-mainnet",
-              "hash": "0xshared-log-transaction",
-              "address": "0x00000000000000000000000000000000000000aa",
-              "transactionIndex": 7,
-              "logIndex": 12,
-              "transactionType": "fungible",
-              "transactionSubtype": "incoming",
-              "amount": "2.5",
-              "tokenAddress": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-              "timestamp": 1754393687000,
-              "counterAddress": "0x00000000000000000000000000000000000000bb"
-            }
-          ]
-        }
-        """.data(using: .utf8)!
+        let logs = TatumFixture.ethereumLogPair(hash: "0xshared-log-transaction")
+        let data = Data("{\"result\":\(logs)}".utf8)
 
         let response = try JSONDecoder().decode(TatumV4TransactionResponse.self, from: data)
 
@@ -329,11 +299,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testIncomingAndOutgoingSubtypesPersistSignedAmountsBeforeAddressFallback() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        let asset = Asset(currency: "ETH", address: "0xtracked", chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: "0xtracked", chainID: "ETH")
 
         let incoming = TatumTransaction(
             hash: "incoming-hash",
@@ -373,42 +339,9 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testImportPersistsDistinctLogsFromTheSameEVMTransaction() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "USDT", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
-        let data = """
-        [
-          {
-            "chain": "ethereum-mainnet",
-            "hash": "0xshared-import-transaction",
-            "address": "\(trackedAddress)",
-            "transactionIndex": 7,
-            "logIndex": 11,
-            "transactionType": "fungible",
-            "transactionSubtype": "incoming",
-            "amount": "2.5",
-            "tokenAddress": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-            "timestamp": 1754393687000,
-            "counterAddress": "0x00000000000000000000000000000000000000bb"
-          },
-          {
-            "chain": "ethereum-mainnet",
-            "hash": "0xshared-import-transaction",
-            "address": "\(trackedAddress)",
-            "transactionIndex": 7,
-            "logIndex": 12,
-            "transactionType": "fungible",
-            "transactionSubtype": "incoming",
-            "amount": "2.5",
-            "tokenAddress": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-            "timestamp": 1754393687000,
-            "counterAddress": "0x00000000000000000000000000000000000000bb"
-          }
-        ]
-        """.data(using: .utf8)!
+        let (context, asset) = try TatumFixture.savedAsset(currency: "USDT", address: trackedAddress, chainID: "ETH")
+        let data = Data(TatumFixture.ethereumLogPair(hash: "0xshared-import-transaction", address: trackedAddress).utf8)
         let movements = try JSONDecoder().decode([TatumTransaction].self, from: data)
 
         let inserted = try OnChainTransactionImportService(modelContext: context).upsert(
@@ -423,21 +356,13 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderCorrectionAcrossRefreshUpdatesCanonicalRowWithoutDuplicate() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
 
-        let original = TatumTransaction(
+        let original = TatumFixture.ethereumNative(
             hash: "0xprovider-correction",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1",
             counterAddress: "0x00000000000000000000000000000000000000bb"
         )
@@ -455,13 +380,11 @@ final class TatumTransactionParsingTests: XCTestCase {
         originalRow.comment = "Preserve user note"
         try context.save()
 
-        let corrected = TatumTransaction(
+        let corrected = TatumFixture.ethereumNative(
             hash: "0xprovider-correction",
             timestamp: 1_750_000_100_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
-            transactionType: "native",
             transactionSubtype: "outgoing",
             amount: "2",
             counterAddress: "0x00000000000000000000000000000000000000bb"
@@ -482,18 +405,12 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderAmountCorrectionRebalancesDedicatedAllocation() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x0000000000000000000000000000000000000c01"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        let goal = TestDataFactory.createSampleGoal(name: "Corrected deposit goal")
-        let allocation = AssetAllocation(asset: asset, goal: goal, amount: 0)
-        asset.allocations = [allocation]
-        goal.allocations = [allocation]
-        context.insert(asset)
-        context.insert(goal)
-        context.insert(allocation)
-        try context.saveWithRelationships()
+        let (context, asset, goal, allocation) = try TatumFixture.dedicatedEthereumAsset(
+            address: trackedAddress,
+            goalName: "Corrected deposit goal",
+            amount: 0
+        )
 
         let cacheKey = BalanceCacheManager.balanceCacheKey(
             chainId: "ETH",
@@ -502,14 +419,10 @@ final class TatumTransactionParsingTests: XCTestCase {
         )
         BalanceCacheManager.shared.cacheBalance(1, for: cacheKey)
 
-        let original = TatumTransaction(
+        let original = TatumFixture.ethereumNative(
             hash: "0xprovider-allocation-correction",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 17,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         let service = OnChainTransactionImportService(modelContext: context)
@@ -540,18 +453,12 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testLegacyUnlinkedProviderAllocationBlocksCorrectionWithStaleBalance() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x0000000000000000000000000000000000000c09"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        let goal = TestDataFactory.createSampleGoal(name: "Legacy correction goal")
-        let allocation = AssetAllocation(asset: asset, goal: goal, amount: 0)
-        asset.allocations = [allocation]
-        goal.allocations = [allocation]
-        context.insert(asset)
-        context.insert(goal)
-        context.insert(allocation)
-        try context.saveWithRelationships()
+        let (context, asset, _, allocation) = try TatumFixture.dedicatedEthereumAsset(
+            address: trackedAddress,
+            goalName: "Legacy correction goal",
+            amount: 0
+        )
 
         let cacheKey = BalanceCacheManager.balanceCacheKey(
             chainId: "ETH",
@@ -559,14 +466,10 @@ final class TatumTransactionParsingTests: XCTestCase {
             symbol: "ETH"
         )
         BalanceCacheManager.shared.cacheBalance(1, for: cacheKey)
-        let original = TatumTransaction(
+        let original = TatumFixture.ethereumNative(
             hash: "0xlegacy-provider-allocation-correction",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 29,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         let service = OnChainTransactionImportService(modelContext: context)
@@ -619,8 +522,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testBackfilledDepositBeforeLaterManualHistoryStaysUnallocated() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "0x0000000000000000000000000000000000000c0a"
         let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
         let goal = TestDataFactory.createSampleGoal(name: "Backfill chronology goal")
@@ -649,14 +551,11 @@ final class TatumTransactionParsingTests: XCTestCase {
             symbol: "ETH"
         )
         BalanceCacheManager.shared.cacheBalance(110, for: cacheKey)
-        let backfilled = TatumTransaction(
+        let backfilled = TatumFixture.ethereumNative(
             hash: "0xbackfilled-before-manual-history",
             timestamp: 1_750_000_100_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 30,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "10"
         )
 
@@ -686,18 +585,12 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderDirectionCorrectionRebalancesDedicatedAllocationDownward() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x0000000000000000000000000000000000000c02"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        let goal = TestDataFactory.createSampleGoal(name: "Corrected direction goal")
-        let allocation = AssetAllocation(asset: asset, goal: goal, amount: 4)
-        asset.allocations = [allocation]
-        goal.allocations = [allocation]
-        context.insert(asset)
-        context.insert(goal)
-        context.insert(allocation)
-        try context.saveWithRelationships()
+        let (context, asset, goal, allocation) = try TatumFixture.dedicatedEthereumAsset(
+            address: trackedAddress,
+            goalName: "Corrected direction goal",
+            amount: 4
+        )
 
         let cacheKey = BalanceCacheManager.balanceCacheKey(
             chainId: "ETH",
@@ -706,14 +599,10 @@ final class TatumTransactionParsingTests: XCTestCase {
         )
         BalanceCacheManager.shared.cacheBalance(5, for: cacheKey)
 
-        let original = TatumTransaction(
+        let original = TatumFixture.ethereumNative(
             hash: "0xprovider-direction-correction",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 18,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         let service = OnChainTransactionImportService(modelContext: context)
@@ -743,18 +632,12 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderCorrectionSaveFailureRestoresDedicatedAllocationAndHistory() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x0000000000000000000000000000000000000c03"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        let goal = TestDataFactory.createSampleGoal(name: "Correction rollback goal")
-        let allocation = AssetAllocation(asset: asset, goal: goal, amount: 0)
-        asset.allocations = [allocation]
-        goal.allocations = [allocation]
-        context.insert(asset)
-        context.insert(goal)
-        context.insert(allocation)
-        try context.saveWithRelationships()
+        let (context, asset, goal, allocation) = try TatumFixture.dedicatedEthereumAsset(
+            address: trackedAddress,
+            goalName: "Correction rollback goal",
+            amount: 0
+        )
 
         let cacheKey = BalanceCacheManager.balanceCacheKey(
             chainId: "ETH",
@@ -762,14 +645,10 @@ final class TatumTransactionParsingTests: XCTestCase {
             symbol: "ETH"
         )
         BalanceCacheManager.shared.cacheBalance(1, for: cacheKey)
-        let original = TatumTransaction(
+        let original = TatumFixture.ethereumNative(
             hash: "0xprovider-correction-rollback",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 19,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         XCTAssertEqual(
@@ -815,12 +694,8 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUTXOProviderCorrectionUpdatesCanonicalRowWithoutDuplicate() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qprovidercorrection"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
 
         let original = TatumTransaction(
             hash: "btc-provider-correction",
@@ -863,20 +738,12 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderIndexEnrichmentUpdatesUniqueCanonicalRowWithoutDuplicate() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
 
-        let original = TatumTransaction(
+        let original = TatumFixture.ethereumNative(
             hash: "0xprovider-index-enrichment",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         let service = OnChainTransactionImportService(modelContext: context)
@@ -886,15 +753,12 @@ final class TatumTransactionParsingTests: XCTestCase {
                 .first { $0.source == .onChain }
         ).id
 
-        let enriched = TatumTransaction(
+        let enriched = TatumFixture.ethereumNative(
             hash: "0xprovider-index-enrichment",
             timestamp: 1_750_000_100_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
             logIndex: 11,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "2"
         )
 
@@ -909,21 +773,13 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderLogIndexEnrichmentUpdatesTransactionIndexedRowWithoutDuplicate() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
 
-        let transactionIndexed = TatumTransaction(
+        let transactionIndexed = TatumFixture.ethereumNative(
             hash: "0xpartial-index-enrichment",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         let service = OnChainTransactionImportService(modelContext: context)
@@ -933,15 +789,12 @@ final class TatumTransactionParsingTests: XCTestCase {
                 .first { $0.source == .onChain }
         ).id
 
-        let logIndexed = TatumTransaction(
+        let logIndexed = TatumFixture.ethereumNative(
             hash: transactionIndexed.hash,
             timestamp: 1_750_000_100_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
             logIndex: 11,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "2"
         )
 
@@ -956,20 +809,12 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testSameBatchWeakAndEnrichedProviderRowsCollapseToEnrichedIdentity() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
 
-        let weak = TatumTransaction(
+        let weak = TatumFixture.ethereumNative(
             hash: "0xsame-batch-index-enrichment",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         let enriched = TatumTransaction(
@@ -999,20 +844,12 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testSameBatchWeakProviderRowWithTwoIndexedEventsFailsBeforeWrite() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
 
-        let weak = TatumTransaction(
+        let weak = TatumFixture.ethereumNative(
             hash: "0xsame-batch-ambiguous-index",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         let firstIndexed = TatumTransaction(
@@ -1053,22 +890,14 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderPartialIndexOmissionFailsClosedBeforeWrite() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
 
-        let fullyIndexed = TatumTransaction(
+        let fullyIndexed = TatumFixture.ethereumNative(
             hash: "0xpartial-index-omission",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
             logIndex: 11,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         let service = OnChainTransactionImportService(modelContext: context)
@@ -1102,20 +931,12 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderIndexEnrichmentFailsClosedWhenWeakRowMapsToMultipleEvents() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
 
-        let weak = TatumTransaction(
+        let weak = TatumFixture.ethereumNative(
             hash: "0xambiguous-index-enrichment",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         let service = OnChainTransactionImportService(modelContext: context)
@@ -1127,26 +948,20 @@ final class TatumTransactionParsingTests: XCTestCase {
         let weakRowID = weakRow.id
         let weakExternalID = weakRow.externalId
 
-        let firstEnriched = TatumTransaction(
+        let firstEnriched = TatumFixture.ethereumNative(
             hash: weak.hash,
             timestamp: 1_750_000_100_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
             logIndex: 11,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "2"
         )
-        let secondEnriched = TatumTransaction(
+        let secondEnriched = TatumFixture.ethereumNative(
             hash: weak.hash,
             timestamp: 1_750_000_200_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 8,
             logIndex: 12,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "3"
         )
 
@@ -1166,8 +981,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderCorrectionMigratesOldV3LogRowWithoutDuplicate() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
         let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000107")!
@@ -1188,14 +1002,12 @@ final class TatumTransactionParsingTests: XCTestCase {
         try context.save()
         let oldRowID = oldRow.id
 
-        let corrected = TatumTransaction(
+        let corrected = TatumFixture.ethereumNative(
             hash: "0xold-provider-correction",
             timestamp: 1_750_000_100_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
             logIndex: 11,
-            transactionType: "native",
             transactionSubtype: "outgoing",
             amount: "2",
             counterAddress: "0x00000000000000000000000000000000000000cc"
@@ -1222,8 +1034,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testProviderCorrectionMigratesExactCaseOldV4SolanaRowWithoutDuplicate() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "SolanaCaseSensitiveWallet"
         let asset = Asset(currency: "SOL", address: trackedAddress, chainId: "SOL")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000109")!
@@ -1273,8 +1084,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testAmbiguousOldProviderRowsFailBeforeCorrectionWrite() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
         let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000108")!
@@ -1304,14 +1114,12 @@ final class TatumTransactionParsingTests: XCTestCase {
         context.insert(second)
         try context.save()
 
-        let corrected = TatumTransaction(
+        let corrected = TatumFixture.ethereumNative(
             hash: "0xambiguous-provider-correction",
             timestamp: 1_750_000_200_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
             logIndex: 11,
-            transactionType: "native",
             transactionSubtype: "outgoing",
             amount: "3"
         )
@@ -1329,36 +1137,24 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testTokenImportFailsClosedForNativeAndCounterfeitTransactions() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "USDT", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "USDT", address: trackedAddress, chainID: "ETH")
 
-        let native = TatumTransaction(
+        let native = TatumFixture.ethereumNative(
             hash: "native-hash",
-            chain: "ethereum-mainnet",
+            timestamp: nil,
             address: trackedAddress,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "5"
         )
-        let counterfeit = TatumTransaction(
+        let counterfeit = TatumFixture.ethereumToken(
             hash: "counterfeit-hash",
-            chain: "ethereum-mainnet",
             address: trackedAddress,
-            transactionType: "fungible",
-            transactionSubtype: "incoming",
             amount: "500",
             tokenAddress: "0x0000000000000000000000000000000000000bad"
         )
-        let canonical = TatumTransaction(
+        let canonical = TatumFixture.ethereumToken(
             hash: "canonical-hash",
-            chain: "ethereum-mainnet",
             address: trackedAddress,
-            transactionType: "fungible",
-            transactionSubtype: "incoming",
             amount: "2.5",
             tokenAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7"
         )
@@ -1376,8 +1172,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testFilteredImportRepairsOnlyLegacyRowConfirmedByCanonicalHash() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "0x00000000000000000000000000000000000000bb"
         let goal = TestDataFactory.createSampleGoal(name: "Legacy history owner")
         let asset = Asset(currency: "USDT", address: trackedAddress, chainId: "ETH")
@@ -1414,13 +1209,10 @@ final class TatumTransactionParsingTests: XCTestCase {
         try context.save()
         let confirmedLegacyID = confirmedLegacy.id
 
-        let canonical = TatumTransaction(
+        let canonical = TatumFixture.ethereumToken(
             hash: "confirmed-hash",
             timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
-            transactionType: "fungible",
-            transactionSubtype: "incoming",
             amount: "2.5",
             tokenAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7"
         )
@@ -1456,8 +1248,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testAmbiguousLegacyHashAndMissingLogDiscriminatorFailBeforeBatchWrite() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "0x00000000000000000000000000000000000000cc"
         let asset = Asset(currency: "USDT", address: trackedAddress, chainId: "ETH")
         let ambiguousLegacy = Transaction(
@@ -1472,38 +1263,30 @@ final class TatumTransactionParsingTests: XCTestCase {
         context.insert(ambiguousLegacy)
         try context.save()
 
-        let incoming = TatumTransaction(
+        let incoming = TatumFixture.ethereumToken(
             hash: "shared-hash",
             timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 42,
-            transactionType: "fungible",
-            transactionSubtype: "incoming",
             amount: "5",
             tokenAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
             counterAddress: "0x0000000000000000000000000000000000000001"
         )
-        let outgoing = TatumTransaction(
+        let outgoing = TatumFixture.ethereumToken(
             hash: "shared-hash",
             timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 42,
-            transactionType: "fungible",
             transactionSubtype: "outgoing",
             amount: "2",
             tokenAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
             counterAddress: "0x0000000000000000000000000000000000000002"
         )
-        let unrelated = TatumTransaction(
+        let unrelated = TatumFixture.ethereumToken(
             hash: "unrelated-hash",
             timestamp: 1_750_000_100_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 43,
-            transactionType: "fungible",
-            transactionSubtype: "incoming",
             amount: "7",
             tokenAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
             counterAddress: "0x0000000000000000000000000000000000000003"
@@ -1523,8 +1306,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testLegacyHashOnAnotherAssetStaysQuarantinedWhileCanonicalMovementImports() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "0x00000000000000000000000000000000000000dd"
         let currentAsset = Asset(currency: "USDT", address: trackedAddress, chainId: "ETH")
         let otherAsset = Asset(
@@ -1545,14 +1327,11 @@ final class TatumTransactionParsingTests: XCTestCase {
         context.insert(crossAssetLegacy)
         try context.save()
 
-        let canonical = TatumTransaction(
+        let canonical = TatumFixture.ethereumToken(
             hash: "cross-asset-hash",
             timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 51,
-            transactionType: "fungible",
-            transactionSubtype: "incoming",
             amount: "3",
             tokenAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
             counterAddress: "0x0000000000000000000000000000000000000004"
@@ -1580,21 +1359,14 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testExistingCanonicalAndLegacyRowsCollapseToLegacyIdentityWithoutDoubleCount() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000ff"
-        let asset = Asset(currency: "USDT", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "USDT", address: trackedAddress, chainID: "ETH")
 
-        let canonical = TatumTransaction(
+        let canonical = TatumFixture.ethereumToken(
             hash: "already-canonical-hash",
             timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 61,
-            transactionType: "fungible",
-            transactionSubtype: "incoming",
             amount: "4",
             tokenAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
             counterAddress: "0x0000000000000000000000000000000000000005"
@@ -1653,14 +1425,11 @@ final class TatumTransactionParsingTests: XCTestCase {
         context.insert(asset)
         try context.save()
 
-        let existingMovement = TatumTransaction(
+        let existingMovement = TatumFixture.ethereumToken(
             hash: "rollback-existing-hash",
             timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 71,
-            transactionType: "fungible",
-            transactionSubtype: "incoming",
             amount: "4",
             tokenAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
             counterAddress: "0x0000000000000000000000000000000000000006"
@@ -1705,14 +1474,11 @@ final class TatumTransactionParsingTests: XCTestCase {
         let originalAllocationModifiedAt = allocation.lastModifiedDate
         let originalTransactionIDs = Set([existingCanonical.id, legacy.id])
 
-        let newMovement = TatumTransaction(
+        let newMovement = TatumFixture.ethereumToken(
             hash: "rollback-new-hash",
             timestamp: 1_750_000_100_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 72,
-            transactionType: "fungible",
-            transactionSubtype: "incoming",
             amount: "5",
             tokenAddress: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
             counterAddress: "0x0000000000000000000000000000000000000007"
@@ -1890,12 +1656,12 @@ final class TatumTransactionParsingTests: XCTestCase {
 
     func testImportRejectsCaseVariantTrackedAddressesOutsideEVM() throws {
         for (chainID, symbol) in [("SOL", "SOL"), ("TRX", "TRX"), ("XRP", "XRP"), ("BTC", "BTC")] {
-            let container = try TestContainer.create()
-            let context = ModelContext(container)
             let trackedAddress = "\(chainID)-CaseSensitiveWallet"
-            let asset = Asset(currency: symbol, address: trackedAddress, chainId: chainID)
-            context.insert(asset)
-            try context.save()
+            let (context, asset) = try TatumFixture.savedAsset(
+                currency: symbol,
+                address: trackedAddress,
+                chainID: chainID
+            )
 
             let caseVariant = TatumTransaction(
                 hash: "\(chainID)-wrong-address",
@@ -1928,12 +1694,8 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testImportKeepsCaseVariantSolanaSignaturesDistinct() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "SolanaCaseSensitiveWallet"
-        let asset = Asset(currency: "SOL", address: trackedAddress, chainId: "SOL")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "SOL", address: trackedAddress, chainID: "SOL")
 
         let mixedCaseSignature = TatumTransaction(
             hash: "CaseSensitiveSignature",
@@ -1995,12 +1757,8 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testQuickImportRejectsLegacyContract() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "QUICK", address: trackedAddress, chainId: "MATIC")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "QUICK", address: trackedAddress, chainID: "MATIC")
 
         let legacy = TatumTransaction(
             hash: "legacy-quick",
@@ -2034,8 +1792,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testQuickHashOnlyLegacyRowRemainsQuarantinedAfterCurrentContractRefresh() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
         let asset = Asset(currency: "QUICK", address: trackedAddress, chainId: "MATIC")
         let hashOnlyLegacy = Transaction(
@@ -2140,8 +1897,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUniqueLegacyCaseFoldedCanonicalIdentityUpgradesWithoutDuplicate() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "SolanaCaseSensitiveWallet"
         let asset = Asset(currency: "SOL", address: trackedAddress, chainId: "SOL")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
@@ -2193,8 +1949,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testAmbiguousLegacyCaseFoldedCanonicalIdentityFailsBeforeWrite() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "SolanaCaseSensitiveWallet"
         let asset = Asset(currency: "SOL", address: trackedAddress, chainId: "SOL")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
@@ -2243,34 +1998,25 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testOffsetPaginationCollectsBeyondPageSizeAndDeduplicatesExactOverlap() async throws {
-        let first = TatumTransaction(
+        let first = TatumFixture.ethereumNative(
             hash: "0x01",
             timestamp: 3_000,
-            chain: "ethereum-mainnet",
             address: "0xwallet",
             transactionIndex: 1,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
-        let second = TatumTransaction(
+        let second = TatumFixture.ethereumNative(
             hash: "0x02",
             timestamp: 2_000,
-            chain: "ethereum-mainnet",
             address: "0xwallet",
             transactionIndex: 2,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "2"
         )
-        let third = TatumTransaction(
+        let third = TatumFixture.ethereumNative(
             hash: "0x03",
             timestamp: 1_000,
-            chain: "ethereum-mainnet",
             address: "0xwallet",
             transactionIndex: 3,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "3"
         )
         let pages: [Int: [TatumTransaction]] = [
@@ -2291,36 +2037,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testOffsetPaginationPreservesDistinctLogsFromTheSameEVMTransaction() async throws {
-        let data = """
-        [
-          {
-            "chain": "ethereum-mainnet",
-            "hash": "0xshared-page-transaction",
-            "address": "0x00000000000000000000000000000000000000aa",
-            "transactionIndex": 7,
-            "logIndex": 11,
-            "transactionType": "fungible",
-            "transactionSubtype": "incoming",
-            "amount": "2.5",
-            "tokenAddress": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-            "timestamp": 1754393687000,
-            "counterAddress": "0x00000000000000000000000000000000000000bb"
-          },
-          {
-            "chain": "ethereum-mainnet",
-            "hash": "0xshared-page-transaction",
-            "address": "0x00000000000000000000000000000000000000aa",
-            "transactionIndex": 7,
-            "logIndex": 12,
-            "transactionType": "fungible",
-            "transactionSubtype": "incoming",
-            "amount": "2.5",
-            "tokenAddress": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
-            "timestamp": 1754393687000,
-            "counterAddress": "0x00000000000000000000000000000000000000bb"
-          }
-        ]
-        """.data(using: .utf8)!
+        let data = Data(TatumFixture.ethereumLogPair(hash: "0xshared-page-transaction").utf8)
         let movements = try JSONDecoder().decode([TatumTransaction].self, from: data)
 
         var page = 0
@@ -2339,24 +2056,18 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testOffsetPaginationRejectsChangedOverlapAndSafetyCap() async throws {
-        let original = TatumTransaction(
+        let original = TatumFixture.ethereumNative(
             hash: "0xoverlap",
             timestamp: 2_000,
-            chain: "ethereum-mainnet",
             address: "0xwallet",
             transactionIndex: 9,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
-        let changed = TatumTransaction(
+        let changed = TatumFixture.ethereumNative(
             hash: "0xoverlap",
             timestamp: 2_000,
-            chain: "ethereum-mainnet",
             address: "0xwallet",
             transactionIndex: 9,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "999"
         )
 
@@ -2374,14 +2085,11 @@ final class TatumTransactionParsingTests: XCTestCase {
                 pageSize: 1,
                 maxPages: 2
             ) { offset, _ in
-                let transaction = TatumTransaction(
+                let transaction = TatumFixture.ethereumNative(
                     hash: "0x\(offset)",
                     timestamp: 1_000 - offset,
-                    chain: "ethereum-mainnet",
                     address: "0xwallet",
                     transactionIndex: offset,
-                    transactionType: "native",
-                    transactionSubtype: "incoming",
                     amount: "1"
                 )
                 return ([transaction], true)
@@ -2453,14 +2161,11 @@ final class TatumTransactionParsingTests: XCTestCase {
 
     func testOffsetPaginationAdvancesByReturnedCountAfterAShortPage() async throws {
         func transaction(_ hash: String, index: Int) -> TatumTransaction {
-            TatumTransaction(
+            TatumFixture.ethereumNative(
                 hash: hash,
                 timestamp: 1_000 - index,
-                chain: "ethereum-mainnet",
                 address: "0xwallet",
                 transactionIndex: index,
-                transactionType: "native",
-                transactionSubtype: "incoming",
                 amount: "1"
             )
         }
@@ -2623,15 +2328,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testValidEmptyProviderHistoryDoesNotResurrectStaleCache() {
-        let stale = TatumTransaction(
-            hash: "0xstale",
-            timestamp: 1_000,
-            chain: "ethereum-mainnet",
-            address: "0xwallet",
-            transactionType: "native",
-            transactionSubtype: "incoming",
-            amount: "1"
-        )
+        let stale = TatumFixture.ethereumNative(hash: "0xstale", timestamp: 1_000, address: "0xwallet", amount: "1")
 
         XCTAssertTrue(
             TransactionService.authoritativeHistory(
@@ -2750,8 +2447,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUTXOTxidUpgradeMigratesPreDiffWitnessHashRowWithoutDuplicate() async throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "bc1qtracked"
         let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
         let legacy = Transaction(
@@ -2815,8 +2511,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUTXOTxidUpgradeFailsClosedForAmbiguousWitnessHashRows() async throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "bc1qtracked"
         let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
         let firstLegacy = Transaction(
@@ -3244,53 +2939,6 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testXRPMarkerPaginationRunsToExhaustionAndRejectsCyclesAndMalformedMarkers() async throws {
-        func response(
-            marker: TatumJSONValue?,
-            hash: String,
-            validated: Bool = true
-        ) throws -> XRPAccountResponse {
-            let markerJSON: String
-            if let marker, let data = try? JSONEncoder().encode(marker) {
-                markerJSON = ",\"marker\":\(String(decoding: data, as: UTF8.self))"
-            } else {
-                markerJSON = ""
-            }
-            let data = """
-            {
-              "account":"rTracked",
-              "ledger_index_max":900,
-              "ledger_index_min":1,
-              "validated":\(validated)
-              \(markerJSON),
-              "transactions":[{
-                "validated":true,
-                "meta":{
-                  "AffectedNodes":[],
-                  "TransactionIndex":1,
-                  "TransactionResult":"tesSUCCESS",
-                  "delivered_amount":"1000000"
-                },
-                "tx":{
-                  "Account":"rSender",
-                  "Amount":"1000000",
-                  "Destination":"rTracked",
-                  "Fee":"12",
-                  "Flags":0,
-                  "Sequence":1,
-                  "TransactionType":"Payment",
-                  "date":800000000,
-                  "hash":"\(hash)",
-                  "ledger_index":800
-                }
-              }]
-            }
-            """.data(using: .utf8)!
-            return try TransactionService.decodeProviderResponse(
-                XRPAccountResponse.self,
-                from: data
-            )
-        }
-
         var requestedMarkers: [String?] = []
         let pages = try await TransactionService.collectXRPTransactionPages(
             pageSize: 1,
@@ -3298,8 +2946,8 @@ final class TatumTransactionParsingTests: XCTestCase {
         ) { marker, _ in
             requestedMarkers.append(marker)
             return marker == nil
-                ? try response(marker: .string("next"), hash: "ONE")
-                : try response(marker: nil, hash: "TWO")
+                ? try TatumFixture.xrpPage(marker: .string("next"), hash: "ONE")
+                : try TatumFixture.xrpPage(marker: nil, hash: "TWO")
         }
         XCTAssertEqual(requestedMarkers.count, 2)
         XCTAssertNil(requestedMarkers[0])
@@ -3311,7 +2959,7 @@ final class TatumTransactionParsingTests: XCTestCase {
                 pageSize: 1,
                 maxPages: 3
             ) { _, _ in
-                try response(marker: .string("same"), hash: "CYCLE")
+                try TatumFixture.xrpPage(marker: .string("same"), hash: "CYCLE")
             }
         }
 
@@ -3320,7 +2968,7 @@ final class TatumTransactionParsingTests: XCTestCase {
                 pageSize: 1,
                 maxPages: 3
             ) { _, _ in
-                try response(marker: nil, hash: "UNVALIDATED", validated: false)
+                try TatumFixture.xrpPage(marker: nil, hash: "UNVALIDATED", validated: false)
             }
         }
 
@@ -3329,7 +2977,7 @@ final class TatumTransactionParsingTests: XCTestCase {
                 pageSize: 1,
                 maxPages: 3
             ) { _, _ in
-                try response(marker: .number(1e100), hash: "HUGE-MARKER")
+                try TatumFixture.xrpPage(marker: .number(1e100), hash: "HUGE-MARKER")
             }
             XCTFail("A present, out-of-range numeric marker must fail closed")
         } catch TatumError.invalidResponse {
@@ -3342,54 +2990,12 @@ final class TatumTransactionParsingTests: XCTestCase {
             pageSize: 1,
             maxPages: 1
         ) { _, _ in
-            try response(marker: .null, hash: "NULL-TERMINATOR")
+            try TatumFixture.xrpPage(marker: .null, hash: "NULL-TERMINATOR")
         }
         XCTAssertEqual(nullTerminated.map(\.tx.hash), ["NULL-TERMINATOR"])
     }
 
     func testXRPOverlapCanonicalizesOnlyTheHexHash() async throws {
-        func response(
-            marker: String?,
-            hash: String,
-            account: String = "rSender"
-        ) throws -> XRPAccountResponse {
-            let markerJSON = marker.map { ",\"marker\":\"\($0)\"" } ?? ""
-            let data = """
-            {
-              "account":"rTracked",
-              "ledger_index_max":900,
-              "ledger_index_min":1,
-              "validated":true
-              \(markerJSON),
-              "transactions":[{
-                "validated":true,
-                "meta":{
-                  "AffectedNodes":[],
-                  "TransactionIndex":1,
-                  "TransactionResult":"tesSUCCESS",
-                  "delivered_amount":"1000000"
-                },
-                "tx":{
-                  "Account":"\(account)",
-                  "Amount":"1000000",
-                  "Destination":"rTracked",
-                  "Fee":"12",
-                  "Flags":0,
-                  "Sequence":1,
-                  "TransactionType":"Payment",
-                  "date":800000000,
-                  "hash":"\(hash)",
-                  "ledger_index":800
-                }
-              }]
-            }
-            """.data(using: .utf8)!
-            return try TransactionService.decodeProviderResponse(
-                XRPAccountResponse.self,
-                from: data
-            )
-        }
-
         var page = 0
         let deduplicated = try await TransactionService.collectXRPTransactionPages(
             pageSize: 1,
@@ -3397,8 +3003,8 @@ final class TatumTransactionParsingTests: XCTestCase {
         ) { _, _ in
             defer { page += 1 }
             return page == 0
-                ? try response(marker: "next", hash: "ABCDEF")
-                : try response(marker: nil, hash: "abcdef")
+                ? try TatumFixture.xrpPage(marker: .string("next"), hash: "ABCDEF")
+                : try TatumFixture.xrpPage(marker: nil, hash: "abcdef")
         }
         XCTAssertEqual(deduplicated.map(\.tx.hash), ["ABCDEF"])
 
@@ -3410,8 +3016,8 @@ final class TatumTransactionParsingTests: XCTestCase {
             ) { _, _ in
                 defer { conflictPage += 1 }
                 return conflictPage == 0
-                    ? try response(marker: "next", hash: "ABCDEF")
-                    : try response(marker: nil, hash: "abcdef", account: "RSender")
+                    ? try TatumFixture.xrpPage(marker: .string("next"), hash: "ABCDEF")
+                    : try TatumFixture.xrpPage(marker: nil, hash: "abcdef", account: "RSender")
             }
         }
     }
@@ -4313,23 +3919,9 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUTXOOffsetPaginationRunsBeyondPageSizeAndDeduplicatesOverlap() async throws {
-        func transaction(_ hash: String, _ time: Int) throws -> TatumUTXOTransaction {
-            let data = """
-            {
-              "txid":"\(hash)",
-              "ts":\(time),
-              "vin":[{"coinbase":"01"}],
-              "vout":[{"value":"1","address":"DTracked"}]
-            }
-            """.data(using: .utf8)!
-            return try TransactionService.decodeProviderResponse(
-                TatumUTXOTransaction.self,
-                from: data
-            )
-        }
-        let one = try transaction("ONE", 100)
-        let two = try transaction("TWO", 99)
-        let three = try transaction("THREE", 98)
+        let one = try TatumFixture.dogecoinPageTransaction("ONE", 100)
+        let two = try TatumFixture.dogecoinPageTransaction("TWO", 99)
+        let three = try TatumFixture.dogecoinPageTransaction("THREE", 98)
         let pages: [Int: [TatumUTXOTransaction]] = [
             0: [one, two],
             2: [two, three],
@@ -4348,24 +3940,10 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUTXOOffsetPaginationAdvancesByReturnedCountAfterAShortPage() async throws {
-        func transaction(_ hash: String, _ time: Int) throws -> TatumUTXOTransaction {
-            let data = """
-            {
-              "txid":"\(hash)",
-              "ts":\(time),
-              "vin":[{"coinbase":"01"}],
-              "vout":[{"value":"1","address":"DTracked"}]
-            }
-            """.data(using: .utf8)!
-            return try TransactionService.decodeProviderResponse(
-                TatumUTXOTransaction.self,
-                from: data
-            )
-        }
         var requestedOffsets: [Int] = []
-        let one = try transaction("ONE", 100)
-        let two = try transaction("TWO", 99)
-        let three = try transaction("THREE", 98)
+        let one = try TatumFixture.dogecoinPageTransaction("ONE", 100)
+        let two = try TatumFixture.dogecoinPageTransaction("TWO", 99)
+        let three = try TatumFixture.dogecoinPageTransaction("THREE", 98)
 
         let collected = try await TransactionService.collectUTXOTransactionPages(
             chainId: "DOGE",
@@ -4446,12 +4024,8 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUTXOHashCaseVariantsDeduplicateAcrossFreshImport() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "DTrackedBase58Address"
-        let asset = Asset(currency: "DOGE", address: trackedAddress, chainId: "DOGE")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "DOGE", address: trackedAddress, chainID: "DOGE")
 
         let first = TatumTransaction(
             hash: "ABCDEF012345",
@@ -4575,27 +4149,14 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUTXODurableAliasPreventsIdentityDowngradeAndLaterDuplicate() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qdurablealias"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
 
         func movement(
             hash: String,
             aliases: [String]? = nil
         ) -> TatumTransaction {
-            TatumTransaction(
-                hash: hash,
-                timestamp: 1_750_000_000_000,
-                chain: "BTC",
-                address: trackedAddress,
-                transactionType: "utxo",
-                transactionSubtype: "received",
-                amount: "1",
-                providerHashAliases: aliases
-            )
+            TatumFixture.bitcoinReceipt(hash: hash, address: trackedAddress, amount: "1", providerHashAliases: aliases)
         }
 
         let service = OnChainTransactionImportService(modelContext: context)
@@ -4681,21 +4242,13 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testFreshUTXOBatchWithSharedAliasFailsBeforeAnyWrite() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qsharedalias"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
 
         func movement(hash: String) -> TatumTransaction {
-            TatumTransaction(
+            TatumFixture.bitcoinReceipt(
                 hash: hash,
-                timestamp: 1_750_000_000_000,
-                chain: "BTC",
                 address: trackedAddress,
-                transactionType: "utxo",
-                transactionSubtype: "received",
                 amount: "1",
                 providerHashAliases: ["shared-witness-hash"]
             )
@@ -4715,30 +4268,18 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testComplementaryProviderIndexesFailClosedBeforeAnyWrite() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
-        let transactionIndexed = TatumTransaction(
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
+        let transactionIndexed = TatumFixture.ethereumNative(
             hash: "0xcomplementary-indexes",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
-        let logIndexed = TatumTransaction(
+        let logIndexed = TatumFixture.ethereumNative(
             hash: "0xcomplementary-indexes",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             logIndex: 11,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
 
@@ -4753,8 +4294,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testLateAliasAmbiguityRollsBackEarlierMutationAndPreservesDurableRows() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "bc1qlateambiguity"
         let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
         let firstLegacy = Transaction(
@@ -4783,22 +4323,11 @@ final class TatumTransactionParsingTests: XCTestCase {
         context.insert(unrelatedManual)
         try context.save()
 
-        let safeFirst = TatumTransaction(
-            hash: "safe-first-txid",
-            timestamp: 1_750_000_000_000,
-            chain: "BTC",
-            address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
-            amount: "1"
-        )
-        let ambiguousSecond = TatumTransaction(
+        let safeFirst = TatumFixture.bitcoinReceipt(hash: "safe-first-txid", address: trackedAddress, amount: "1")
+        let ambiguousSecond = TatumFixture.bitcoinReceipt(
             hash: "ambiguous-second-txid",
             timestamp: 1_750_000_001_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashAliases: ["ambiguous-witness-hash"]
         )
@@ -4818,19 +4347,11 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testCanonicalAndLegacyMetadataConflictFailsClosedWithoutDeletingEitherRow() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qmetadataconflict"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
-        let refreshed = TatumTransaction(
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
+        let refreshed = TatumFixture.bitcoinReceipt(
             hash: "canonical-txid",
-            timestamp: 1_750_000_000_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashAliases: ["legacy-witness-hash"]
         )
@@ -4870,19 +4391,11 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testCanonicalAndLegacyCounterpartyConflictFailsClosedWithoutUserComments() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qcounterpartyconflict"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
-        let refreshed = TatumTransaction(
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
+        let refreshed = TatumFixture.bitcoinReceipt(
             hash: "canonical-counterparty-txid",
-            timestamp: 1_750_000_000_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashAliases: ["legacy-counterparty-witness"]
         )
@@ -4960,21 +4473,13 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUTXOBlankAliasCannotLinkDistinctCanonicalTransactionsAcrossRefreshes() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qblankalias"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
 
         func movement(hash: String) -> TatumTransaction {
-            TatumTransaction(
+            TatumFixture.bitcoinReceipt(
                 hash: hash,
-                timestamp: 1_750_000_000_000,
-                chain: "BTC",
                 address: trackedAddress,
-                transactionType: "utxo",
-                transactionSubtype: "received",
                 amount: "1",
                 providerHashAliases: [" \n\t"]
             )
@@ -4998,12 +4503,8 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testNegativeProviderIndexesAreRejectedBeforeCorrectedRefreshPublishes() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
 
         func movement(
             transactionIndex: Int?,
@@ -5049,21 +4550,13 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testCrossRefreshSharedUTXOAliasCannotRewriteInstalledCanonicalIdentity() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qcrossrefreshalias"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
 
         func movement(hash: String) -> TatumTransaction {
-            TatumTransaction(
+            TatumFixture.bitcoinReceipt(
                 hash: hash,
-                timestamp: 1_750_000_000_000,
-                chain: "BTC",
                 address: trackedAddress,
-                transactionType: "utxo",
-                transactionSubtype: "received",
                 amount: "1",
                 providerHashAliases: ["shared-witness-hash"]
             )
@@ -5093,8 +4586,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testPreAliasVersionScopedUTXODuplicatesCollapseToExactCanonicalRow() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "bc1qscopedduplicates"
         let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000201")!
@@ -5121,13 +4613,9 @@ final class TatumTransactionParsingTests: XCTestCase {
         context.insert(exact)
         try context.save()
 
-        let enriched = TatumTransaction(
+        let enriched = TatumFixture.bitcoinReceipt(
             hash: "canonical-txid",
-            timestamp: 1_750_000_000_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashAliases: ["witness-hash"]
         )
@@ -5153,8 +4641,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testPreAliasVersionScopedUTXODuplicatesWithMetadataConflictFailClosed() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "bc1qscopedconflict"
         let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000202")!
@@ -5184,13 +4671,9 @@ final class TatumTransactionParsingTests: XCTestCase {
         let weakExternalID = weak.externalId
         let exactExternalID = exact.externalId
 
-        let enriched = TatumTransaction(
+        let enriched = TatumFixture.bitcoinReceipt(
             hash: "canonical-txid",
-            timestamp: 1_750_000_000_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashAliases: ["witness-hash"]
         )
@@ -5211,12 +4694,8 @@ final class TatumTransactionParsingTests: XCTestCase {
 
     func testExplicitUTXOTxidProvenanceSurvivesNormalizationAndRejectsCanonicalRewrite()
         async throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qexplicitprovenance"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
 
         func normalizedMovement(
             txid: String,
@@ -5282,20 +4761,12 @@ final class TatumTransactionParsingTests: XCTestCase {
 
     func testOneDurableProviderIdentityCannotAuthorizeTwoIncomingCanonicalMovements()
         throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qinverseuniqueness"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
 
-        let durable = TatumTransaction(
+        let durable = TatumFixture.bitcoinReceipt(
             hash: "canonical-txid",
-            timestamp: 1_750_000_000_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashAliases: ["provider-hash-x", "provider-hash-y"],
             providerHashProvenance: .explicitTxid
@@ -5308,23 +4779,17 @@ final class TatumTransactionParsingTests: XCTestCase {
         let installed = try XCTUnwrap(asset.transactions?.first)
         let installedExternalID = installed.externalId
 
-        let weakX = TatumTransaction(
+        let weakX = TatumFixture.bitcoinReceipt(
             hash: "provider-hash-x",
             timestamp: 1_750_000_001_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashProvenance: .fallbackIdentifier
         )
-        let weakY = TatumTransaction(
+        let weakY = TatumFixture.bitcoinReceipt(
             hash: "provider-hash-y",
             timestamp: 1_750_000_002_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashProvenance: .fallbackIdentifier
         )
@@ -5342,8 +4807,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testScopedExactAliasAndHashOnlyUTXODuplicatesCollapseAtomically() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "bc1qtriplecollapse"
         let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000203")!
@@ -5378,13 +4842,9 @@ final class TatumTransactionParsingTests: XCTestCase {
         context.insert(hashOnlyAlias)
         try context.save()
 
-        let enriched = TatumTransaction(
+        let enriched = TatumFixture.bitcoinReceipt(
             hash: "canonical-txid",
-            timestamp: 1_750_000_000_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashAliases: ["witness-hash"],
             providerHashProvenance: .explicitTxid
@@ -5413,8 +4873,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testTripleUTXODuplicateMetadataConflictFailsWithoutMutation() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "bc1qtripleconflict"
         let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000204")!
@@ -5449,13 +4908,9 @@ final class TatumTransactionParsingTests: XCTestCase {
         try context.save()
         let originalIDs = [exact.externalId, scopedAlias.externalId, hashOnlyAlias.externalId]
 
-        let enriched = TatumTransaction(
+        let enriched = TatumFixture.bitcoinReceipt(
             hash: "canonical-txid",
-            timestamp: 1_750_000_000_000,
-            chain: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
             amount: "1",
             providerHashAliases: ["witness-hash"],
             providerHashProvenance: .explicitTxid
@@ -5479,8 +4934,7 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testPersistedNegativeProviderIndexMigratesToUniqueValidCanonicalRow() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
         let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
         asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000205")!
@@ -5498,14 +4952,10 @@ final class TatumTransactionParsingTests: XCTestCase {
         context.insert(invalid)
         try context.save()
 
-        let corrected = TatumTransaction(
+        let corrected = TatumFixture.ethereumNative(
             hash: "negative-index-hash",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 7,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
 
@@ -5554,12 +5004,8 @@ final class TatumTransactionParsingTests: XCTestCase {
             )
         }
 
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qidentifiergrammar"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
         let importer = OnChainTransactionImportService(modelContext: context)
         let invalidDirectIdentifiers = [
             " canonical",
@@ -5569,25 +5015,13 @@ final class TatumTransactionParsingTests: XCTestCase {
             "canonical\u{001F}alias"
         ]
         for identifier in invalidDirectIdentifiers {
-            let invalidHash = TatumTransaction(
-                hash: identifier,
-                timestamp: 1_750_000_000_000,
-                chain: "BTC",
-                address: trackedAddress,
-                transactionType: "utxo",
-                transactionSubtype: "received",
-                amount: "1"
-            )
+            let invalidHash = TatumFixture.bitcoinReceipt(hash: identifier, address: trackedAddress, amount: "1")
             XCTAssertThrowsError(
                 try importer.upsert(transactions: [invalidHash], for: asset)
             )
-            let invalidAlias = TatumTransaction(
+            let invalidAlias = TatumFixture.bitcoinReceipt(
                 hash: "canonical-txid",
-                timestamp: 1_750_000_000_000,
-                chain: "BTC",
                 address: trackedAddress,
-                transactionType: "utxo",
-                transactionSubtype: "received",
                 amount: "1",
                 providerHashAliases: [identifier]
             )
@@ -5600,21 +5034,13 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUnmutatedCandidateIsNotPromotedByUnrelatedDurableInsert() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
-        let asset = Asset(currency: "ETH", address: trackedAddress, chainId: "ETH")
-        context.insert(asset)
-        try context.save()
+        let (context, asset) = try TatumFixture.savedAsset(currency: "ETH", address: trackedAddress, chainID: "ETH")
 
-        let retained = TatumTransaction(
+        let retained = TatumFixture.ethereumNative(
             hash: "retained-unpublished-candidate",
-            timestamp: 1_750_000_000_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 1,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "1"
         )
         XCTAssertEqual(
@@ -5624,14 +5050,11 @@ final class TatumTransactionParsingTests: XCTestCase {
             ),
             1
         )
-        let inserted = TatumTransaction(
+        let inserted = TatumFixture.ethereumNative(
             hash: "new-durable-candidate",
             timestamp: 1_750_000_100_000,
-            chain: "ethereum-mainnet",
             address: trackedAddress,
             transactionIndex: 2,
-            transactionType: "native",
-            transactionSubtype: "incoming",
             amount: "2"
         )
         let importer = OnChainTransactionImportService(
@@ -5653,21 +5076,17 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testTripleCollapseAllowsExactRowWithDurableAliasMetadata() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
         let trackedAddress = "bc1qdurablealiastriple"
-        let asset = Asset(currency: "BTC", address: trackedAddress, chainId: "BTC")
-        asset.id = UUID(uuidString: "00000000-0000-0000-0000-000000000206")!
-        context.insert(asset)
-        try context.save()
-
-        let enriched = TatumTransaction(
-            hash: "canonical-txid",
-            timestamp: 1_750_000_000_000,
-            chain: "BTC",
+        let (context, asset) = try TatumFixture.savedAsset(
+            currency: "BTC",
             address: trackedAddress,
-            transactionType: "utxo",
-            transactionSubtype: "received",
+            chainID: "BTC",
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000206")!
+        )
+
+        let enriched = TatumFixture.bitcoinReceipt(
+            hash: "canonical-txid",
+            address: trackedAddress,
             amount: "1",
             providerHashAliases: ["witness-hash"],
             providerHashProvenance: .explicitTxid
@@ -5716,8 +5135,7 @@ final class TatumTransactionParsingTests: XCTestCase {
 
     func testCounterpartyOnlyProviderCorrectionMigratesLegacyMovementIdentity()
         throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
+        let context = ModelContext(try TestContainer.create())
         let trackedAddress = "0x00000000000000000000000000000000000000aa"
         let oldCounterparty = "0x00000000000000000000000000000000000000bb"
         let newCounterparty = "0x00000000000000000000000000000000000000cc"
@@ -5791,6 +5209,202 @@ final class TatumTransactionParsingTests: XCTestCase {
         XCTAssertNotEqual(stored.externalId, legacyExternalID)
         XCTAssertTrue(stored.externalId?.contains("|record_v1|") == true)
         XCTAssertFalse(context.hasChanges)
+    }
+}
+
+private enum TatumFixture {
+    @MainActor
+    static func savedAsset(
+        currency: String,
+        address: String,
+        chainID: String,
+        id: UUID? = nil
+    ) throws -> (context: ModelContext, asset: Asset) {
+        let context = ModelContext(try TestContainer.create())
+        let asset = Asset(currency: currency, address: address, chainId: chainID)
+        if let id { asset.id = id }
+        context.insert(asset)
+        try context.save()
+        return (context, asset)
+    }
+
+    @MainActor
+    static func dedicatedEthereumAsset(
+        address: String,
+        goalName: String,
+        amount: Double
+    ) throws -> (context: ModelContext, asset: Asset, goal: Goal, allocation: AssetAllocation) {
+        let context = ModelContext(try TestContainer.create())
+        let asset = Asset(currency: "ETH", address: address, chainId: "ETH")
+        let goal = TestDataFactory.createSampleGoal(name: goalName)
+        let allocation = AssetAllocation(asset: asset, goal: goal, amount: amount)
+        asset.allocations = [allocation]
+        goal.allocations = [allocation]
+        context.insert(asset)
+        context.insert(goal)
+        context.insert(allocation)
+        try context.saveWithRelationships()
+        return (context, asset, goal, allocation)
+    }
+
+    static func ethereumNative(
+        hash: String,
+        timestamp: Int? = 1_750_000_000_000,
+        address: String,
+        transactionIndex: Int? = nil,
+        logIndex: Int? = nil,
+        transactionSubtype: String = "incoming",
+        amount: String,
+        counterAddress: String? = nil
+    ) -> TatumTransaction {
+        TatumTransaction(
+            hash: hash,
+            timestamp: timestamp,
+            chain: "ethereum-mainnet",
+            address: address,
+            transactionIndex: transactionIndex,
+            logIndex: logIndex,
+            transactionType: "native",
+            transactionSubtype: transactionSubtype,
+            amount: amount,
+            counterAddress: counterAddress
+        )
+    }
+
+    static func ethereumToken(
+        hash: String,
+        timestamp: Int? = nil,
+        address: String,
+        transactionIndex: Int? = nil,
+        logIndex: Int? = nil,
+        transactionSubtype: String = "incoming",
+        amount: String,
+        tokenAddress: String,
+        counterAddress: String? = nil
+    ) -> TatumTransaction {
+        TatumTransaction(
+            hash: hash,
+            timestamp: timestamp,
+            chain: "ethereum-mainnet",
+            address: address,
+            transactionIndex: transactionIndex,
+            logIndex: logIndex,
+            transactionType: "fungible",
+            transactionSubtype: transactionSubtype,
+            amount: amount,
+            tokenAddress: tokenAddress,
+            counterAddress: counterAddress
+        )
+    }
+
+    static func bitcoinReceipt(
+        hash: String,
+        timestamp: Int? = 1_750_000_000_000,
+        address: String,
+        amount: String,
+        counterAddress: String? = nil,
+        providerHashAliases: [String]? = nil,
+        providerHashProvenance: TatumProviderHashProvenance? = nil
+    ) -> TatumTransaction {
+        TatumTransaction(
+            hash: hash,
+            timestamp: timestamp,
+            chain: "BTC",
+            address: address,
+            transactionType: "utxo",
+            transactionSubtype: "received",
+            amount: amount,
+            counterAddress: counterAddress,
+            providerHashAliases: providerHashAliases,
+            providerHashProvenance: providerHashProvenance
+        )
+    }
+
+    static func ethereumLogPair(
+        hash: String,
+        address: String = "0x00000000000000000000000000000000000000aa"
+    ) -> String {
+        let logs = [11, 12].map { index in
+            """
+            {
+              "chain": "ethereum-mainnet",
+              "hash": "\(hash)",
+              "address": "\(address)",
+              "transactionIndex": 7,
+              "logIndex": \(index),
+              "transactionType": "fungible",
+              "transactionSubtype": "incoming",
+              "amount": "2.5",
+              "tokenAddress": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+              "timestamp": 1754393687000,
+              "counterAddress": "0x00000000000000000000000000000000000000bb"
+            }
+            """
+        }
+        return "[" + logs.joined(separator: ",") + "]"
+    }
+
+    static func dogecoinPageTransaction(_ hash: String, _ time: Int) throws -> TatumUTXOTransaction {
+        let data = """
+        {
+          "txid":"\(hash)",
+          "ts":\(time),
+          "vin":[{"coinbase":"01"}],
+          "vout":[{"value":"1","address":"DTracked"}]
+        }
+        """.data(using: .utf8)!
+        return try TransactionService.decodeProviderResponse(
+            TatumUTXOTransaction.self,
+            from: data
+        )
+    }
+
+    static func xrpPage(
+        marker: TatumJSONValue?,
+        hash: String,
+        validated: Bool = true,
+        account: String = "rSender"
+    ) throws -> XRPAccountResponse {
+        let markerJSON: String
+        if let marker, let data = try? JSONEncoder().encode(marker) {
+            markerJSON = ",\"marker\":\(String(decoding: data, as: UTF8.self))"
+        } else {
+            markerJSON = ""
+        }
+        let data = """
+        {
+          "account":"rTracked",
+          "ledger_index_max":900,
+          "ledger_index_min":1,
+          "validated":\(validated)
+          \(markerJSON),
+          "transactions":[{
+            "validated":true,
+            "meta":{
+              "AffectedNodes":[],
+              "TransactionIndex":1,
+              "TransactionResult":"tesSUCCESS",
+              "delivered_amount":"1000000"
+            },
+            "tx":{
+              "Account":"\(account)",
+              "Amount":"1000000",
+              "Destination":"rTracked",
+              "Fee":"12",
+              "Flags":0,
+              "Sequence":1,
+              "TransactionType":"Payment",
+              "date":800000000,
+              "hash":"\(hash)",
+              "ledger_index":800
+            }
+          }]
+        }
+        """.data(using: .utf8)!
+        return try TransactionService.decodeProviderResponse(
+            XRPAccountResponse.self,
+            from: data
+        )
     }
 }
 

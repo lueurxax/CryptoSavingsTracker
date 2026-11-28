@@ -56,22 +56,11 @@ class OnChainTransactionRepositoryImplTest {
         officialChain: String,
         nativeCurrency: String
     ) = runTest {
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse()
-        }
+        val api = v4HistoryApi(emptyList())
         val repository = repository(api)
 
         val result = repository.refresh(
-            asset = Asset(
-                id = "asset-1",
-                currency = nativeCurrency,
-                address = "0xwallet",
-                chainId = internalChain,
-                createdAt = 1L,
-                updatedAt = 1L
-            ),
+            asset = asset(currency = nativeCurrency, chainId = internalChain),
             forceRefresh = true
         )
 
@@ -93,11 +82,7 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `transaction refresh routes persisted legacy chain alias through canonical chain`() = runTest {
         val cacheReads = mutableListOf<String>()
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse()
-        }
+        val api = v4HistoryApi(emptyList())
 
         val result = repository(
             api = api,
@@ -126,11 +111,7 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `transaction refresh clamps caller limit to the supported V4 page size`() = runTest {
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse()
-        }
+        val api = v4HistoryApi(emptyList())
 
         repository(api).refresh(
             asset = asset(currency = "USDC", chainId = "ethereum"),
@@ -178,14 +159,7 @@ class OnChainTransactionRepositoryImplTest {
             cachedEntry = """{"fetchedAtMillis":${System.currentTimeMillis()}}""",
             apiKey = ""
         ).refresh(
-            asset = Asset(
-                id = "asset-1",
-                currency = currency,
-                address = "wallet",
-                chainId = chainId,
-                createdAt = 1L,
-                updatedAt = 1L
-            ),
+            asset = asset(currency = currency, chainId = chainId, address = "wallet"),
             forceRefresh = false
         )
 
@@ -199,11 +173,7 @@ class OnChainTransactionRepositoryImplTest {
     fun `legacy fresh cache entry cannot suppress first filtered refresh`() = runTest {
         val cacheReads = mutableListOf<String>()
         val legacyCacheKey = "ethereum:0xwallet:USDC"
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse()
-        }
+        val api = v4HistoryApi(emptyList())
 
         val result = repository(
             api = api,
@@ -233,11 +203,7 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `future cache timestamp after device clock rollback cannot suppress refresh`() = runTest {
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse()
-        }
+        val api = v4HistoryApi(emptyList())
         val futureTimestamp = System.currentTimeMillis() + 86_400_000L
 
         val result = repository(
@@ -265,11 +231,7 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `fresh cache from deleted asset cannot suppress re-added asset refresh`() = runTest {
         val cacheStore = linkedMapOf<String, String>()
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse()
-        }
+        val api = v4HistoryApi(emptyList())
         val repository = repository(
             api = api,
             cacheStore = cacheStore
@@ -315,12 +277,7 @@ class OnChainTransactionRepositoryImplTest {
                 getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
             } returns TatumV4TransactionResponse(
                 result = listOf(
-                    evmTransaction(
-                        hash = "canonical",
-                        transactionType = "fungible",
-                        amount = "12.5",
-                        tokenAddress = USDC_ETHEREUM_CONTRACT
-                    ),
+                    usdcTransfer(hash = "canonical", amount = "12.5"),
                     evmTransaction(
                         hash = "counterfeit",
                         transactionType = "fungible",
@@ -369,18 +326,14 @@ class OnChainTransactionRepositoryImplTest {
                 getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
             } returns TatumV4TransactionResponse(
                 result = listOf(
-                    evmTransaction(
+                    usdcTransfer(
                         hash = "shared-hash",
-                        transactionType = "fungible",
                         amount = "1.25",
-                        tokenAddress = USDC_ETHEREUM_CONTRACT,
                         counterAddress = "0xsender-a"
                     ),
-                    evmTransaction(
+                    usdcTransfer(
                         hash = "shared-hash",
-                        transactionType = "fungible",
                         amount = "2.50",
-                        tokenAddress = USDC_ETHEREUM_CONTRACT,
                         counterAddress = "0xsender-b"
                     )
                 )
@@ -404,13 +357,7 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `indistinguishable same hash movements fail without partial import`() = runTest {
         val inserted = mutableListOf<Transaction>()
-        val repeatedMovement = evmTransaction(
-            hash = "repeated-hash",
-            transactionType = "fungible",
-            amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT,
-            counterAddress = "0xsender"
-        )
+        val repeatedMovement = usdcTransfer(hash = "repeated-hash", amount = "1.25", counterAddress = "0xsender")
         val api = mockk<TatumApi> {
             coEvery {
                 getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
@@ -435,13 +382,8 @@ class OnChainTransactionRepositoryImplTest {
     fun `same hash movements use API indices and remain stable when response order changes`() = runTest {
         val storedByExternalId = linkedMapOf<String, Transaction>()
         val transactionRepository = statefulTransactionRepository(storedByExternalId)
-        val movementAtIndexSeven = evmTransaction(
-            hash = "indexed-hash",
-            transactionType = "fungible",
-            amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT,
-            counterAddress = "0xsender"
-        ).copy(transactionIndex = 7, logIndex = 70)
+        val movementAtIndexSeven = usdcTransfer(hash = "indexed-hash", amount = "1.25", counterAddress = "0xsender")
+            .copy(transactionIndex = 7, logIndex = 70)
         val movementAtIndexEight = movementAtIndexSeven.copy(
             transactionIndex = 8,
             logIndex = 80
@@ -482,11 +424,9 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `provider correction across refresh updates one canonical row without duplicating value`() = runTest {
         val storedByExternalId = linkedMapOf<String, Transaction>()
-        val original = evmTransaction(
+        val original = usdcTransfer(
             hash = "provider-correction",
-            transactionType = "fungible",
             amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT,
             counterAddress = "0xoriginal"
         ).copy(transactionIndex = 4, logIndex = 9, timestamp = 1_000L)
         val corrected = original.copy(
@@ -494,14 +434,7 @@ class OnChainTransactionRepositoryImplTest {
             counterAddress = "0xcorrected",
             timestamp = 2_000L
         )
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(original)),
-                TatumV4TransactionResponse(result = listOf(corrected))
-            )
-        }
+        val api = v4HistoryApi(listOf(original), listOf(corrected))
         val repository = repository(
             api = api,
             transactionRepository = statefulTransactionRepository(storedByExternalId)
@@ -526,11 +459,9 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `latest refresh wins when an older provider correction completes last`() = runTest {
-        val olderSnapshot = evmTransaction(
+        val olderSnapshot = usdcTransfer(
             hash = "reverse-completion-correction",
-            transactionType = "fungible",
             amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT,
             counterAddress = "0xolder"
         ).copy(transactionIndex = 4, logIndex = 9, timestamp = 1_000L)
         val newerSnapshot = olderSnapshot.copy(
@@ -590,12 +521,8 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `older refresh cannot publish a stale balance after newer correction commits`() = runTest {
-        val originalDeposit = evmTransaction(
-            hash = "stale-preflight-balance",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 4, logIndex = 9, timestamp = 1_000L)
+        val originalDeposit = usdcTransfer(hash = "stale-preflight-balance", amount = "1")
+            .copy(transactionIndex = 4, logIndex = 9, timestamp = 1_000L)
         val olderPositiveCorrection = originalDeposit.copy(amount = "2", timestamp = 2_000L)
         val newerWithdrawalCorrection = originalDeposit.copy(
             amount = "-2",
@@ -619,14 +546,7 @@ class OnChainTransactionRepositoryImplTest {
                 )
             }
         }
-        var allocation = Allocation(
-            id = "stale-preflight-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 6.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("stale-preflight-allocation", amount = 6.0)
         val histories = mutableListOf(
             AllocationHistory(
                 id = "stale-preflight-history",
@@ -638,31 +558,11 @@ class OnChainTransactionRepositoryImplTest {
                 createdAt = 1L
             )
         )
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingAllocationHistoryRepository(histories)
         val olderBalanceStarted = CompletableDeferred<Unit>()
         val allowOlderBalanceResponse = CompletableDeferred<Unit>()
-        var publishedBalance = OnChainBalance(
-            assetId = "asset-1",
-            chainId = "ethereum",
-            address = "0xwallet",
-            currency = "USDC",
-            balance = 7.0,
-            fetchedAtMillis = 1L,
-            isStale = false
-        )
+        var publishedBalance = onChainBalance(balance = 7.0, fetchedAtMillis = 1L)
         val onChainBalanceRepository = object : OnChainBalanceRepository {
             var publishingCalls = 0
 
@@ -745,21 +645,9 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `provider index enrichment upgrades the unique installed row`() = runTest {
         val storedByExternalId = linkedMapOf<String, Transaction>()
-        val original = evmTransaction(
-            hash = "provider-enrichment",
-            transactionType = "fungible",
-            amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
+        val original = usdcTransfer(hash = "provider-enrichment", amount = "1.25")
         val enriched = original.copy(transactionIndex = 3, logIndex = 8)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(original)),
-                TatumV4TransactionResponse(result = listOf(enriched))
-            )
-        }
+        val api = v4HistoryApi(listOf(original), listOf(enriched))
         val repository = repository(
             api = api,
             transactionRepository = statefulTransactionRepository(storedByExternalId)
@@ -778,21 +666,10 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `partial provider index enrichment upgrades the unique installed row`() = runTest {
         val storedByExternalId = linkedMapOf<String, Transaction>()
-        val partial = evmTransaction(
-            hash = "partial-provider-enrichment",
-            transactionType = "fungible",
-            amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 3, logIndex = null)
+        val partial = usdcTransfer(hash = "partial-provider-enrichment", amount = "1.25")
+            .copy(transactionIndex = 3, logIndex = null)
         val enriched = partial.copy(logIndex = 8)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(partial)),
-                TatumV4TransactionResponse(result = listOf(enriched))
-            )
-        }
+        val api = v4HistoryApi(listOf(partial), listOf(enriched))
         val repository = repository(
             api = api,
             transactionRepository = statefulTransactionRepository(storedByExternalId)
@@ -811,18 +688,9 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `same provider batch collapses one weak event into its unique enrichment`() = runTest {
         val storedByExternalId = linkedMapOf<String, Transaction>()
-        val weak = evmTransaction(
-            hash = "same-batch-enrichment",
-            transactionType = "fungible",
-            amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
+        val weak = usdcTransfer(hash = "same-batch-enrichment", amount = "1.25")
         val enriched = weak.copy(transactionIndex = 3, logIndex = 8)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(weak, enriched))
-        }
+        val api = v4HistoryApi(listOf(weak, enriched))
 
         val result = repository(
             api = api,
@@ -840,12 +708,7 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `same provider batch fails when one weak event maps to multiple enrichments`() = runTest {
         val inserted = mutableListOf<Transaction>()
-        val weak = evmTransaction(
-            hash = "same-batch-ambiguous-enrichment",
-            transactionType = "fungible",
-            amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
+        val weak = usdcTransfer(hash = "same-batch-ambiguous-enrichment", amount = "1.25")
         val enrichedA = weak.copy(transactionIndex = 3, logIndex = 8)
         val enrichedB = weak.copy(
             amount = "2.50",
@@ -878,12 +741,7 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `provider index enrichment fails when one weak row maps to multiple events`() = runTest {
         val storedByExternalId = linkedMapOf<String, Transaction>()
-        val original = evmTransaction(
-            hash = "ambiguous-enrichment",
-            transactionType = "fungible",
-            amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
+        val original = usdcTransfer(hash = "ambiguous-enrichment", amount = "1.25")
         val enrichedA = original.copy(transactionIndex = 3, logIndex = 8)
         val enrichedB = original.copy(
             amount = "2.50",
@@ -891,14 +749,7 @@ class OnChainTransactionRepositoryImplTest {
             transactionIndex = 3,
             logIndex = 9
         )
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(original)),
-                TatumV4TransactionResponse(result = listOf(enrichedA, enrichedB))
-            )
-        }
+        val api = v4HistoryApi(listOf(original), listOf(enrichedA, enrichedB))
         val repository = repository(
             api = api,
             transactionRepository = statefulTransactionRepository(storedByExternalId)
@@ -917,11 +768,9 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `installed mutable provider id migrates in place on correction`() = runTest {
-        val original = evmTransaction(
+        val original = usdcTransfer(
             hash = "installed-mutable-id",
-            transactionType = "fungible",
             amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT,
             counterAddress = "0xold"
         ).copy(transactionIndex = 3, logIndex = 8, timestamp = 1_000L)
         val corrected = original.copy(
@@ -942,11 +791,7 @@ class OnChainTransactionRepositoryImplTest {
             createdAt = 777L
         )
         val storedByExternalId = linkedMapOf(oldExternalId to installed)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(corrected))
-        }
+        val api = v4HistoryApi(listOf(corrected))
 
         val result = repository(
             api = api,
@@ -971,12 +816,8 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `ambiguous installed mutable provider rows fail before correction writes`() = runTest {
-        val first = evmTransaction(
-            hash = "ambiguous-installed-provider",
-            transactionType = "fungible",
-            amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 3, logIndex = 8)
+        val first = usdcTransfer(hash = "ambiguous-installed-provider", amount = "1.25")
+            .copy(transactionIndex = 3, logIndex = 8)
         val second = first.copy(amount = "2.50")
         val firstId = legacyMutableExternalIdFor(first)
         val secondId = legacyMutableExternalIdFor(second)
@@ -1022,12 +863,7 @@ class OnChainTransactionRepositoryImplTest {
                 allowResponse.await()
                 TatumV4TransactionResponse(
                     result = listOf(
-                        evmTransaction(
-                            hash = "identity-race",
-                            transactionType = "fungible",
-                            amount = "1.25",
-                            tokenAddress = USDC_ETHEREUM_CONTRACT
-                        ).copy(transactionIndex = 1, logIndex = 2)
+                        usdcTransfer(hash = "identity-race", amount = "1.25").copy(transactionIndex = 1, logIndex = 2)
                     )
                 )
             }
@@ -1063,20 +899,10 @@ class OnChainTransactionRepositoryImplTest {
     fun `refresh imports every new movement across more than one history page`() = runTest {
         val inserted = mutableListOf<Transaction>()
         val firstPage = (0 until 20).map { index ->
-            evmTransaction(
-                hash = "page-one-$index",
-                transactionType = "fungible",
-                amount = "1",
-                tokenAddress = USDC_ETHEREUM_CONTRACT
-            )
+            usdcTransfer(hash = "page-one-$index", amount = "1")
         }
         val secondPage = (0 until 5).map { index ->
-            evmTransaction(
-                hash = "page-two-$index",
-                transactionType = "fungible",
-                amount = "1",
-                tokenAddress = USDC_ETHEREUM_CONTRACT
-            )
+            usdcTransfer(hash = "page-two-$index", amount = "1")
         }
         val api = mockk<TatumApi> {
             coEvery {
@@ -1155,12 +981,7 @@ class OnChainTransactionRepositoryImplTest {
                 val currentPage = requestedOffsets.last() / 20
                 TatumV4TransactionResponse(
                     result = (0 until 20).map { index ->
-                        evmTransaction(
-                            hash = "page-$currentPage-$index",
-                            transactionType = "fungible",
-                            amount = "1",
-                            tokenAddress = USDC_ETHEREUM_CONTRACT
-                        )
+                        usdcTransfer(hash = "page-$currentPage-$index", amount = "1")
                     }
                 )
             }
@@ -1221,18 +1042,14 @@ class OnChainTransactionRepositoryImplTest {
                 getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
             } returns TatumV4TransactionResponse(
                 result = listOf(
-                    evmTransaction(
+                    usdcTransfer(
                         hash = "ambiguous-hash",
-                        transactionType = "fungible",
                         amount = "1",
-                        tokenAddress = USDC_ETHEREUM_CONTRACT,
                         counterAddress = "0xsender-a"
                     ),
-                    evmTransaction(
+                    usdcTransfer(
                         hash = "ambiguous-hash",
-                        transactionType = "fungible",
                         amount = "2",
-                        tokenAddress = USDC_ETHEREUM_CONTRACT,
                         counterAddress = "0xsender-b"
                     )
                 )
@@ -1290,11 +1107,9 @@ class OnChainTransactionRepositoryImplTest {
                 getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
             } returns TatumV4TransactionResponse(
                 result = listOf(
-                    evmTransaction(
+                    usdcTransfer(
                         hash = "legacy-hash",
-                        transactionType = "fungible",
                         amount = "2.5",
-                        tokenAddress = USDC_ETHEREUM_CONTRACT,
                         counterAddress = "0xfresh-counterparty"
                     )
                 )
@@ -1347,17 +1162,8 @@ class OnChainTransactionRepositoryImplTest {
                 updated += firstArg<Transaction>()
             }
         }
-        val movement = evmTransaction(
-            hash = "0xabcd",
-            transactionType = "fungible",
-            amount = "2.5",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(movement))
-        }
+        val movement = usdcTransfer(hash = "0xabcd", amount = "2.5")
+        val api = v4HistoryApi(listOf(movement))
 
         val result = repository(
             api = api,
@@ -1402,12 +1208,7 @@ class OnChainTransactionRepositoryImplTest {
                 getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
             } returns TatumV4TransactionResponse(
                 result = listOf(
-                    evmTransaction(
-                        hash = "duplicate-legacy-hash",
-                        transactionType = "fungible",
-                        amount = "3",
-                        tokenAddress = USDC_ETHEREUM_CONTRACT
-                    )
+                    usdcTransfer(hash = "duplicate-legacy-hash", amount = "3")
                 )
             )
         }
@@ -1468,12 +1269,7 @@ class OnChainTransactionRepositoryImplTest {
                 getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
             } returns TatumV4TransactionResponse(
                 result = listOf(
-                    evmTransaction(
-                        hash = "shared-legacy-hash",
-                        transactionType = "fungible",
-                        amount = "3",
-                        tokenAddress = USDC_ETHEREUM_CONTRACT
-                    )
+                    usdcTransfer(hash = "shared-legacy-hash", amount = "3")
                 )
             )
         }
@@ -1499,12 +1295,7 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `exact legacy and existing canonical duplicate merge into preserved legacy row`() = runTest {
-        val movement = evmTransaction(
-            hash = "merge-hash",
-            transactionType = "fungible",
-            amount = "3",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
+        val movement = usdcTransfer(hash = "merge-hash", amount = "3")
         val canonicalExternalId = canonicalExternalIdFor(movement)
         val legacy = legacyTransaction(id = "preserved-legacy-row", externalId = movement.hash)
         val canonical = Transaction(
@@ -1539,11 +1330,7 @@ class OnChainTransactionRepositoryImplTest {
                 deleted += firstArg<String>()
             }
         }
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(movement))
-        }
+        val api = v4HistoryApi(listOf(movement))
 
         val result = repository(
             api = api,
@@ -1568,13 +1355,7 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `existing canonical sibling plus global legacy hash remains ambiguous and fails atomically`() = runTest {
-        val movementA = evmTransaction(
-            hash = "sibling-hash",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT,
-            counterAddress = "0xsender-a"
-        )
+        val movementA = usdcTransfer(hash = "sibling-hash", amount = "1", counterAddress = "0xsender-a")
         val movementB = movementA.copy(amount = "2", counterAddress = "0xsender-b")
         val existingCanonical = Transaction(
             id = "existing-canonical-sibling",
@@ -1610,11 +1391,7 @@ class OnChainTransactionRepositoryImplTest {
                 deleted += firstArg<String>()
             }
         }
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(movementA, movementB))
-        }
+        val api = v4HistoryApi(listOf(movementA, movementB))
 
         val result = repository(
             api = api,
@@ -1634,33 +1411,12 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `dedicated deposit forces provider-coherent balance before auto allocation`() = runTest {
-        val movement = evmTransaction(
-            hash = "provider-coherent-auto-allocation",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(movement))
-        }
+        val movement = usdcTransfer(hash = "provider-coherent-auto-allocation", amount = "1")
+        val api = v4HistoryApi(listOf(movement))
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "dedicated-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("dedicated-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
         val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
             every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
             coEvery { insert(any()) } answers {
@@ -1669,26 +1425,10 @@ class OnChainTransactionRepositoryImplTest {
         }
         val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
             coEvery { getBalance(any(), forceRefresh = false) } returns Result.success(
-                OnChainBalance(
-                    assetId = "asset-1",
-                    chainId = "ethereum",
-                    address = "0xwallet",
-                    currency = "USDC",
-                    balance = 5.0,
-                    fetchedAtMillis = 1L,
-                    isStale = false
-                )
+                onChainBalance(balance = 5.0, fetchedAtMillis = 1L)
             )
             coEvery { getFreshBalanceForPreflight(any()) } returns Result.success(
-                OnChainBalance(
-                    assetId = "asset-1",
-                    chainId = "ethereum",
-                    address = "0xwallet",
-                    currency = "USDC",
-                    balance = 6.0,
-                    fetchedAtMillis = 2L,
-                    isStale = false
-                )
+                onChainBalance(balance = 6.0, fetchedAtMillis = 2L)
             )
         }
 
@@ -1715,26 +1455,10 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `newly discovered old provider deposit remains unallocated behind newer history`() = runTest {
-        val oldDeposit = evmTransaction(
-            hash = "backdated-provider-deposit",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(timestamp = 1_000L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(oldDeposit))
-        }
+        val oldDeposit = usdcTransfer(hash = "backdated-provider-deposit", amount = "1").copy(timestamp = 1_000L)
+        val api = v4HistoryApi(listOf(oldDeposit))
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "chronology-protected-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 2_000_000L
-        )
+        var allocation = dedicatedAllocation("chronology-protected-allocation", lastModifiedAt = 2_000_000L)
         val laterHistory = AllocationHistory(
             id = "later-allocation-evidence",
             assetId = allocation.assetId,
@@ -1789,81 +1513,19 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `provider correction reconciles dedicated allocation and history without duplication`() = runTest {
-        val original = evmTransaction(
-            hash = "dedicated-provider-correction",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 4, logIndex = 9, timestamp = 1_000L)
+        val original = usdcTransfer(hash = "dedicated-provider-correction", amount = "1")
+            .copy(transactionIndex = 4, logIndex = 9, timestamp = 1_000L)
         val corrected = original.copy(amount = "2", timestamp = 2_000L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(original)),
-                TatumV4TransactionResponse(result = listOf(corrected))
-            )
-        }
+        val api = v4HistoryApi(listOf(original), listOf(corrected))
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "corrected-dedicated-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("corrected-dedicated-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { getByAssetGoalMonth(any(), any(), any()) } answers {
-                val assetId = firstArg<String>()
-                val goalId = secondArg<String>()
-                val monthLabel = thirdArg<String>()
-                histories.singleOrNull {
-                    it.assetId == assetId &&
-                        it.goalId == goalId &&
-                        it.monthLabel == monthLabel
-                }
-            }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
-        val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
-            coEvery { getFreshBalanceForPreflight(any()) } returnsMany listOf(
-                Result.success(
-                    OnChainBalance(
-                        assetId = "asset-1",
-                        chainId = "ethereum",
-                        address = "0xwallet",
-                        currency = "USDC",
-                        balance = 6.0,
-                        fetchedAtMillis = 1L,
-                        isStale = false
-                    )
-                ),
-                Result.success(
-                    OnChainBalance(
-                        assetId = "asset-1",
-                        chainId = "ethereum",
-                        address = "0xwallet",
-                        currency = "USDC",
-                        balance = 7.0,
-                        fetchedAtMillis = 2L,
-                        isStale = false
-                    )
-                )
-            )
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingMonthlyAllocationHistoryRepository(histories)
+        val onChainBalanceRepository = preflightBalanceRepository(
+            onChainBalance(balance = 6.0, fetchedAtMillis = 1L),
+            onChainBalance(balance = 7.0, fetchedAtMillis = 2L)
+        )
         val repository = repository(
             api = api,
             transactionRepository = statefulTransactionRepository(storedTransactions),
@@ -1896,87 +1558,21 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `provider correction selects exact auto allocation evidence among same month deposits`() = runTest {
-        val firstDeposit = evmTransaction(
-            hash = "same-month-first-deposit",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
-        val secondDeposit = evmTransaction(
-            hash = "same-month-corrected-deposit",
-            transactionType = "fungible",
-            amount = "2",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
+        val firstDeposit = usdcTransfer(hash = "same-month-first-deposit", amount = "1")
+            .copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
+        val secondDeposit = usdcTransfer(hash = "same-month-corrected-deposit", amount = "2")
+            .copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
         val correctedSecondDeposit = secondDeposit.copy(amount = "3", timestamp = 3_000L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(firstDeposit, secondDeposit)),
-                TatumV4TransactionResponse(result = listOf(correctedSecondDeposit))
-            )
-        }
+        val api = v4HistoryApi(listOf(firstDeposit, secondDeposit), listOf(correctedSecondDeposit))
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "same-month-dedicated-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("same-month-dedicated-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { getByAssetGoalMonth(any(), any(), any()) } answers {
-                val assetId = firstArg<String>()
-                val goalId = secondArg<String>()
-                val monthLabel = thirdArg<String>()
-                histories.singleOrNull {
-                    it.assetId == assetId &&
-                        it.goalId == goalId &&
-                        it.monthLabel == monthLabel
-                }
-            }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
-        val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
-            coEvery { getFreshBalanceForPreflight(any()) } returnsMany listOf(
-                Result.success(
-                    OnChainBalance(
-                        assetId = "asset-1",
-                        chainId = "ethereum",
-                        address = "0xwallet",
-                        currency = "USDC",
-                        balance = 8.0,
-                        fetchedAtMillis = 1L,
-                        isStale = false
-                    )
-                ),
-                Result.success(
-                    OnChainBalance(
-                        assetId = "asset-1",
-                        chainId = "ethereum",
-                        address = "0xwallet",
-                        currency = "USDC",
-                        balance = 9.0,
-                        fetchedAtMillis = 2L,
-                        isStale = false
-                    )
-                )
-            )
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingMonthlyAllocationHistoryRepository(histories)
+        val onChainBalanceRepository = preflightBalanceRepository(
+            onChainBalance(balance = 8.0, fetchedAtMillis = 1L),
+            onChainBalance(balance = 9.0, fetchedAtMillis = 2L)
+        )
         val repository = repository(
             api = api,
             transactionRepository = statefulTransactionRepository(storedTransactions),
@@ -2007,51 +1603,17 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `provider correction of non-latest auto allocation evidence rolls back every write`() = runTest {
-        val firstDeposit = evmTransaction(
-            hash = "non-latest-first-deposit",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
-        val secondDeposit = evmTransaction(
-            hash = "non-latest-second-deposit",
-            transactionType = "fungible",
-            amount = "2",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
+        val firstDeposit = usdcTransfer(hash = "non-latest-first-deposit", amount = "1")
+            .copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
+        val secondDeposit = usdcTransfer(hash = "non-latest-second-deposit", amount = "2")
+            .copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
         val correctedFirstDeposit = firstDeposit.copy(amount = "2", timestamp = 1_500L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(firstDeposit, secondDeposit)),
-                TatumV4TransactionResponse(result = listOf(correctedFirstDeposit))
-            )
-        }
+        val api = v4HistoryApi(listOf(firstDeposit, secondDeposit), listOf(correctedFirstDeposit))
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "non-latest-dedicated-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("non-latest-dedicated-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingAllocationHistoryRepository(histories)
         val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
             coEvery { getFreshBalanceForPreflight(any()) } returnsMany listOf(
                 Result.success(
@@ -2068,23 +1630,7 @@ class OnChainTransactionRepositoryImplTest {
                 )
             )
         }
-        val transactionRunner = object : ExecutionTransitionTransactionRunner {
-            override suspend fun <T> run(block: suspend () -> T): T {
-                val transactionSnapshot = storedTransactions.toMap()
-                val allocationSnapshot = allocation
-                val historySnapshot = histories.toList()
-                return try {
-                    block()
-                } catch (error: Throwable) {
-                    storedTransactions.clear()
-                    storedTransactions.putAll(transactionSnapshot)
-                    allocation = allocationSnapshot
-                    histories.clear()
-                    histories += historySnapshot
-                    throw error
-                }
-            }
-        }
+        val transactionRunner = rollbackRunner(storedTransactions, histories, { allocation }) { allocation = it }
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val repository = repository(
             api = api,
@@ -2116,51 +1662,17 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `provider correction moving latest evidence behind another history rolls back every write`() = runTest {
-        val firstDeposit = evmTransaction(
-            hash = "chronology-first-deposit",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
-        val secondDeposit = evmTransaction(
-            hash = "chronology-second-deposit",
-            transactionType = "fungible",
-            amount = "2",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
+        val firstDeposit = usdcTransfer(hash = "chronology-first-deposit", amount = "1")
+            .copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
+        val secondDeposit = usdcTransfer(hash = "chronology-second-deposit", amount = "2")
+            .copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
         val correctedSecondDeposit = secondDeposit.copy(amount = "3", timestamp = 500L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(firstDeposit, secondDeposit)),
-                TatumV4TransactionResponse(result = listOf(correctedSecondDeposit))
-            )
-        }
+        val api = v4HistoryApi(listOf(firstDeposit, secondDeposit), listOf(correctedSecondDeposit))
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "chronology-dedicated-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("chronology-dedicated-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingAllocationHistoryRepository(histories)
         val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
             coEvery { getFreshBalanceForPreflight(any()) } returnsMany listOf(
                 Result.success(
@@ -2177,23 +1689,7 @@ class OnChainTransactionRepositoryImplTest {
                 )
             )
         }
-        val transactionRunner = object : ExecutionTransitionTransactionRunner {
-            override suspend fun <T> run(block: suspend () -> T): T {
-                val transactionSnapshot = storedTransactions.toMap()
-                val allocationSnapshot = allocation
-                val historySnapshot = histories.toList()
-                return try {
-                    block()
-                } catch (error: Throwable) {
-                    storedTransactions.clear()
-                    storedTransactions.putAll(transactionSnapshot)
-                    allocation = allocationSnapshot
-                    histories.clear()
-                    histories += historySnapshot
-                    throw error
-                }
-            }
-        }
+        val transactionRunner = rollbackRunner(storedTransactions, histories, { allocation }) { allocation = it }
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val repository = repository(
             api = api,
@@ -2261,11 +1757,9 @@ class OnChainTransactionRepositoryImplTest {
         expectedInitialHistoryCount: Int,
         expectedCorrectedAllocation: Double
     ) {
-        val original = evmTransaction(
+        val original = usdcTransfer(
             hash = "deposit-boundary-$name",
-            transactionType = "fungible",
-            amount = if (originalSubtype == "outgoing") "-1" else "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
+            amount = if (originalSubtype == "outgoing") "-1" else "1"
         ).copy(
             transactionSubtype = originalSubtype,
             transactionIndex = 4,
@@ -2277,48 +1771,12 @@ class OnChainTransactionRepositoryImplTest {
             transactionSubtype = correctedSubtype,
             timestamp = 2_000L
         )
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(original)),
-                TatumV4TransactionResponse(result = listOf(corrected))
-            )
-        }
+        val api = v4HistoryApi(listOf(original), listOf(corrected))
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "boundary-allocation-$name",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("boundary-allocation-$name")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { getByAssetGoalMonth(any(), any(), any()) } answers {
-                val assetId = firstArg<String>()
-                val goalId = secondArg<String>()
-                val monthLabel = thirdArg<String>()
-                histories.singleOrNull {
-                    it.assetId == assetId &&
-                        it.goalId == goalId &&
-                        it.monthLabel == monthLabel
-                }
-            }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingMonthlyAllocationHistoryRepository(histories)
         val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
             coEvery { getFreshBalanceForPreflight(any()) } returns Result.success(
                 OnChainBalance(
@@ -2362,35 +1820,14 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `auto allocation failure rolls back imported transaction and retry applies it exactly once`() = runTest {
-        val movement = evmTransaction(
-            hash = "atomic-auto-allocation",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(movement))
-        }
+        val movement = usdcTransfer(hash = "atomic-auto-allocation", amount = "1")
+        val api = v4HistoryApi(listOf(movement))
         val storedTransactions = linkedMapOf<String, Transaction>()
         val transactionRepository = statefulTransactionRepository(storedTransactions)
-        var allocation = Allocation(
-            id = "dedicated-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("dedicated-allocation")
         val histories = mutableListOf<AllocationHistory>()
         var historyFailuresRemaining = 1
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
         val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
             every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
             coEvery { insert(any()) } answers {
@@ -2401,36 +1838,8 @@ class OnChainTransactionRepositoryImplTest {
                 histories += firstArg<AllocationHistory>()
             }
         }
-        val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
-            coEvery { getFreshBalanceForPreflight(any()) } returns Result.success(
-                OnChainBalance(
-                    assetId = "asset-1",
-                    chainId = "ethereum",
-                    address = "0xwallet",
-                    currency = "USDC",
-                    balance = 6.0,
-                    fetchedAtMillis = 1L,
-                    isStale = false
-                )
-            )
-        }
-        val transactionRunner = object : ExecutionTransitionTransactionRunner {
-            override suspend fun <T> run(block: suspend () -> T): T {
-                val transactionSnapshot = storedTransactions.toMap()
-                val allocationSnapshot = allocation
-                val historySnapshot = histories.toList()
-                return try {
-                    block()
-                } catch (error: Throwable) {
-                    storedTransactions.clear()
-                    storedTransactions.putAll(transactionSnapshot)
-                    allocation = allocationSnapshot
-                    histories.clear()
-                    histories += historySnapshot
-                    throw error
-                }
-            }
-        }
+        val onChainBalanceRepository = preflightBalanceRepository(onChainBalance(balance = 6.0, fetchedAtMillis = 1L))
+        val transactionRunner = rollbackRunner(storedTransactions, histories, { allocation }) { allocation = it }
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val repository = repository(
             api = api,
@@ -2467,29 +1876,13 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `dedicated deposit balance failure aborts before transaction or cache writes`() = runTest {
-        val movement = evmTransaction(
-            hash = "balance-preflight-failure",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(movement))
-        }
+        val movement = usdcTransfer(hash = "balance-preflight-failure", amount = "1")
+        val api = v4HistoryApi(listOf(movement))
         val inserted = mutableListOf<Transaction>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
             coEvery { getAllocationsForAsset("asset-1") } returns listOf(
-                Allocation(
-                    id = "dedicated-allocation",
-                    assetId = "asset-1",
-                    goalId = "goal-1",
-                    amount = 5.0,
-                    createdAt = 1L,
-                    lastModifiedAt = 1L
-                )
+                dedicatedAllocation("dedicated-allocation")
             )
         }
         val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
@@ -2521,44 +1914,18 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `dedicated deposit stale balance aborts before transaction or allocation writes`() = runTest {
-        val movement = evmTransaction(
-            hash = "stale-balance-preflight",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(movement))
-        }
+        val movement = usdcTransfer(hash = "stale-balance-preflight", amount = "1")
+        val api = v4HistoryApi(listOf(movement))
         val inserted = mutableListOf<Transaction>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
             coEvery { getAllocationsForAsset("asset-1") } returns listOf(
-                Allocation(
-                    id = "dedicated-allocation",
-                    assetId = "asset-1",
-                    goalId = "goal-1",
-                    amount = 5.0,
-                    createdAt = 1L,
-                    lastModifiedAt = 1L
-                )
+                dedicatedAllocation("dedicated-allocation")
             )
         }
-        val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
-            coEvery { getFreshBalanceForPreflight(any()) } returns Result.success(
-                OnChainBalance(
-                    assetId = "asset-1",
-                    chainId = "ethereum",
-                    address = "0xwallet",
-                    currency = "USDC",
-                    balance = 6.0,
-                    fetchedAtMillis = System.currentTimeMillis(),
-                    isStale = true
-                )
-            )
-        }
+        val onChainBalanceRepository = preflightBalanceRepository(
+            onChainBalance(balance = 6.0, fetchedAtMillis = System.currentTimeMillis(), isStale = true)
+        )
 
         val result = repository(
             api = api,
@@ -3734,28 +3101,14 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `negative provider event indexes fail before writes`() = runTest {
         val invalidMovements = listOf(
-            evmTransaction(
-                hash = "negative-transaction-index",
-                transactionType = "fungible",
-                amount = "1",
-                tokenAddress = USDC_ETHEREUM_CONTRACT
-            ).copy(transactionIndex = -1),
-            evmTransaction(
-                hash = "negative-log-index",
-                transactionType = "fungible",
-                amount = "1",
-                tokenAddress = USDC_ETHEREUM_CONTRACT
-            ).copy(logIndex = -1)
+            usdcTransfer(hash = "negative-transaction-index", amount = "1").copy(transactionIndex = -1),
+            usdcTransfer(hash = "negative-log-index", amount = "1").copy(logIndex = -1)
         )
 
         invalidMovements.forEach { invalidMovement ->
             val inserted = mutableListOf<Transaction>()
             val cacheWrites = mutableListOf<Pair<String, String>>()
-            val api = mockk<TatumApi> {
-                coEvery {
-                    getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-                } returns TatumV4TransactionResponse(result = listOf(invalidMovement))
-            }
+            val api = v4HistoryApi(listOf(invalidMovement))
 
             val result = repository(
                 api = api,
@@ -3775,19 +3128,10 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `blank EVM provider hash fails before writes`() = runTest {
-        val movement = evmTransaction(
-            hash = " ",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
+        val movement = usdcTransfer(hash = " ", amount = "1")
         val inserted = mutableListOf<Transaction>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(movement))
-        }
+        val api = v4HistoryApi(listOf(movement))
 
         val result = repository(
             api = api,
@@ -3806,30 +3150,16 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `EVM token batch preserves provider signs and ignores zero and unrelated rows`() = runTest {
-        val incoming = evmTransaction(
-            hash = "signed-token-incoming",
-            transactionType = "fungible",
-            amount = "1.25",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 1, logIndex = 1)
-        val outgoing = evmTransaction(
-            hash = "signed-token-outgoing",
-            transactionType = "fungible",
-            amount = "-2.5",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(
+        val incoming = usdcTransfer(hash = "signed-token-incoming", amount = "1.25")
+            .copy(transactionIndex = 1, logIndex = 1)
+        val outgoing = usdcTransfer(hash = "signed-token-outgoing", amount = "-2.5").copy(
             transactionSubtype = "outgoing",
             transactionIndex = 2,
             logIndex = 2,
             gasUsed = "not-applicable-to-token",
             gasPrice = "not-applicable-to-token"
         )
-        val zeroTransfer = evmTransaction(
-            hash = "ignored-token-zero-transfer",
-            transactionType = "fungible",
-            amount = "0",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(
+        val zeroTransfer = usdcTransfer(hash = "ignored-token-zero-transfer", amount = "0").copy(
             hash = " ",
             timestamp = null,
             transactionSubtype = "zero-transfer",
@@ -3865,25 +3195,12 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `EVM subtype sign mismatch fails the whole routed batch before writes`() = runTest {
-        val valid = evmTransaction(
-            hash = "sign-consistent-incoming",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
-        val invalid = evmTransaction(
-            hash = "sign-inconsistent-outgoing",
-            transactionType = "fungible",
-            amount = "2",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionSubtype = "outgoing")
+        val valid = usdcTransfer(hash = "sign-consistent-incoming", amount = "1")
+        val invalid = usdcTransfer(hash = "sign-inconsistent-outgoing", amount = "2")
+            .copy(transactionSubtype = "outgoing")
         val inserted = mutableListOf<Transaction>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(valid, invalid))
-        }
+        val api = v4HistoryApi(listOf(valid, invalid))
 
         val result = repository(
             api = api,
@@ -4262,19 +3579,10 @@ class OnChainTransactionRepositoryImplTest {
     @Test
     fun `missing or unknown routed EVM subtype fails before writes and cache`() = runTest {
         listOf(null, "provider-added-subtype").forEach { invalidSubtype ->
-            val invalid = evmTransaction(
-                hash = "invalid-subtype",
-                transactionType = "fungible",
-                amount = "1",
-                tokenAddress = USDC_ETHEREUM_CONTRACT
-            ).copy(transactionSubtype = invalidSubtype)
+            val invalid = usdcTransfer(hash = "invalid-subtype", amount = "1").copy(transactionSubtype = invalidSubtype)
             val inserted = mutableListOf<Transaction>()
             val cacheWrites = mutableListOf<Pair<String, String>>()
-            val api = mockk<TatumApi> {
-                coEvery {
-                    getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-                } returns TatumV4TransactionResponse(result = listOf(invalid))
-            }
+            val api = v4HistoryApi(listOf(invalid))
 
             val result = repository(
                 api = api,
@@ -4294,12 +3602,7 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `missing invalid or nonfinite EVM authoritative fields fail before writes`() = runTest {
-        val valid = evmTransaction(
-            hash = "invalid-authoritative-field",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        )
+        val valid = usdcTransfer(hash = "invalid-authoritative-field", amount = "1")
         val invalidMovements = listOf(
             valid.copy(timestamp = null),
             valid.copy(timestamp = 0L),
@@ -4314,11 +3617,7 @@ class OnChainTransactionRepositoryImplTest {
         invalidMovements.forEach { invalidMovement ->
             val inserted = mutableListOf<Transaction>()
             val cacheWrites = mutableListOf<Pair<String, String>>()
-            val api = mockk<TatumApi> {
-                coEvery {
-                    getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-                } returns TatumV4TransactionResponse(result = listOf(invalidMovement))
-            }
+            val api = v4HistoryApi(listOf(invalidMovement))
 
             val result = repository(
                 api = api,
@@ -4337,20 +3636,12 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `future EVM timestamp fails before transaction allocation or cache publication`() = runTest {
-        val movement = evmTransaction(
-            hash = "future-evm-timestamp",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(timestamp = System.currentTimeMillis() + 86_400_000L)
+        val movement = usdcTransfer(hash = "future-evm-timestamp", amount = "1")
+            .copy(timestamp = System.currentTimeMillis() + 86_400_000L)
         val inserted = mutableListOf<Transaction>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val allocationRepository = mockk<AllocationRepository>(relaxed = true)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(movement))
-        }
+        val api = v4HistoryApi(listOf(movement))
 
         val result = repository(
             api = api,
@@ -4763,52 +4054,17 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `same-batch deposits at one timestamp create one cumulative allocation history`() = runTest {
-        val first = evmTransaction(
-            hash = "same-timestamp-batch-first",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
-        val second = evmTransaction(
-            hash = "same-timestamp-batch-second",
-            transactionType = "fungible",
-            amount = "2",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 2, logIndex = 2, timestamp = 1_000L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returns TatumV4TransactionResponse(result = listOf(first, second))
-        }
+        val first = usdcTransfer(hash = "same-timestamp-batch-first", amount = "1")
+            .copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
+        val second = usdcTransfer(hash = "same-timestamp-batch-second", amount = "2")
+            .copy(transactionIndex = 2, logIndex = 2, timestamp = 1_000L)
+        val api = v4HistoryApi(listOf(first, second))
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "same-timestamp-batch-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("same-timestamp-batch-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
-        val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
-            coEvery { getFreshBalanceForPreflight(any()) } returns Result.success(
-                onChainBalance(balance = 8.0, fetchedAtMillis = 1L)
-            )
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingAllocationHistoryRepository(histories)
+        val onChainBalanceRepository = preflightBalanceRepository(onChainBalance(balance = 8.0, fetchedAtMillis = 1L))
         val repository = repository(
             api = api,
             transactionRepository = statefulTransactionRepository(storedTransactions),
@@ -4832,75 +4088,23 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `same-timestamp unallocated sibling makes later removal fail closed`() = runTest {
-        val first = evmTransaction(
-            hash = "same-timestamp-cross-refresh-first",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
-        val second = evmTransaction(
-            hash = "same-timestamp-cross-refresh-second",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 2, logIndex = 2, timestamp = 1_000L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(first)),
-                TatumV4TransactionResponse(result = listOf(first, second)),
-                TatumV4TransactionResponse(result = listOf(first)),
-                TatumV4TransactionResponse(result = listOf(first))
-            )
-        }
+        val first = usdcTransfer(hash = "same-timestamp-cross-refresh-first", amount = "1")
+            .copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
+        val second = usdcTransfer(hash = "same-timestamp-cross-refresh-second", amount = "1")
+            .copy(transactionIndex = 2, logIndex = 2, timestamp = 1_000L)
+        val api = v4HistoryApi(listOf(first), listOf(first, second), listOf(first), listOf(first))
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "same-timestamp-cross-refresh-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("same-timestamp-cross-refresh-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingAllocationHistoryRepository(histories)
         val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
             coEvery { getFreshBalanceForPreflight(any()) } returnsMany listOf(
                 Result.success(onChainBalance(balance = 6.0, fetchedAtMillis = 1L)),
                 Result.success(onChainBalance(balance = 7.0, fetchedAtMillis = 2L))
             )
         }
-        val transactionRunner = object : ExecutionTransitionTransactionRunner {
-            override suspend fun <T> run(block: suspend () -> T): T {
-                val transactionSnapshot = storedTransactions.toMap()
-                val allocationSnapshot = allocation
-                val historySnapshot = histories.toList()
-                return try {
-                    block()
-                } catch (error: Throwable) {
-                    storedTransactions.clear()
-                    storedTransactions.putAll(transactionSnapshot)
-                    allocation = allocationSnapshot
-                    histories.clear()
-                    histories += historySnapshot
-                    throw error
-                }
-            }
-        }
+        val transactionRunner = rollbackRunner(storedTransactions, histories, { allocation }) { allocation = it }
         val cacheStore = linkedMapOf<String, String>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val repository = repository(
@@ -4949,75 +4153,23 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `removing both autoallocated and unallocated same-timestamp rows fails closed`() = runTest {
-        val autoAllocated = evmTransaction(
-            hash = "same-timestamp-both-missing-autoallocated",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
-        val unallocated = evmTransaction(
-            hash = "same-timestamp-both-missing-unallocated",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 2, logIndex = 2, timestamp = 1_000L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(autoAllocated)),
-                TatumV4TransactionResponse(result = listOf(autoAllocated, unallocated)),
-                TatumV4TransactionResponse(),
-                TatumV4TransactionResponse()
-            )
-        }
+        val autoAllocated = usdcTransfer(hash = "same-timestamp-both-missing-autoallocated", amount = "1")
+            .copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
+        val unallocated = usdcTransfer(hash = "same-timestamp-both-missing-unallocated", amount = "1")
+            .copy(transactionIndex = 2, logIndex = 2, timestamp = 1_000L)
+        val api = v4HistoryApi(listOf(autoAllocated), listOf(autoAllocated, unallocated), emptyList(), emptyList())
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "same-timestamp-both-missing-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("same-timestamp-both-missing-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingAllocationHistoryRepository(histories)
         val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
             coEvery { getFreshBalanceForPreflight(any()) } returnsMany listOf(
                 Result.success(onChainBalance(balance = 6.0, fetchedAtMillis = 1L)),
                 Result.success(onChainBalance(balance = 7.0, fetchedAtMillis = 2L))
             )
         }
-        val transactionRunner = object : ExecutionTransitionTransactionRunner {
-            override suspend fun <T> run(block: suspend () -> T): T {
-                val transactionSnapshot = storedTransactions.toMap()
-                val allocationSnapshot = allocation
-                val historySnapshot = histories.toList()
-                return try {
-                    block()
-                } catch (error: Throwable) {
-                    storedTransactions.clear()
-                    storedTransactions.putAll(transactionSnapshot)
-                    allocation = allocationSnapshot
-                    histories.clear()
-                    histories += historySnapshot
-                    throw error
-                }
-            }
-        }
+        val transactionRunner = rollbackRunner(storedTransactions, histories, { allocation }) { allocation = it }
         val cacheStore = linkedMapOf<String, String>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val repository = repository(
@@ -5061,54 +4213,18 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `provider absence requires two exhaustive refreshes before reversing dedicated deposit`() = runTest {
-        val movement = evmTransaction(
-            hash = "confirmed-provider-removal",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(
+        val movement = usdcTransfer(hash = "confirmed-provider-removal", amount = "1").copy(
             transactionIndex = 3,
             logIndex = 7,
             timestamp = 1_000L
         )
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(movement)),
-                TatumV4TransactionResponse(),
-                TatumV4TransactionResponse()
-            )
-        }
+        val api = v4HistoryApi(listOf(movement), emptyList(), emptyList())
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "confirmed-removal-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("confirmed-removal-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
-        val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
-            coEvery { getFreshBalanceForPreflight(any()) } returns Result.success(
-                onChainBalance(balance = 6.0, fetchedAtMillis = 1L)
-            )
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
+        val allocationHistoryRepository = upsertingAllocationHistoryRepository(histories)
+        val onChainBalanceRepository = preflightBalanceRepository(onChainBalance(balance = 6.0, fetchedAtMillis = 1L))
         val cacheStore = linkedMapOf<String, String>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val repository = repository(
@@ -5158,28 +4274,11 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `changed provider absence set resets confirmation and reappearance clears it`() = runTest {
-        val first = evmTransaction(
-            hash = "absence-set-first",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
-        val second = evmTransaction(
-            hash = "absence-set-second",
-            transactionType = "fungible",
-            amount = "2",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(first, second)),
-                TatumV4TransactionResponse(result = listOf(second)),
-                TatumV4TransactionResponse(result = listOf(first)),
-                TatumV4TransactionResponse(result = listOf(first, second))
-            )
-        }
+        val first = usdcTransfer(hash = "absence-set-first", amount = "1")
+            .copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
+        val second = usdcTransfer(hash = "absence-set-second", amount = "2")
+            .copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
+        val api = v4HistoryApi(listOf(first, second), listOf(second), listOf(first), listOf(first, second))
         val storedTransactions = linkedMapOf<String, Transaction>()
         val cacheStore = linkedMapOf<String, String>()
         val repository = repository(
@@ -5211,43 +4310,15 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `confirmed multi-deposit removal reverses the proven history suffix atomically`() = runTest {
-        val first = evmTransaction(
-            hash = "ambiguous-removal-first",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
-        val second = evmTransaction(
-            hash = "ambiguous-removal-second",
-            transactionType = "fungible",
-            amount = "2",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(first, second)),
-                TatumV4TransactionResponse(),
-                TatumV4TransactionResponse()
-            )
-        }
+        val first = usdcTransfer(hash = "ambiguous-removal-first", amount = "1")
+            .copy(transactionIndex = 1, logIndex = 1, timestamp = 1_000L)
+        val second = usdcTransfer(hash = "ambiguous-removal-second", amount = "2")
+            .copy(transactionIndex = 2, logIndex = 2, timestamp = 2_000L)
+        val api = v4HistoryApi(listOf(first, second), emptyList(), emptyList())
         val storedTransactions = linkedMapOf<String, Transaction>()
-        var allocation = Allocation(
-            id = "ambiguous-removal-allocation",
-            assetId = "asset-1",
-            goalId = "goal-1",
-            amount = 5.0,
-            createdAt = 1L,
-            lastModifiedAt = 1L
-        )
+        var allocation = dedicatedAllocation("ambiguous-removal-allocation")
         val histories = mutableListOf<AllocationHistory>()
-        val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
-            coEvery { getAllocationsForAsset("asset-1") } answers { listOf(allocation) }
-            coEvery { upsertAllocation(any()) } answers {
-                allocation = firstArg()
-            }
-        }
+        val allocationRepository = statefulAllocationRepository({ allocation }) { allocation = it }
         val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
             every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
             coEvery { deleteById(any()) } answers {
@@ -5260,28 +4331,8 @@ class OnChainTransactionRepositoryImplTest {
                 histories += history
             }
         }
-        val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
-            coEvery { getFreshBalanceForPreflight(any()) } returns Result.success(
-                onChainBalance(balance = 8.0, fetchedAtMillis = 1L)
-            )
-        }
-        val transactionRunner = object : ExecutionTransitionTransactionRunner {
-            override suspend fun <T> run(block: suspend () -> T): T {
-                val transactionSnapshot = storedTransactions.toMap()
-                val allocationSnapshot = allocation
-                val historySnapshot = histories.toList()
-                return try {
-                    block()
-                } catch (error: Throwable) {
-                    storedTransactions.clear()
-                    storedTransactions.putAll(transactionSnapshot)
-                    allocation = allocationSnapshot
-                    histories.clear()
-                    histories += historySnapshot
-                    throw error
-                }
-            }
-        }
+        val onChainBalanceRepository = preflightBalanceRepository(onChainBalance(balance = 8.0, fetchedAtMillis = 1L))
+        val transactionRunner = rollbackRunner(storedTransactions, histories, { allocation }) { allocation = it }
         val cacheStore = linkedMapOf<String, String>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val repository = repository(
@@ -5317,31 +4368,12 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `confirmed removal rolls back when dedicated allocation ownership changed`() = runTest {
-        val movement = evmTransaction(
-            hash = "changed-allocation-removal",
-            transactionType = "fungible",
-            amount = "1",
-            tokenAddress = USDC_ETHEREUM_CONTRACT
-        ).copy(transactionIndex = 4, logIndex = 8, timestamp = 1_000L)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
-            } returnsMany listOf(
-                TatumV4TransactionResponse(result = listOf(movement)),
-                TatumV4TransactionResponse(),
-                TatumV4TransactionResponse()
-            )
-        }
+        val movement = usdcTransfer(hash = "changed-allocation-removal", amount = "1")
+            .copy(transactionIndex = 4, logIndex = 8, timestamp = 1_000L)
+        val api = v4HistoryApi(listOf(movement), emptyList(), emptyList())
         val storedTransactions = linkedMapOf<String, Transaction>()
         val allocations = mutableListOf(
-            Allocation(
-                id = "original-dedicated-allocation",
-                assetId = "asset-1",
-                goalId = "goal-1",
-                amount = 5.0,
-                createdAt = 1L,
-                lastModifiedAt = 1L
-            )
+            dedicatedAllocation("original-dedicated-allocation")
         )
         val histories = mutableListOf<AllocationHistory>()
         val allocationRepository = mockk<AllocationRepository>(relaxed = true) {
@@ -5352,19 +4384,8 @@ class OnChainTransactionRepositoryImplTest {
                 allocations += updated
             }
         }
-        val allocationHistoryRepository = mockk<AllocationHistoryRepository>(relaxed = true) {
-            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
-            coEvery { insert(any()) } answers {
-                val history = firstArg<AllocationHistory>()
-                histories.removeAll { it.id == history.id }
-                histories += history
-            }
-        }
-        val onChainBalanceRepository = mockk<OnChainBalanceRepository> {
-            coEvery { getFreshBalanceForPreflight(any()) } returns Result.success(
-                onChainBalance(balance = 6.0, fetchedAtMillis = 1L)
-            )
-        }
+        val allocationHistoryRepository = upsertingAllocationHistoryRepository(histories)
+        val onChainBalanceRepository = preflightBalanceRepository(onChainBalance(balance = 6.0, fetchedAtMillis = 1L))
         val transactionRunner = object : ExecutionTransitionTransactionRunner {
             override suspend fun <T> run(block: suspend () -> T): T {
                 val transactionSnapshot = storedTransactions.toMap()
@@ -5476,6 +4497,89 @@ class OnChainTransactionRepositoryImplTest {
         assertThat(storedTransactions).isEmpty()
         assertThat(cacheStore).containsKey(cacheKey)
         assertThat(cacheStore).doesNotContainKey(pendingAbsenceKey)
+    }
+
+    private fun v4HistoryApi(vararg pages: List<TatumTransactionDto>) = mockk<TatumApi> {
+        coEvery {
+            getTransactionHistoryV4(any(), any(), any(), any(), any(), any(), any())
+        } returnsMany pages.map { TatumV4TransactionResponse(result = it) }
+    }
+
+    private fun usdcTransfer(hash: String, amount: String, counterAddress: String = "0xsender") =
+        evmTransaction(
+            hash = hash,
+            transactionType = "fungible",
+            amount = amount,
+            tokenAddress = USDC_ETHEREUM_CONTRACT,
+            counterAddress = counterAddress
+        )
+
+    private fun dedicatedAllocation(id: String, amount: Double = 5.0, lastModifiedAt: Long = 1L) = Allocation(
+        id = id,
+        assetId = "asset-1",
+        goalId = "goal-1",
+        amount = amount,
+        createdAt = 1L,
+        lastModifiedAt = lastModifiedAt
+    )
+
+    private fun statefulAllocationRepository(
+        currentAllocation: () -> Allocation,
+        storeAllocation: (Allocation) -> Unit
+    ) = mockk<AllocationRepository>(relaxed = true) {
+        coEvery { getAllocationsForAsset("asset-1") } answers { listOf(currentAllocation()) }
+        coEvery { upsertAllocation(any()) } answers { storeAllocation(firstArg()) }
+    }
+
+    private fun upsertingAllocationHistoryRepository(histories: MutableList<AllocationHistory>) =
+        mockk<AllocationHistoryRepository>(relaxed = true) {
+            every { getByAssetId("asset-1") } answers { flowOf(histories.toList()) }
+            coEvery { insert(any()) } answers {
+                val history = firstArg<AllocationHistory>()
+                histories.removeAll { it.id == history.id }
+                histories += history
+            }
+        }
+
+    private fun upsertingMonthlyAllocationHistoryRepository(histories: MutableList<AllocationHistory>) =
+        upsertingAllocationHistoryRepository(histories).apply {
+            coEvery { getByAssetGoalMonth(any(), any(), any()) } answers {
+                val assetId = firstArg<String>()
+                val goalId = secondArg<String>()
+                val monthLabel = thirdArg<String>()
+                histories.singleOrNull {
+                    it.assetId == assetId &&
+                        it.goalId == goalId &&
+                        it.monthLabel == monthLabel
+                }
+            }
+        }
+
+    private fun preflightBalanceRepository(vararg balances: OnChainBalance) = mockk<OnChainBalanceRepository> {
+        coEvery { getFreshBalanceForPreflight(any()) } returnsMany balances.map { Result.success(it) }
+    }
+
+    private fun rollbackRunner(
+        storedTransactions: MutableMap<String, Transaction>,
+        histories: MutableList<AllocationHistory>,
+        currentAllocation: () -> Allocation,
+        storeAllocation: (Allocation) -> Unit
+    ): ExecutionTransitionTransactionRunner = object : ExecutionTransitionTransactionRunner {
+        override suspend fun <T> run(block: suspend () -> T): T {
+            val transactionSnapshot = storedTransactions.toMap()
+            val allocationSnapshot = currentAllocation()
+            val historySnapshot = histories.toList()
+            return try {
+                block()
+            } catch (error: Throwable) {
+                storedTransactions.clear()
+                storedTransactions.putAll(transactionSnapshot)
+                storeAllocation(allocationSnapshot)
+                histories.clear()
+                histories += historySnapshot
+                throw error
+            }
+        }
     }
 
     private fun repository(
@@ -5826,7 +4930,8 @@ class OnChainTransactionRepositoryImplTest {
 
     private fun onChainBalance(
         balance: Double,
-        fetchedAtMillis: Long
+        fetchedAtMillis: Long,
+        isStale: Boolean = false
     ) = OnChainBalance(
         assetId = "asset-1",
         chainId = "ethereum",
@@ -5834,7 +4939,7 @@ class OnChainTransactionRepositoryImplTest {
         currency = "USDC",
         balance = balance,
         fetchedAtMillis = fetchedAtMillis,
-        isStale = false
+        isStale = isStale
     )
 
     private object DirectTransactionRunner : ExecutionTransitionTransactionRunner {
