@@ -463,9 +463,7 @@ private struct ActiveGoalDetailContent: View {
                                 Button("Replace goal cash") {
                                     cashRoute = .replacement(goalID: goal.id, cashAssetID: asset.id)
                                 }
-                                if asset.isManualEURCash {
-                                    Button("Set aside cash for a payment") { paymentAsset = asset }
-                                }
+                                Button("Set aside cash for a payment") { paymentAsset = asset }
                             } label: {
                                 Label("Manage cash", systemImage: "banknote")
                                     .font(.subheadline.weight(.medium))
@@ -475,8 +473,8 @@ private struct ActiveGoalDetailContent: View {
                             .platformTouchTarget()
                             .accessibilityLabel("Manage cash for \(asset.currency.uppercased())")
                             .accessibilityIdentifier("goalCashActions-\(asset.currency.uppercased())")
-                        } else if asset.currency.uppercased() == "USDT" {
-                            Button("USDT transaction history") { historyAsset = asset }
+                        } else if asset.isCrypto {
+                            Button("\(asset.currency.uppercased()) transaction history") { historyAsset = asset }
                                 .platformTouchTarget()
                                 .goalDetailRowSurface()
                         }

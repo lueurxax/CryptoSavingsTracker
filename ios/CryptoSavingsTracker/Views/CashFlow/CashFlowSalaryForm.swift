@@ -25,17 +25,17 @@ struct CashFlowSalaryForm: View {
 
     var body: some View {
         CashFlowForm(title: "Allocate salary", dirty: dirty, busy: busy) {
-            if let movement {
+            if let movement, let currencyCode {
                 CashFlowHero(
                     title: "Salary deposit",
-                    amount: CashFlowText.format(Decimal(movement.amount), as: .usdt, locale: locale),
-                    currency: .usdt,
+                    amount: CashFlowText.format(CashFlowMath.decimal(movement.amount), currencyCode: currencyCode, locale: locale),
+                    icon: .crypto,
                     detail: movement.date.formatted(date: .abbreviated, time: .omitted)
                 )
             }
             depositDetails
-            if let preview {
-                allocationFields(preview)
+            if let preview, let currencyCode {
+                allocationFields(preview, currencyCode: currencyCode)
             } else if movement != nil && error == nil {
                 ProgressView("Checking the deposit…")
                     .frame(maxWidth: .infinity)
@@ -60,6 +60,8 @@ struct CashFlowSalaryForm: View {
         .task(id: loadID) { await loadPreview() }
     }
 
+    private var currencyCode: String? { movement?.asset?.currency.uppercased() }
+
     private var activeGoals: [Goal] { goals.filter { $0.lifecycleStatus == .active } }
     private var monthLabel: String { MonthlyExecutionRecord.monthLabel(from: month) }
     private var loadID: String {
@@ -72,23 +74,26 @@ struct CashFlowSalaryForm: View {
     }
 
     private var priorDeposits: [Transaction] {
-        guard let movement else { return [] }
-        return movements.filter { $0.asset?.id != movement.asset?.id && $0.date <= movement.date }
+        guard let movement, let currencyCode else { return [] }
+        return movements.filter {
+            $0.asset?.id != movement.asset?.id && $0.asset?.currency.uppercased() == currencyCode && $0.date <= movement.date
+        }
     }
 
     private var visibleGoals: [Goal] {
         activeGoals + goals.filter { $0.lifecycleStatus != .active && amounts[$0.id] != nil }
     }
 
-    private var parsedAllocations: [UUID: Decimal] {
-        amounts.compactMapValues { CashFlowText.amount($0, as: .usdt, locale: locale) }
+    private func parse(_ input: String) -> Decimal? {
+        guard let currencyCode else { return nil }
+        return MoneyInputParser.parse(rawText: input, currency: currencyCode, locale: locale).amount?.value
     }
 
-    private var parsedReserve: Decimal { CashFlowText.amount(reserve, as: .usdt, locale: locale) ?? 0 }
+    private var parsedAllocations: [UUID: Decimal] { amounts.compactMapValues(parse) }
+    private var parsedReserve: Decimal { parse(reserve) ?? 0 }
     private var total: Decimal { parsedAllocations.values.reduce(parsedReserve, +) }
     private var hasInvalidAmounts: Bool {
-        amounts.values.contains { !$0.isEmpty && CashFlowText.amount($0, as: .usdt, locale: locale) == nil } ||
-        (!reserve.isEmpty && CashFlowText.amount(reserve, as: .usdt, locale: locale) == nil)
+        amounts.values.contains { !$0.isEmpty && parse($0) == nil } || (!reserve.isEmpty && parse(reserve) == nil)
     }
 
     private var depositDetails: some View {
@@ -107,7 +112,7 @@ struct CashFlowSalaryForm: View {
                 }
             } label: {
                 CashFlowPickerRow(
-                    label: "USDT source",
+                    label: "Salary source",
                     selection: movement?.asset.map(CashFlowText.asset) ?? "Select a deposit from Transaction History"
                 )
             }
@@ -142,38 +147,38 @@ struct CashFlowSalaryForm: View {
         .designSystemCard(.groupedFields)
     }
 
-    private func allocationFields(_ preview: CashSalaryPreview) -> some View {
+    private func allocationFields(_ preview: CashSalaryPreview, currencyCode: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             AdaptiveSummaryRow(
                 label: "Available from this deposit",
-                value: CashFlowText.format(preview.maximum, as: .usdt, locale: locale)
+                value: CashFlowText.format(preview.maximum, currencyCode: currencyCode, locale: locale)
             )
             if preview.alreadyAllocated > 0 {
                 AdaptiveSummaryRow(
                     label: "Already allocated",
-                    value: CashFlowText.format(preview.alreadyAllocated, as: .usdt, locale: locale)
+                    value: CashFlowText.format(preview.alreadyAllocated, currencyCode: currencyCode, locale: locale)
                 )
             }
             Divider()
             ForEach(visibleGoals, id: \.id) { goal in
-                CashFlowAmountField(title: goal.name, currency: .usdt, input: allocationInput(goal.id))
+                CashFlowAmountField(title: goal.name, currencyCode: currencyCode, icon: .crypto, input: allocationInput(goal.id))
                     .disabled(goal.lifecycleStatus != .active)
             }
             CashFlowAmountField(
-                title: "Spending reserve", currency: .usdt,
+                title: "Spending reserve", currencyCode: currencyCode, icon: .crypto,
                 input: Binding(get: { reserve }, set: { reserve = $0; dirty = true }),
                 optional: true
             )
             if total > preview.maximum {
                 CashFlowNotice(
-                    message: "Allocations exceed this deposit by \(CashFlowText.format(total - preview.maximum, as: .usdt, locale: locale)).",
+                    message: "Allocations exceed this deposit by \(CashFlowText.format(total - preview.maximum, currencyCode: currencyCode, locale: locale)).",
                     symbol: "exclamationmark.circle",
                     warning: true
                 )
             } else if total < preview.maximum {
                 AdaptiveSummaryRow(
                     label: "Unallocated",
-                    value: CashFlowText.format(preview.maximum - total, as: .usdt, locale: locale)
+                    value: CashFlowText.format(preview.maximum - total, currencyCode: currencyCode, locale: locale)
                 )
             }
         }
@@ -205,15 +210,15 @@ struct CashFlowSalaryForm: View {
     }
 
     private func loadPreview() async {
-        guard let movement else { return }
+        guard let movement, let currencyCode else { return }
         do {
             error = nil
             let value = try await CashFlowService(context: context).salaryPreview(
                 movement: movement, origin: origin, month: monthLabel
             )
             try Task.checkCancellation()
-            amounts = value.allocations.mapValues { CashFlowText.input($0, as: .usdt, locale: locale) }
-            reserve = value.reserve > 0 ? CashFlowText.input(value.reserve, as: .usdt, locale: locale) : ""
+            amounts = value.allocations.mapValues { CashFlowText.input($0, currencyCode: currencyCode, locale: locale) }
+            reserve = value.reserve > 0 ? CashFlowText.input(value.reserve, currencyCode: currencyCode, locale: locale) : ""
             preview = value
             dirty = false
         } catch is CancellationError {

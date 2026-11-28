@@ -30,8 +30,14 @@ nonisolated struct CashFlowReserveDelta: Codable, Equatable, Sendable {
 }
 
 nonisolated struct CashFlowPlanSettings: Codable, Equatable, Sendable {
+    // Plans written before currency selection always stored amounts in EUR.
+    static let legacyCurrency = "EUR"
+
     var through: Date
     var spending: Decimal
+    var currencyCode: String? = nil
+
+    var currency: String { currencyCode?.uppercased() ?? Self.legacyCurrency }
 }
 
 nonisolated struct CashFlowProtection: Codable, Equatable, Sendable {

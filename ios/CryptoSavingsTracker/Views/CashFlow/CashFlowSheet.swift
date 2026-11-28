@@ -12,11 +12,13 @@ enum CashFlowRoute: Identifiable {
         amount: Decimal? = nil,
         fromPlan: Bool = false,
         sourceAssetID: UUID? = nil,
-        cashShortfall: Decimal? = nil
+        cashShortfall: Decimal? = nil,
+        planCurrency: String? = nil
     )
     case exchange(
         assetID: UUID? = nil, transactionID: UUID? = nil, operationID: UUID? = nil,
-        preferredDestination: CashFlowDestination? = nil, cashAssetID: UUID? = nil
+        preferredDestination: CashFlowDestination? = nil, cashAssetID: UUID? = nil,
+        preferredCashCurrency: String? = nil
     )
 
     var id: String {
@@ -36,15 +38,15 @@ struct CashFlowSheet: View {
             switch route {
             case let .salary(assetID, transactionID):
                 CashFlowSalaryForm(assetID: assetID, transactionID: transactionID)
-            case let .replacement(goalID, cashAssetID, amount, fromPlan, sourceAssetID, cashShortfall):
+            case let .replacement(goalID, cashAssetID, amount, fromPlan, sourceAssetID, cashShortfall, planCurrency):
                 CashFlowReplacementForm(
                     goalID: goalID, cashAssetID: cashAssetID, suggestedAmount: amount,
-                    fromPlan: fromPlan, sourceAssetID: sourceAssetID, cashShortfall: cashShortfall
+                    fromPlan: fromPlan, sourceAssetID: sourceAssetID, cashShortfall: cashShortfall, planCurrency: planCurrency
                 )
-            case let .exchange(assetID, transactionID, operationID, preferredDestination, cashAssetID):
+            case let .exchange(assetID, transactionID, operationID, preferredDestination, cashAssetID, preferredCashCurrency):
                 CashFlowExchangeForm(
                     assetID: assetID, transactionID: transactionID, operationID: operationID,
-                    preferredDestination: preferredDestination, cashAssetID: cashAssetID
+                    preferredDestination: preferredDestination, cashAssetID: cashAssetID, preferredCashCurrency: preferredCashCurrency
                 )
             }
         }
@@ -168,11 +170,11 @@ struct CashFlowPicker<Item: Identifiable>: View where Item.ID: Hashable {
 struct CashFlowPickerRow: View {
     let label: String
     let selection: String
-    var currency: CashFlowCurrency?
+    var icon: CashFlowAssetKind?
 
     var body: some View {
         HStack(spacing: 12) {
-            if let currency { CashFlowAssetIcon(currency: currency) }
+            if let icon { CashFlowAssetIcon(kind: icon) }
             VStack(alignment: .leading, spacing: 4) {
                 Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 Text(selection).foregroundStyle(.secondary)
@@ -188,29 +190,18 @@ struct CashFlowPickerRow: View {
 
 struct CashFlowAmountField: View {
     let title: String
-    private let currencyCode: String
-    private let icon: CashFlowCurrency
+    private let currencyCode: String?
+    private let icon: CashFlowAssetKind
     @Binding var input: String
     var emphasized: Bool
     var optional: Bool
     @FocusState private var focused: Bool
     @Environment(\.locale) private var locale
 
-    init(title: String, currency: CashFlowCurrency, input: Binding<String>,
+    init(title: String, currencyCode: String?, icon: CashFlowAssetKind, input: Binding<String>,
          emphasized: Bool = false, optional: Bool = false) {
-        self.init(title: title, currencyCode: currency.rawValue, icon: currency, input: input,
-                  emphasized: emphasized, optional: optional)
-    }
-
-    init(title: String, cashCurrency: String, input: Binding<String>, emphasized: Bool = false) {
-        self.init(title: title, currencyCode: cashCurrency, icon: .eur, input: input,
-                  emphasized: emphasized, optional: false)
-    }
-
-    private init(title: String, currencyCode: String, icon: CashFlowCurrency, input: Binding<String>,
-                 emphasized: Bool, optional: Bool) {
         self.title = title
-        self.currencyCode = currencyCode.uppercased()
+        self.currencyCode = currencyCode?.uppercased()
         self.icon = icon
         self._input = input
         self.emphasized = emphasized
@@ -224,7 +215,7 @@ struct CashFlowAmountField: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             HStack(spacing: 12) {
-                if emphasized { CashFlowAssetIcon(currency: icon) }
+                if emphasized { CashFlowAssetIcon(kind: icon) }
                 TextField(title, text: $input, prompt: Text(optional ? "Optional" : "0"))
                     .textFieldStyle(.roundedBorder)
                     .font(emphasized ? .title2 : .body)
@@ -233,13 +224,15 @@ struct CashFlowAmountField: View {
                     .designSystemDecimalKeyboard()
                     .focused($focused)
                     .frame(minHeight: 44)
-                    .accessibilityLabel(Text("\(title), \(currencyCode)"))
-                Text(currencyCode)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+                    .accessibilityLabel(Text(currencyCode.map { "\(title), \($0)" } ?? title))
+                if let currencyCode {
+                    Text(currencyCode)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
             }
-            if !input.trimmingCharacters(in: .whitespaces).isEmpty,
+            if let currencyCode, !input.trimmingCharacters(in: .whitespaces).isEmpty,
                let failure = MoneyInputParser.parse(rawText: input, currency: currencyCode, locale: locale).failure {
                 CashFlowNotice(message: failure.message, symbol: "exclamationmark.circle", warning: true)
             }
@@ -263,18 +256,6 @@ struct CashFlowNotice: View {
 }
 
 enum CashFlowText {
-    static func format(_ amount: Decimal, as currency: CashFlowCurrency, locale: Locale = .current) -> String {
-        if currency == .eur {
-            return amount.formatted(.currency(code: currency.rawValue).locale(locale))
-        }
-        return "\(input(amount, as: currency, locale: locale)) USDT"
-    }
-
-    static func input(_ amount: Decimal, as currency: CashFlowCurrency, locale: Locale = .current) -> String {
-        let units = MoneyQuantizer.minorUnits(for: currency.rawValue)
-        return amount.formatted(.number.precision(.fractionLength(0...units)).locale(locale))
-    }
-
     static func format(_ amount: Decimal, currencyCode: String, locale: Locale = .current) -> String {
         let code = currencyCode.uppercased()
         let value = CurrencyFormatter.assetNumber(amount, currency: code, locale: locale)
@@ -286,8 +267,8 @@ enum CashFlowText {
         return amount.formatted(.number.grouping(.never).precision(.fractionLength(0...units)).locale(locale))
     }
 
-    static func amount(_ input: String, as currency: CashFlowCurrency, locale: Locale = .current) -> Decimal? {
-        MoneyInputParser.parse(rawText: input, currency: currency.rawValue, locale: locale).amount?.value
+    static func amount(_ input: String, currencyCode: String, locale: Locale = .current) -> Decimal? {
+        MoneyInputParser.parse(rawText: input, currency: currencyCode, locale: locale).amount?.value
     }
 
     static func asset(_ asset: Asset) -> String {
@@ -301,8 +282,10 @@ enum CashFlowText {
     }
 
     static func movement(_ transaction: Transaction) -> String {
-        let currency: CashFlowCurrency = transaction.asset?.currency.uppercased() == "EUR" ? .eur : .usdt
-        return "\(format(Decimal(abs(transaction.amount)), as: currency)) · \(transaction.date.formatted(date: .abbreviated, time: .omitted))"
+        let date = transaction.date.formatted(date: .abbreviated, time: .omitted)
+        guard let code = transaction.asset?.currency, !code.isEmpty else { return date }
+        let amount = CashFlowMath.decimal(abs(transaction.amount))
+        return "\(format(amount, currencyCode: code)) · \(date)"
     }
 
     private static func network(_ identifier: String) -> String {

@@ -82,8 +82,6 @@ final class ExecutionProgressCalculator {
         var derived: [DerivedEvent] = []
         derived.reserveCapacity(64)
 
-        let epsilon = 0.0000001
-
         for asset in assets {
             // Only process assets relevant to this execution (allocated to tracked goals OR has relevant history).
             let hasTrackedAllocation = (asset.allocations ?? []).contains(where: { allocation in
@@ -93,6 +91,7 @@ final class ExecutionProgressCalculator {
             let cashAllocations = (groupedAllocations[asset.id] ?? []).filter { trackedGoalIds.contains($0.1.goalID) }
             let cashBalances = groupedBalances[asset.id] ?? []
             guard hasTrackedAllocation || historiesByAssetId[asset.id] != nil || !cashAllocations.isEmpty else { continue }
+            let epsilon = contributionEpsilon(for: asset.currency)
 
             let histories = historiesByAssetId[asset.id] ?? []
             let eligibleTransactions = (asset.transactions ?? [])
@@ -263,7 +262,7 @@ final class ExecutionProgressCalculator {
             var total = 0.0
 
             for (assetCurrency, assetDelta) in byAssetCurrency {
-                guard abs(assetDelta) > 0.0000001 else { continue }
+                guard abs(assetDelta) > contributionEpsilon(for: assetCurrency) else { continue }
                 if assetCurrency.uppercased() == goalCurrency.uppercased() {
                     total += assetDelta
                     continue
@@ -304,6 +303,12 @@ final class ExecutionProgressCalculator {
         }
 
         return totals
+    }
+
+    private func contributionEpsilon(for currency: String) -> Double {
+        // Keep the historical noise threshold unless it would hide representable minor units.
+        let minorUnit = pow(10.0, -Double(MoneyQuantizer.minorUnits(for: currency)))
+        return min(0.000_000_1, minorUnit / 2)
     }
 
     private func double(_ value: Decimal) -> Double {

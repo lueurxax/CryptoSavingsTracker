@@ -38,8 +38,6 @@ final class Asset {
 
     var isManualFiatCash: Bool { Self.isFiatCurrency(currency) && isManuallyTracked }
 
-    var isManualEURCash: Bool { currency.uppercased() == "EUR" && isManualFiatCash }
-
     var isManuallyTracked: Bool { (address ?? "").isEmpty && (chainId ?? "").isEmpty }
 
     var storedManualBalance: Double {

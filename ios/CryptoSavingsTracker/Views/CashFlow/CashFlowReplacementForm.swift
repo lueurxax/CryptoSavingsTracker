@@ -13,6 +13,7 @@ struct CashFlowReplacementForm: View {
     let fromPlan: Bool
     let sourceAssetID: UUID?
     let cashShortfall: Decimal?
+    let planCurrency: String?
 
     private struct CashSelection: Equatable {
         let goalID: UUID?
@@ -71,7 +72,7 @@ struct CashFlowReplacementForm: View {
             }
             if let cash {
                 CashFlowAmountField(
-                    title: "Cash this frees up", cashCurrency: cash.currency,
+                    title: "Cash this frees up", currencyCode: cash.currency, icon: .cash,
                     input: Binding(get: { input }, set: {
                         input = $0
                         editedAmount = true
@@ -95,8 +96,8 @@ struct CashFlowReplacementForm: View {
                     }
                 }
             }
-            if fromPlan, let cash, !cash.isManualEURCash {
-                CashFlowNotice(message: "Only EUR replacements reduce this plan’s cash shortfall.")
+            if let cash, let planCurrency, cash.currency.uppercased() != planCurrency {
+                CashFlowNotice(message: "Only \(planCurrency) cash reduces this plan’s shortfall.")
             }
         } footer: {
             Button(busy ? "Checking…" : previousQuote == nil ? "Confirm replacement" : "Confirm new amount") {
@@ -126,13 +127,14 @@ struct CashFlowReplacementForm: View {
 
     private var cashSelection: CashSelection {
         CashSelection(goalID: goal?.id, assetID: cash?.id,
-                      useReserve: fromPlan && cash?.isManualEURCash == true && useReserve, refreshID: refreshID)
+                      useReserve: matchesPlanCurrency && useReserve, refreshID: refreshID)
     }
 
     private var pairSelection: PairSelection { PairSelection(cash: cashSelection, sourceID: source?.id) }
 
-    private func includesReserve(_ asset: Asset, selection: CashSelection) -> Bool {
-        selection.useReserve && asset.currency.uppercased() == "USDT"
+    private var matchesPlanCurrency: Bool {
+        guard fromPlan, let planCurrency, let cash else { return false }
+        return cash.currency.uppercased() == planCurrency
     }
 
     private var amount: Decimal? {
@@ -164,7 +166,7 @@ struct CashFlowReplacementForm: View {
                 Divider()
             }
             sourceSelectionRow
-            if fromPlan, cash?.isManualEURCash == true, source?.currency.uppercased() == "USDT" {
+            if matchesPlanCurrency, source != nil {
                 Toggle("Use spending reserve", isOn: $useReserve)
                     .tint(DesignSystemColors.link(scheme))
                     .frame(minHeight: 44)
@@ -211,7 +213,7 @@ struct CashFlowReplacementForm: View {
             } label: {
                 CashFlowPickerRow(
                     label: "Crypto source", selection: source.map(CashFlowText.asset) ?? "Select crypto asset",
-                    currency: .usdt
+                    icon: .crypto
                 )
             }
             .accessibilityFocused($focusSource)
@@ -222,7 +224,7 @@ struct CashFlowReplacementForm: View {
     private func sourceDetail(_ asset: Asset) -> String? {
         switch sourceBalances[asset.id] {
         case .known(let balance):
-            let label = includesReserve(asset, selection: cashSelection) ? "Available for replacement" : "Unallocated"
+            let label = cashSelection.useReserve ? "Available for replacement" : "Unallocated"
             return "\(label) · \(format(balance, asset.currency))"
         case .unknown:
             return "Balance unknown"
@@ -265,9 +267,9 @@ struct CashFlowReplacementForm: View {
                     dirty = true
                 }
             }
-            if let source, includesReserve(source, selection: cashSelection),
+            if let source, cashSelection.useReserve,
                let reserve = try? CashFlowService(context: context).reserve(asset: source), reserve > 0 {
-                AdaptiveSummaryRow(label: "Spending reserve · USDT", value: format(reserve, "USDT"))
+                AdaptiveSummaryRow(label: "Spending reserve", value: format(reserve, source.currency))
             }
             if isValidAmount, let amount {
                 AdaptiveSummaryRow(label: "\(quote.sourceCurrency) going to the goal",
@@ -281,12 +283,12 @@ struct CashFlowReplacementForm: View {
         }
         .designSystemCard(.groupedFields)
 
-        if quote.cashCurrency == "EUR", let amount, isValidAmount, let cashShortfall {
+        if matchesPlanCurrency, let amount, isValidAmount, let cashShortfall {
             let remaining = max(0, cashShortfall - amount)
             if remaining == 0 {
                 CashFlowNotice(message: "Cash covers planned spending", symbol: "checkmark.circle")
             } else {
-                AdaptiveSummaryRow(label: "Still needed from exchange", value: format(remaining, "EUR"))
+                AdaptiveSummaryRow(label: "Still needed from exchange", value: format(remaining, quote.cashCurrency))
             }
         }
     }
@@ -297,13 +299,15 @@ extension CashFlowReplacementForm {
     private func setGoal(_ value: Goal) {
         goal = value
         let choices = cashAssets(for: value)
+        let matching = choices.filter { $0.currency.uppercased() == planCurrency }
         let defaultCash = choices.first(where: { $0.id == cashAssetID })
+            ?? (matching.count == 1 ? matching.first : nil)
             ?? (choices.count == 1 ? choices.first : nil)
         setCash(defaultCash)
     }
 
     private func setCash(_ asset: Asset?) {
-        let previousCurrency = cash?.currency.uppercased() ?? (fromPlan ? "EUR" : nil)
+        let previousCurrency = cash?.currency.uppercased() ?? planCurrency
         if previousCurrency != asset?.currency.uppercased(), asset != nil {
             input = ""
             editedAmount = false
@@ -327,8 +331,8 @@ extension CashFlowReplacementForm {
         guard !initialized else { return }
         initialized = true
         useReserve = fromPlan
-        if let suggestedAmount {
-            input = CashFlowText.input(suggestedAmount, currencyCode: "EUR", locale: locale)
+        if let suggestedAmount, let planCurrency {
+            input = CashFlowText.input(suggestedAmount, currencyCode: planCurrency, locale: locale)
         }
         do {
             goals = try context.fetch(FetchDescriptor<Goal>(sortBy: [SortDescriptor(\.name)]))
@@ -374,7 +378,7 @@ extension CashFlowReplacementForm {
             do {
                 try Task.checkCancellation()
                 let balance = try await service.availableCrypto(
-                    asset: candidate, useReserve: includesReserve(candidate, selection: request),
+                    asset: candidate, useReserve: request.useReserve,
                     fetchUncachedBalance: fetchUncached
                 )
                 guard !Task.isCancelled, cashSelection == request else { return }
@@ -400,7 +404,7 @@ extension CashFlowReplacementForm {
         do {
             let check = try await service.quote(
                 source: candidate, cash: cash, goal: goal,
-                useReserve: includesReserve(candidate, selection: request), refresh: isRefresh
+                useReserve: request.useReserve, refresh: isRefresh
             )
             guard !Task.isCancelled, cashSelection == request, source == nil else { return }
             if check.maximumCash > 0 {
@@ -442,7 +446,7 @@ extension CashFlowReplacementForm {
             defer { if !Task.isCancelled, pairSelection == request { waiting = false } }
             let check = try await service.quote(
                 source: source, cash: cash, goal: goal,
-                useReserve: includesReserve(source, selection: request.cash), refresh: isRefresh
+                useReserve: request.cash.useReserve, refresh: isRefresh
             )
             guard !Task.isCancelled, pairSelection == request else { return }
             applyQuote(check, for: request)
@@ -472,7 +476,7 @@ extension CashFlowReplacementForm {
         do {
             try await CashFlowService(context: context).replaceCash(
                 source: source, cash: cash, goal: goal, amount: amount,
-                useReserve: includesReserve(source, selection: cashSelection), quote: quote
+                useReserve: cashSelection.useReserve, quote: quote
             )
             dismiss()
         } catch CashFlowServiceError.quoteChanged(let revised) {

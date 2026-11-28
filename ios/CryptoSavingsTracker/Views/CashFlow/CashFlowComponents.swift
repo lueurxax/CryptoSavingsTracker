@@ -1,14 +1,14 @@
 import SwiftUI
 
-enum CashFlowCurrency: String {
-    case eur = "EUR"
-    case usdt = "USDT"
+enum CashFlowAssetKind {
+    case cash
+    case crypto
 }
 
 struct CashFlowHero: View {
     let title: String
     let amount: String
-    var currency: CashFlowCurrency?
+    var icon: CashFlowAssetKind?
     var detail: String?
 
     @Environment(\.colorScheme) private var scheme
@@ -16,11 +16,11 @@ struct CashFlowHero: View {
     var body: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                icon
+                assetIcon
                 contents
             }
             VStack(alignment: .leading, spacing: 8) {
-                icon
+                assetIcon
                 contents
             }
         }
@@ -29,9 +29,9 @@ struct CashFlowHero: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private var icon: some View {
-        if let currency {
-            CashFlowAssetIcon(currency: currency)
+    @ViewBuilder private var assetIcon: some View {
+        if let icon {
+            CashFlowAssetIcon(kind: icon)
         }
     }
 
@@ -51,15 +51,15 @@ struct CashFlowHero: View {
 }
 
 struct CashFlowAssetIcon: View {
-    let currency: CashFlowCurrency
+    let kind: CashFlowAssetKind
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         Group {
-            switch currency {
-            case .eur: banknotes
-            case .usdt: battery
+            switch kind {
+            case .cash: banknotes
+            case .crypto: battery
             }
         }
             .foregroundStyle(ink)
@@ -115,7 +115,7 @@ struct CashFlowAssetIcon: View {
     }
 
     private var ink: Color {
-        CashFlowTheme.assetInk(currency, scheme: scheme)
+        CashFlowTheme.assetInk(kind, scheme: scheme)
     }
 
     private var tint: Color { ink.opacity(scheme == .dark ? 0.18 : 0.10) }

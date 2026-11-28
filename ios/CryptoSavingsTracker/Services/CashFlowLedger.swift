@@ -52,6 +52,11 @@ struct CashFlowLedgerState {
         entries.first { $0.kind == .plan && $0.status == .recorded }?.planSettings
     }
 
+    func canUseReserveForReplacement(into asset: Asset) -> Bool {
+        asset.isManualFiatCash
+            && asset.currency.uppercased() == (settings?.currency ?? CashFlowPlanSettings.legacyCurrency)
+    }
+
     var protections: [CashFlowProtection] {
         entries.compactMap { entry in
             guard entry.kind == .protection, entry.status == .recorded,

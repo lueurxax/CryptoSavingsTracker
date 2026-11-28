@@ -46,7 +46,7 @@ struct CashFlowFee {
 }
 
 enum CashFlowServiceError: LocalizedError {
-    case invalidMovement, wrongAsset, wrongReplacementAssetPair, inactiveGoal, invalidAmount, invalidDate, invalidMonth
+    case invalidMovement, wrongAsset, wrongExchangeAssetPair, wrongReplacementAssetPair, inactiveGoal, invalidAmount, invalidDate, invalidMonth
     case unavailableBalance, unavailableRate, duplicateMovement, uncertainHistory
     case invalidSplit, insufficientFunds, changedEntry, noEffect, sameWallet
     case quoteChanged(CashReplacementQuote)
@@ -54,21 +54,22 @@ enum CashFlowServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .invalidMovement: "Choose a confirmed transaction with the correct direction and amount."
-        case .wrongAsset: "Choose a USDT source and a manually tracked EUR cash asset."
+        case .wrongAsset: "Choose a crypto asset."
+        case .wrongExchangeAssetPair: "Choose a crypto source and a manually tracked cash asset."
         case .wrongReplacementAssetPair: "Choose a crypto source and manually tracked cash from the goal."
         case .inactiveGoal: "Choose an active goal."
         case .invalidAmount: "Enter a valid amount in the asset’s currency."
-        case .invalidDate: "Check the dates. Cash cannot arrive before the USDT was sent."
+        case .invalidDate: "Check the dates. Cash cannot arrive before the crypto was sent."
         case .invalidMonth: "Choose an open contribution month."
         case .unavailableBalance: "Balance unknown. Refresh the source and try again."
         case .unavailableRate: "A current exchange rate is unavailable for this pair. Try refreshing it."
         case .duplicateMovement: "This transaction already belongs to an entry. Open that entry to make changes."
-        case .uncertainHistory: "There is not enough history to suggest a split. Enter the USDT assigned to each destination."
-        case .invalidSplit: "Each destination can appear once. The shares must add up to the USDT exchanged."
+        case .uncertainHistory: "There is not enough history to suggest a split. Enter the crypto amount for each destination."
+        case .invalidSplit: "Each destination can appear once. The shares must add up to the crypto exchanged."
         case .insufficientFunds: "The source or a selected allocation has insufficient funds."
         case .changedEntry: "This entry changed on another device. Reopen it to review the latest information."
         case .noEffect: "Enter an amount to allocate."
-        case .sameWallet: "Choose two distinct USDT holdings for the transfer."
+        case .sameWallet: "Choose two distinct holdings of the same cryptocurrency."
         case .quoteChanged: "The rate or available amount changed. Review the updated estimate before confirming."
         }
     }
@@ -102,7 +103,7 @@ struct CashFlowService {
     var ledger: CashFlowLedger { CashFlowLedger(context: context) }
 
     static func isEligibleMovement(_ movement: Transaction, positive: Bool) -> Bool {
-        guard movement.asset?.currency.uppercased() == "USDT",
+        guard movement.asset?.isCrypto == true,
               movement.isEligibleForExecutionContribution, movement.amount.isFinite else { return false }
         return positive ? movement.amount > 0 : movement.amount < 0
     }
@@ -210,7 +211,7 @@ struct CashFlowService {
             CashFlowAllocationDelta(assetID: cash.id, goalID: goal.id, amount: -amount, date: now),
             CashFlowAllocationDelta(assetID: source.id, goalID: goal.id, amount: required, date: now)
         ]
-        let reserveUsed = useReserve && cash.isManualEURCash ? min(required, state.reserve(for: source.id)) : 0
+        let reserveUsed = useReserve && state.canUseReserveForReplacement(into: cash) ? min(required, state.reserve(for: source.id)) : 0
         if reserveUsed > 0 {
             revision.reserveDeltas = [CashFlowReserveDelta(assetID: source.id, amount: -reserveUsed)]
         }
@@ -246,7 +247,7 @@ struct CashFlowService {
         guard abs(observedAt.timeIntervalSinceNow) < 300 else { throw CashFlowServiceError.unavailableRate }
         let state = try ledger.read()
         let available = try availableAfterAllocations(
-            asset: source, balance: balance, useReserve: useReserve && cash.isManualEURCash, state: state
+            asset: source, balance: balance, useReserve: useReserve && state.canUseReserveForReplacement(into: cash), state: state
         )
         let cashAvailable = try replacementCashCapacity(asset: cash, goal: goal, state: state)
         let capacity = available * rate
@@ -344,12 +345,8 @@ struct CashFlowService {
         MoneyQuantizer.normalize(amount, currency: currency, mode: .halfUp).value
     }
 
-    func requireUSDT(_ asset: Asset) throws {
-        guard asset.currency.uppercased() == "USDT" else { throw CashFlowServiceError.wrongAsset }
-    }
-
-    func requireEURCash(_ asset: Asset) throws {
-        guard asset.isManualEURCash else { throw CashFlowServiceError.wrongAsset }
+    func requireCrypto(_ asset: Asset) throws {
+        guard asset.isCrypto else { throw CashFlowServiceError.wrongAsset }
     }
 
     func checkDuplicateAsset(_ asset: Asset) throws {
