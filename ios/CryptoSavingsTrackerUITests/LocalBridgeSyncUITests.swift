@@ -14,7 +14,7 @@ final class LocalBridgeSyncUITests: XCTestCase {
         app = nil
     }
 
-    private func launchApp(localBridgeScenario: String) {
+    private func launchApp(localBridgeScenario: String, seedGoals: Bool = false) {
         app = XCUIApplication()
         app.launchArguments = [
             "UITEST_RESET_DATA",
@@ -22,28 +22,22 @@ final class LocalBridgeSyncUITests: XCTestCase {
             "-ApplePersistenceIgnoreState",
             "YES"
         ]
+        if seedGoals {
+            app.launchArguments += ["UITEST_SEED_GOALS", "-Persistence.StorageMode", "cloudKitPrimary"]
+        }
         app.launchEnvironment["UITEST_LOCAL_BRIDGE_SCENARIO"] = localBridgeScenario
         app.launch()
     }
 
-    private func openSettings() {
-        let settingsButton = app.buttons["openSettingsButton"]
-        if settingsButton.waitForExistence(timeout: 5) {
-            settingsButton.tap()
-        } else {
-            let settingsTab = app.tabBars.buttons["Settings"]
-            XCTAssertTrue(settingsTab.waitForExistence(timeout: 5), "Settings tab should be visible")
-            settingsTab.tap()
-        }
-        let localBridgeRow = app.buttons["settings.cloudkit.localBridgeSyncRow"]
-        XCTAssertTrue(localBridgeRow.waitForExistence(timeout: 5), "Local Bridge Sync row should be visible in Settings")
-    }
-
     private func openLocalBridge() {
-        openSettings()
-        let localBridgeRow = app.buttons["settings.cloudkit.localBridgeSyncRow"]
+        let settings = app.rootTab(named: "Settings")
+        XCTAssertTrue(settings.waitForExistence(timeout: 5), "Settings tab should be visible")
+        settings.tap()
+
+        let localBridgeRow = anyElement(withIdentifier: "settings.cloudkit.localBridgeSyncRow")
+        XCTAssertTrue(waitForElement(localBridgeRow), "Local Bridge Sync row should be visible in Settings")
         localBridgeRow.tap()
-        XCTAssertTrue(app.navigationBars["Local Bridge Sync"].waitForExistence(timeout: 5))
+        XCTAssertTrue(anyElement(withIdentifier: "localBridge.availability").waitForExistence(timeout: 5))
     }
 
     private func anyElement(withIdentifier identifier: String) -> XCUIElement {
@@ -145,6 +139,26 @@ final class LocalBridgeSyncUITests: XCTestCase {
         XCTAssertTrue(waitForElement(app.buttons["localBridge.bootstrapToken.toggle"], maxScrolls: 2))
         XCTAssertTrue(waitForElement(app.buttons["localBridge.bootstrapToken.copy"], maxScrolls: 1))
         XCTAssertTrue(waitForElement(app.buttons["localBridge.nearby.sendLatestSnapshot"], maxScrolls: 6))
+    }
+
+    func testSyncNowGeneratesShareableSnapshot() {
+        launchApp(localBridgeScenario: "ready", seedGoals: true)
+        openLocalBridge()
+
+        let syncButton = app.buttons["localBridge.syncNow"]
+        for _ in 0..<8 where !syncButton.isHittable {
+            app.swipeUp()
+        }
+        XCTAssertTrue(syncButton.isHittable)
+        XCTAssertTrue(syncButton.isEnabled)
+        syncButton.tap()
+
+        let exportedPath = app.staticTexts.matching(identifier: "localBridge.latestExportArtifactPath")
+            .matching(NSPredicate(format: "label CONTAINS %@ AND label ENDSWITH %@",
+                                  "/LocalBridgeArtifacts/Exports/bridge-snapshot-", ".json"))
+            .firstMatch
+        XCTAssertTrue(waitForElement(exportedPath, timeout: 2), "Sync Now should generate a canonical JSON snapshot")
+        XCTAssertTrue(waitForElement(app.buttons["localBridge.shareLatestExport"], timeout: 2))
     }
 
     func testReviewScenarioShowsDistinctOperatorActionsAndDismissPath() {

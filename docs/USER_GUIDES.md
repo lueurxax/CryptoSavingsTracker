@@ -227,29 +227,6 @@ func testCompleteMonthlyPlanningWorkflow() async {
 }
 ```
 
-##### Performance Cache Integration
-
-```swift
-@Test("Performance optimizer caching integration")
-func testPerformanceOptimizerIntegration() async {
-    let optimizer = PerformanceOptimizer.shared
-    let testData = createLargeRequirementSet(count: 1000)
-    
-    // Cache data
-    await optimizer.cache(testData, forKey: "test_requirements", category: .monthlyRequirements)
-    
-    // Retrieve cached data
-    let retrieved: [MonthlyRequirement]? = await optimizer.retrieve(
-        [MonthlyRequirement].self,
-        forKey: "test_requirements", 
-        category: .monthlyRequirements
-    )
-    
-    #expect(retrieved != nil, "Should retrieve cached data")
-    #expect(retrieved?.count == testData.count, "Retrieved data should match cached data")
-}
-```
-
 ##### Notification Integration
 
 Enable goal reminders while creating or editing a goal. The app requests system permission when you enable reminders. Once authorized, it refreshes the schedule when the app returns to the foreground.
@@ -388,52 +365,6 @@ func testCalculationPerformance() async {
     
     #expect(duration < 5.0, "Should calculate 1000 requirements in under 5 seconds")
     #expect(requirements.count == goals.count, "Should calculate all requirements")
-}
-```
-
-##### Cache Performance
-
-```swift
-@Test("Cache retrieval performance")
-func testCachePerformance() async {
-    let optimizer = PerformanceOptimizer.shared
-    let testData = createLargeRequirementSet(count: 10000)
-    
-    // Cache data
-    await optimizer.cache(testData, forKey: "performance_test", category: .calculations)
-    
-    // Measure retrieval time
-    let startTime = Date()
-    let retrieved: [MonthlyRequirement]? = await optimizer.retrieve(
-        [MonthlyRequirement].self,
-        forKey: "performance_test",
-        category: .calculations
-    )
-    let duration = Date().timeIntervalSince(startTime)
-    
-    #expect(duration < 0.1, "Should retrieve 10K items in under 100ms")
-    #expect(retrieved?.count == testData.count, "Should retrieve all items")
-}
-```
-
-##### Memory Usage Tests
-
-```swift
-@Test("Memory usage within limits")
-func testMemoryUsage() async {
-    let optimizer = PerformanceOptimizer.shared
-    let initialMemory = getMemoryUsage()
-    
-    // Perform memory-intensive operations
-    for i in 0..<1000 {
-        let data = createTestRequirement(index: i)
-        await optimizer.cache(data, forKey: "memory_test_\(i)", category: .calculations)
-    }
-    
-    let peakMemory = getMemoryUsage()
-    let memoryIncrease = peakMemory - initialMemory
-    
-    #expect(memoryIncrease < 100, "Memory increase should be under 100MB")
 }
 ```
 
@@ -792,7 +723,6 @@ Copy these new files to your project:
 - `Views/Planning/BudgetSummaryCard.swift`
 
 ##### Utilities & Performance
-- `Utilities/PerformanceOptimizer.swift`
 - `Utilities/AccessibilityManager.swift`
 - `Utilities/AccessibilityViewModifiers.swift`
 - `Utilities/AccessibleColors.swift` (enhanced)

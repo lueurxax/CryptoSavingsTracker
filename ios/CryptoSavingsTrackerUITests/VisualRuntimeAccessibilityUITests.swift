@@ -63,21 +63,25 @@ final class VisualRuntimeAccessibilityUITests: XCTestCase {
     }
 
     func testSettingsFlowAccessibilityContract() throws {
-        openSettingsFlow()
+        let settingsTab = app.rootTab(named: "Settings")
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 8))
+        settingsTab.tap()
 
         let settingsNavBar = app.navigationBars["Settings"]
-        let settingsForm = app.otherElements["settingsForm"]
-        let exportButton = app.buttons["exportCSVButton"]
-        let paymentRow = app.otherElements["settings.section_row.payment_day"]
-        let paymentLabel = app.staticTexts["Payment Day"]
+        let familyAccess = app.buttons["settings.cloudkit.familyAccessRow"]
+        let localBridge = app.buttons["settings.cloudkit.localBridgeSyncRow"]
 
-        assertFlowSurfaceAvailable([settingsNavBar, exportButton, paymentRow, paymentLabel])
+        XCTAssertTrue(settingsNavBar.waitForExistence(timeout: 8))
+        XCTAssertTrue(familyAccess.waitForExistence(timeout: 5))
+        XCTAssertTrue(localBridge.waitForExistence(timeout: 5))
+        XCTAssertEqual(familyAccess.label, "Family Access")
+        XCTAssertEqual(localBridge.label, "Local Bridge Sync")
 
-        let paymentElement = paymentRow.exists ? paymentRow : paymentLabel
         assertScreenReaderLabels()
-        assertFocusOrder(first: exportButton, second: paymentElement)
-        assertContrastProxy([settingsNavBar, settingsForm, exportButton, paymentElement])
-        assertReducedMotionProxy([settingsNavBar, settingsForm, exportButton, paymentElement])
+        assertFocusOrder(first: familyAccess, second: localBridge)
+        let settingsElements = [settingsNavBar, familyAccess, localBridge]
+        assertContrastProxy(settingsElements)
+        assertReducedMotionProxy(settingsElements)
         assertNonColorSemanticsProxy()
     }
 
@@ -104,14 +108,6 @@ final class VisualRuntimeAccessibilityUITests: XCTestCase {
         if dashboardTab.waitForExistence(timeout: 3) {
             dashboardTab.tap()
         }
-    }
-
-    private func openSettingsFlow() {
-        let settingsButton = app.buttons["openSettingsButton"]
-        if settingsButton.waitForExistence(timeout: 3) {
-            settingsButton.tap()
-        }
-        _ = app.navigationBars["Settings"].waitForExistence(timeout: 2)
     }
 
     private func assertScreenReaderLabels() {

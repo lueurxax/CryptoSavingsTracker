@@ -112,8 +112,8 @@ struct AccessibilityTests {
         let report = AccessibilityManager.shared.audit(elements: [
             AccessibilityAuditElement(
                 kind: .button,
-                label: "Export CSV",
-                identifier: "exportCSVButton",
+                label: "Share Latest Export",
+                identifier: "localBridge.shareLatestExport",
                 isAccessibilityElement: true,
                 isHidden: false,
                 frame: CGRect(x: 0, y: 0, width: 52, height: 52),
@@ -121,8 +121,8 @@ struct AccessibilityTests {
             ),
             AccessibilityAuditElement(
                 kind: .button,
-                label: "Retry Export",
-                identifier: "exportCSVButton",
+                label: "Share Export Again",
+                identifier: "localBridge.shareLatestExport",
                 isAccessibilityElement: true,
                 isHidden: false,
                 frame: CGRect(x: 0, y: 0, width: 52, height: 52),
@@ -159,7 +159,7 @@ struct AccessibilityTests {
             AccessibilityAuditElement(
                 kind: .button,
                 label: "Visible export",
-                identifier: "exportCSVButton",
+                identifier: "localBridge.shareLatestExport",
                 isAccessibilityElement: true,
                 isHidden: false,
                 frame: CGRect(x: 0, y: 0, width: 52, height: 52),
@@ -168,7 +168,7 @@ struct AccessibilityTests {
             AccessibilityAuditElement(
                 kind: .button,
                 label: "Hidden export",
-                identifier: "exportCSVButton",
+                identifier: "localBridge.shareLatestExport",
                 isAccessibilityElement: true,
                 isHidden: true,
                 frame: CGRect(x: 0, y: 0, width: 52, height: 52),
@@ -181,17 +181,12 @@ struct AccessibilityTests {
         #expect(report.criticalIssues.isEmpty)
     }
 
-    @Test("Settings import guidance points users to Local Bridge Sync")
-    func testSettingsImportGuidance() {
-        #expect(SettingsUXCopy.importDataTitle == "Import Data")
-        #expect(
-            SettingsUXCopy.importDataHint
-                == "Double tap to open Local Bridge Sync and review import packages before applying them."
-        )
-        #expect(
-            SettingsUXCopy.dataSectionFooter
-                == "Exports create CSV snapshots. Imports are reviewed through Local Bridge Sync before changes are applied."
-        )
+    @Test("Settings exposes accessible navigation to Local Bridge Sync")
+    func testLocalBridgeSettingsNavigationGuidance() {
+        let row = SettingsSyncSharingRow.localBridgeSync
+        #expect(row.accessibilityIdentifier == "settings.cloudkit.localBridgeSyncRow")
+        #expect(row.accessibilityLabel == "Local Bridge Sync")
+        #expect(SettingsUXCopy.navigationHint(destination: row.title) == "Double tap to open Local Bridge Sync.")
     }
 
     @Test("Settings navigation hint reuses the destination name")

@@ -305,6 +305,72 @@ struct LocalBridgeFoundationTests {
         #expect(snapshot.manifest.baseDatasetFingerprint.isEmpty == false)
     }
 
+    @Test("authoritative snapshot export preserves goal and activity data in the shareable JSON")
+    func authoritativeSnapshotExportWritesShareableFile() throws {
+        let runtime = try makePhase2BridgeRuntimeController()
+        let context = runtime.activeMainContext
+        let goal = Goal(
+            name: "Hello, \"World\"",
+            currency: "USD",
+            targetAmount: 123.45,
+            deadline: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        let asset = Asset(currency: "BTC", address: "0xabc", chainId: "eth")
+        let transaction = Transaction(
+            amount: 0.1,
+            asset: asset,
+            date: Date(timeIntervalSince1970: 1_700_000_100),
+            source: .manual,
+            comment: "Comma, quote: \"ok\""
+        )
+        let history = AllocationHistory(
+            asset: asset,
+            goal: goal,
+            amount: 0.2,
+            timestamp: Date(timeIntervalSince1970: 1_700_000_200)
+        )
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(transaction)
+        context.insert(history)
+        try context.save()
+
+        let exporter = LocalBridgeSnapshotExportService(persistenceController: runtime, capabilityManifest: .current())
+        let snapshot = try exporter.exportAuthoritativeSnapshot()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = LocalBridgeArtifactStore(appSupportURL: root)
+        let artifact = try store.persist(snapshot: snapshot)
+
+        #expect(artifact.displayName.hasPrefix("bridge-snapshot-"))
+        #expect(artifact.displayName.hasSuffix("-\(snapshot.manifest.snapshotID.uuidString).json"))
+        let data = try Data(contentsOf: artifact.fileURL)
+        #expect(artifact.fileSizeBytes == Int64(data.count))
+        #expect(try data == snapshot.canonicalEncodingData())
+        let latest = try #require(store.latestSnapshotArtifact())
+        #expect(latest.fileURL.resolvingSymlinksInPath() == artifact.fileURL.resolvingSymlinksInPath())
+        #expect(latest.snapshotID == snapshot.manifest.snapshotID)
+        #expect(latest.entityCounts == snapshot.entityCounts)
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let exported = try decoder.decode(SnapshotEnvelope.self, from: bridgeNormalizedCanonicalDecodingData(data))
+        #expect(exported.manifest.snapshotID == snapshot.manifest.snapshotID)
+        #expect(exported.manifest.canonicalEncodingVersion == snapshot.manifest.canonicalEncodingVersion)
+        #expect(exported.manifest.snapshotSchemaVersion == snapshot.manifest.snapshotSchemaVersion)
+        #expect(try exported.computedDatasetFingerprint() == snapshot.manifest.baseDatasetFingerprint)
+        #expect(exported.goals.map(\.id) == [goal.id])
+        #expect(exported.goals.first?.name == goal.name)
+        #expect(exported.assets == [BridgeAssetSnapshot(id: asset.id, currency: "BTC", address: "0xabc", chainId: "eth")])
+        #expect(exported.transactions.map(\.id) == [transaction.id])
+        #expect(exported.transactions.first?.assetId == asset.id)
+        #expect(exported.transactions.first?.comment == transaction.comment)
+        #expect(exported.allocationHistories.map(\.id) == [history.id])
+        #expect(exported.allocationHistories.first?.assetId == asset.id)
+        #expect(exported.allocationHistories.first?.goalId == goal.id)
+        #expect(exported.allocationHistories.first?.amount == history.amount)
+    }
+
     @Test("snapshot export keeps dataset fingerprint stable across repeated exports of unchanged data")
     func snapshotExportFingerprintIsStableForUnchangedDataset() throws {
         let container = try TestContainer.create()

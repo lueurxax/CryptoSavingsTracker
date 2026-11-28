@@ -61,7 +61,7 @@ This document outlines the comprehensive plan to build the Android version of Cr
 | Exchange Rates | ✅ Full | CoinGecko API with rate limiting |
 | On-Chain Balances | ✅ Full | Tatum API integration |
 | Dashboard | ✅ Full | Portfolio overview, goal summary |
-| CSV Export | ✅ Full | Matches iOS export format |
+| CSV Export | ✅ Full | Android Settings exports three CSV files |
 | Budget Calculator | ✅ Full | All 10 UI/UX improvements from iOS |
 
 #### Integration Snapshot (December 2025)
@@ -105,7 +105,7 @@ This document outlines the comprehensive plan to build the Android version of Cr
 | Allocation validation | Over-allocation detection matches iOS behavior |
 | MonthlyGoalPlan | Per-goal customization architecture |
 | Date storage | epochDay for dates, epochMillis for timestamps |
-| CSV export | 3-file format matching iOS exactly |
+| CSV export | Three-file format based on the former iOS export |
 | Budget Calculator UI | Full parity: 10 UI/UX fixes + payment schedule sheet |
 
 ### Remaining Work
@@ -352,7 +352,6 @@ Compare the Android portfolio balance trend in Vico and the goal dashboard forec
 | KeychainManager (secure storage) | Missing - use EncryptedSharedPreferences | P1 |
 | HapticManager | Missing | P3 |
 | AccessibilityManager | Basic (Material 3 handles most) | P2 |
-| PerformanceOptimizer | Missing | P3 |
 | NotificationNames | Using sealed classes instead | N/A |
 
 ---
@@ -2288,9 +2287,8 @@ class HiltTestRunner : AndroidJUnitRunner() {
 
 ## 11. CSV Export Format Specification
 
-CSV export **must match iOS format exactly** for cross-platform data exchange compatibility.
+Android Settings writes three files in the historical CSV format. Apple Settings exports Local Bridge snapshots as JSON.
 
-**iOS exports 3 files:**
 1. `goals.csv` - with allocations embedded as JSON
 2. `assets.csv` - with allocations embedded as JSON
 3. `value_changes.csv` - combined transactions and allocation history events

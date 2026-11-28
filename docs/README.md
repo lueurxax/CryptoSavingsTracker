@@ -190,7 +190,6 @@ CryptoSavingsTracker/
 │
 ├── Utilities/               # Helpers & extensions
 │   ├── DIContainer.swift   # Dependency injection
-│   ├── PerformanceOptimizer.swift
 │   ├── AccessibilityManager.swift
 │   └── PlatformCapabilities.swift
 │
