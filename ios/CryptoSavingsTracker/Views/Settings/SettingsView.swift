@@ -48,13 +48,26 @@ struct SettingsView: View {
     @ViewBuilder
     private var settingsContent: some View {
         #if os(macOS)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                settingsSections
+        GeometryReader { pane in
+            ScrollView {
+                if pane.size.width >= 720 {
+                    HStack(alignment: .top, spacing: VisualComponentTokens.desktopSectionSpacing) {
+                        VStack(alignment: .leading, spacing: VisualComponentTokens.desktopSectionSpacing) {
+                            preferencesSection
+                            aboutSection
+                        }
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        syncSharingSection
+                            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(VisualComponentTokens.desktopContentInset)
+                } else {
+                    VStack(alignment: .leading, spacing: VisualComponentTokens.desktopSectionSpacing) {
+                        settingsSections
+                    }
+                    .padding(VisualComponentTokens.desktopContentInset)
+                }
             }
-            .frame(maxWidth: 640)
-            .padding(24)
-            .frame(maxWidth: .infinity)
         }
         .background(SystemBackgrounds.base)
         #else
@@ -67,14 +80,22 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var settingsSections: some View {
+        preferencesSection
+        syncSharingSection
+        aboutSection
+    }
+
+    private var preferencesSection: some View {
         settingsSection("Preferences") {
             currencyPicker
             desktopRowDivider
             appearancePicker
         }
+    }
 
+    private var syncSharingSection: some View {
         let rows = syncSharingGateway.rows
-        settingsSection("Sync & Sharing", footer: Self.syncSectionFooterCopy) {
+        return settingsSection("Sync & Sharing", footer: Self.syncSectionFooterCopy) {
             ForEach(rows) { row in
                 syncSharingLink(row)
                 if row.id != rows.last?.id {
@@ -82,7 +103,9 @@ struct SettingsView: View {
                 }
             }
         }
+    }
 
+    private var aboutSection: some View {
         settingsSection("About") {
             externalLink("Support", destination: supportURL)
             desktopRowDivider

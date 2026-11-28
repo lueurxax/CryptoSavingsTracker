@@ -140,9 +140,9 @@
       "location": {
         "character": 1,
         "file": "/ios/CryptoSavingsTracker/Views/DashboardView.swift",
-        "line": 1021
+        "line": 1040
       },
-      "reason": "File should contain 1000 lines or less: currently contains 1021",
+      "reason": "File should contain 1000 lines or less: currently contains 1040",
       "ruleDescription": "Files should not span too many lines.",
       "ruleIdentifier": "file_length",
       "ruleName": "File Length",
@@ -275,9 +275,9 @@
       "location": {
         "character": 1,
         "file": "/ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift",
-        "line": 1475
+        "line": 1491
       },
-      "reason": "File should contain 1000 lines or less: currently contains 1475",
+      "reason": "File should contain 1000 lines or less: currently contains 1491",
       "ruleDescription": "Files should not span too many lines.",
       "ruleIdentifier": "file_length",
       "ruleName": "File Length",

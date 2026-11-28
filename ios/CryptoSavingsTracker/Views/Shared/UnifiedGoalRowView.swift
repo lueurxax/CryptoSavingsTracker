@@ -98,7 +98,7 @@ struct UnifiedGoalRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(goal.name)
                     .font(.body.weight(.medium))
-                    .lineLimit(1)
+                    .lineLimit(2)
 
                 HStack(spacing: 4) {
                     if viewModel.isUrgent {
@@ -106,24 +106,21 @@ struct UnifiedGoalRowView: View {
                             .accessibilityHidden(true)
                     }
                     Text(viewModel.timeRemainingText)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if viewModel.hasError {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .accessibilityHidden(true)
+                    } else {
+                        ProgressView(value: max(0, min(1, viewModel.asyncProgress)))
+                            .controlSize(.mini)
+                            .frame(width: 48)
+                            .transaction(updateProgressTransaction)
+                            .accessibilityHidden(true)
+                    }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
-
-            Spacer(minLength: 4)
-
-            if viewModel.hasError {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            } else {
-                ProgressView(value: max(0, min(1, viewModel.asyncProgress)))
-                    .controlSize(.mini)
-                    .frame(width: 48)
-                    .transaction(updateProgressTransaction)
-                    .accessibilityHidden(true)
             }
         }
         .padding(.vertical, style.verticalPadding)

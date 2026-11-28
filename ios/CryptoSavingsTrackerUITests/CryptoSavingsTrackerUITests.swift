@@ -58,7 +58,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
 
     @MainActor
     func testDashboardEmptyStateCanOpenGoalForm() throws {
-        let dashboardTab = app.tabBars.buttons["Dashboard"]
+        let dashboardTab = app.rootTab(named: "Dashboard")
         XCTAssertTrue(dashboardTab.waitForExistence(timeout: 5))
         dashboardTab.tap()
 
@@ -77,20 +77,31 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     
     @MainActor
     func testCreateNewGoal() throws {
+        let goalName = "Bitcoin Savings"
+        relaunch(extraArguments: ["UITEST_SEED_PUBLIC_CURRENCY_CATALOG"])
         openAddGoalForm()
-        
-        // Fill in the form
-        let nameField = app.textFields["goalNameField"].exists ? app.textFields["goalNameField"] : app.textFields["Goal Name"]
-        XCTAssertTrue(nameField.waitForExistence(timeout: 3))
-        nameField.tap()
-        nameField.typeText("Bitcoin Savings")
-        
-        setGoalCurrency("USD")
 
-        let amountField = app.textFields["targetAmountField"].exists ? app.textFields["targetAmountField"] : app.textFields["Target Amount"]
-        XCTAssertTrue(amountField.exists)
-        amountField.tap()
+        let currency = app.buttons["currencyButton"]
+        currency.staticTexts["currencyValueLabel"].tap()
+        let usd = app.buttons["currencyCell-USD"].firstMatch
+        XCTAssertTrue(usd.waitForExistence(timeout: 5))
+        usd.tap()
+        XCTAssertTrue(usd.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(currency.value as? String, "USD")
+
+        let textInset = CGVector(dx: 0.06, dy: 0.5)
+        let amountField = app.textFields["targetAmountField"]
+        amountField.coordinate(withNormalizedOffset: textInset).tap()
         amountField.typeText("10000")
+        XCTAssertEqual(amountField.value as? String, "10000")
+
+        let nameField = app.textFields["goalNameField"]
+        nameField.coordinate(withNormalizedOffset: textInset).tap()
+        // The iPad simulator can drop the end of a single synthesized key sequence.
+        for character in goalName {
+            nameField.typeText(String(character))
+        }
+        XCTAssertEqual(nameField.value as? String, goalName)
         
         // The form already supplies a future default deadline. Opening the
         // compact picker without selecting a value only obscures the bottom
@@ -111,7 +122,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
 
         let goalsNav = app.navigationBars["Goals"]
         let cryptoGoalsNav = app.navigationBars["Crypto Goals"]
-        let goalDetailNav = app.navigationBars["Bitcoin Savings"]
+        let goalDetailNav = app.navigationBars[goalName]
         let newGoalNav = app.navigationBars["New Goal"]
 
         // Check for expected navigation states
@@ -143,13 +154,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
             }
         }
 
-        // Verify the goal appears in the list
-        let goalCell = app.cells.containing(.staticText, identifier: "Bitcoin Savings").firstMatch
-        if !goalCell.waitForExistence(timeout: 3) {
-            // Try finding by text content
-            let goalText = app.staticTexts["Bitcoin Savings"]
-            XCTAssertTrue(goalText.waitForExistence(timeout: 5), "Goal 'Bitcoin Savings' should appear in the list")
-        }
+        XCTAssertTrue(app.buttons["goalRow-\(goalName)"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -422,17 +427,12 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     
     @MainActor
     func testGoalDetailNavigation() throws {
-        // First create a goal for testing
-        createTestGoal(name: "Test Goal", amount: "1000", currency: "USD")
-        
-        // Tap on the goal to open detail view
-        let goalCell = app.cells.containing(.staticText, identifier: "Test Goal").firstMatch
-        XCTAssertTrue(goalCell.waitForExistence(timeout: 5))
-        goalCell.tap()
-        
-        // Should navigate to goal detail view
-        XCTAssertTrue(app.navigationBars.containing(.staticText, identifier: "Test Goal").firstMatch.waitForExistence(timeout: 3) ||
-                     app.staticTexts["Test Goal"].waitForExistence(timeout: 3))
+        relaunch(extraArguments: ["UITEST_SEED_GOALS"])
+        let goalRow = app.buttons["goalRow-UI Goal Seed"]
+        XCTAssertTrue(goalRow.waitForExistence(timeout: 5))
+        goalRow.tap()
+
+        XCTAssertTrue(app.navigationBars["UI Goal Seed"].waitForExistence(timeout: 5))
         
         // Should show goal information
         let targetLabel = app.staticTexts.containing(
@@ -766,7 +766,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     }
 
     private func openGoalsTab() {
-        let goalsTab = app.tabBars.buttons["Goals"]
+        let goalsTab = app.rootTab(named: "Goals")
         XCTAssertTrue(goalsTab.waitForExistence(timeout: 5))
         goalsTab.tap()
         XCTAssertTrue(app.navigationBars["Goals"].waitForExistence(timeout: 5))

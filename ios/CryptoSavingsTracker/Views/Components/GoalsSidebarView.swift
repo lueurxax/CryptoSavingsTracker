@@ -87,8 +87,10 @@ struct GoalsSidebarView: View {
         }
         #if os(macOS)
         .listStyle(.sidebar)
-        #endif
+        .navigationTitle(selectedGoal?.name ?? "Goals")
+        #else
         .navigationTitle("Goals")
+        #endif
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 NavigationLink(destination: AddGoalView()) {

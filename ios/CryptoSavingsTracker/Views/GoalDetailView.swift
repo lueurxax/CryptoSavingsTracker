@@ -100,31 +100,25 @@ struct GoalDetailView: View {
         .accessibilityHint("Tap to edit or delete this goal")
     }
 
-    private var macOSGoalActions: some View {
-        HStack(spacing: 8) {
+    @ToolbarContentBuilder
+    private var goalToolbarContent: some ToolbarContent {
+        #if os(iOS)
+        ToolbarItem(placement: .navigationBarTrailing) { goalActionsMenu }
+        #else
+        ToolbarItem(placement: .primaryAction) {
             Button { editingGoal = goal } label: {
                 Label("Edit", systemImage: "pencil")
                     .labelStyle(.titleAndIcon)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
-
+        }
+        ToolbarItem(placement: .primaryAction) {
             Button(role: .destructive) { showingDeleteConfirmation = true } label: {
-                Label("Delete", systemImage: "trash")
+                Label("Delete goal", systemImage: "trash")
                     .labelStyle(.iconOnly)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
+            .help("Delete goal")
         }
-    }
-
-    @ToolbarContentBuilder
-    private var goalToolbarContent: some ToolbarContent {
-#if os(iOS)
-        ToolbarItem(placement: .navigationBarTrailing) { goalActionsMenu }
-#else
-        ToolbarItem(placement: .primaryAction) { macOSGoalActions }
-#endif
+        #endif
     }
 
     @ViewBuilder

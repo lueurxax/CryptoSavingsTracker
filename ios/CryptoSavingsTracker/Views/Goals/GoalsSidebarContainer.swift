@@ -63,7 +63,7 @@ struct GoalsSidebarContainer<AppSidebar: View>: View {
                 archivedGoals: archivedGoals,
                 selectedGoal: sidebarSelection
             )
-            .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 400)
+            .navigationSplitViewColumnWidth(min: 195, ideal: 244, max: 340)
         } detail: {
             if let goal = selectedGoal {
                 DetailContainerView(
@@ -71,6 +71,8 @@ struct GoalsSidebarContainer<AppSidebar: View>: View {
                     selectedView: $selectedView
                 )
                 .id(goal.id)
+            } else if case .overview = selection {
+                DashboardView()
             } else {
                 EmptyDetailView()
             }

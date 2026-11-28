@@ -144,7 +144,7 @@ struct MacOSContentView: View {
                 .tag(surface)
         }
         .navigationTitle("CryptoSavingsTracker")
-        .navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 300)
+        .navigationSplitViewColumnWidth(min: 150, ideal: 180, max: 240)
     }
 }
 #endif

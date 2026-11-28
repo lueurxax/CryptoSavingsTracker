@@ -28,7 +28,7 @@ final class MonthlyPlanningUITests: XCTestCase {
         #if os(macOS)
         app.staticTexts[name].firstMatch
         #else
-        app.tabBars.buttons[name]
+        app.rootTab(named: name)
         #endif
     }
 
@@ -44,10 +44,11 @@ final class MonthlyPlanningUITests: XCTestCase {
 
     private func openPlanningView() {
         openRootSurface("Planning")
-        #if os(macOS)
-        XCTAssertTrue(app.buttons["startTrackingButton"].waitForExistence(timeout: 10))
+        #if os(iOS)
+        XCTAssertTrue(rootSurface("Planning").isSelected)
+        XCTAssertTrue(app.staticTexts["executionStatusLabel"].waitForExistence(timeout: 10))
         #else
-        XCTAssertTrue(app.navigationBars["Monthly Planning"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["startTrackingButton"].waitForExistence(timeout: 10))
         #endif
     }
 
@@ -150,7 +151,11 @@ final class MonthlyPlanningUITests: XCTestCase {
 
     func testPlanningAndGoalsAreReachableFromRootNavigation() throws {
         openPlanningView()
+        XCTAssertTrue(app.buttons["startTrackingButton"].waitForExistence(timeout: 5))
         openRootSurface("Goals")
+        #if os(iOS)
+        XCTAssertTrue(rootSurface("Goals").isSelected)
+        #endif
 
         let goal = app.descendants(matching: .any).matching(identifier: "goalRow-\(seededGoalName)").firstMatch
         XCTAssertTrue(goal.waitForExistence(timeout: 8))
