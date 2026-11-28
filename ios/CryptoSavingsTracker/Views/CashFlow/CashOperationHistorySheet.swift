@@ -6,6 +6,8 @@ struct CashOperationHistorySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.locale) private var locale
+    @Query private var assets: [Asset]
     @Query private var revisions: [CashFlowRevisionRecord]
     @State private var route: CashFlowRoute?
     @State private var review: CashFlowConflict?
@@ -84,13 +86,19 @@ struct CashOperationHistorySheet: View {
                 AdaptiveSummaryRow(label: "Cash set aside", value: CashSpendingData.euros(protection.amount))
             }
             if let movement = entry.movementAmount {
-                AdaptiveSummaryRow(label: entry.kind == .salary ? "Deposit" : "USDT",
-                                   value: CashSpendingData.usdt(movement))
+                if entry.kind == .replacement {
+                    AdaptiveSummaryRow(label: "Crypto allocated", value: replacementAmount(movement, assetID: entry.subjectAssetID))
+                } else {
+                    AdaptiveSummaryRow(label: entry.kind == .salary ? "Deposit" : "USDT",
+                                       value: CashSpendingData.usdt(movement))
+                }
             }
             if let receipt = entry.cashAmount, entry.status == .recorded {
                 let label = entry.kind == .exchange ? "Cash received"
                     : entry.kind == .cashCount ? "Cash counted" : "Cash freed up"
-                AdaptiveSummaryRow(label: label, value: CashSpendingData.euros(receipt))
+                let value = entry.kind == .replacement
+                    ? replacementAmount(receipt, assetID: entry.cashAssetID) : CashSpendingData.euros(receipt)
+                AdaptiveSummaryRow(label: label, value: value)
             } else if let expected = entry.expectedCash, entry.status == .awaitingCash {
                 AdaptiveSummaryRow(label: "Expected cash", value: CashSpendingData.euros(expected))
             }
@@ -103,6 +111,13 @@ struct CashOperationHistorySheet: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .cashFlowCard()
+    }
+
+    private func replacementAmount(_ amount: Decimal, assetID: UUID?) -> String {
+        guard let assetID, let asset = assets.first(where: { $0.id == assetID }) else {
+            return "\(amount.formatted(.number.locale(locale))) · Currency unknown"
+        }
+        return CashFlowText.format(amount, currencyCode: asset.currency, locale: locale)
     }
 
     private func title(_ entry: CashFlowRevision) -> String {

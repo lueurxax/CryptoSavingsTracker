@@ -471,15 +471,18 @@ private struct ActiveGoalDetailContent: View {
                                 performAssetMutation(.deleteSingle(asset))
                             }
                         )
-                        if asset.isManualEURCash, goal.lifecycleStatus == .active,
+                        if asset.isManualFiatCash, goal.lifecycleStatus == .active,
                            ledger.allocations(for: asset)[goal.id] != nil {
                             Menu("Goal cash", systemImage: "banknote") {
-                                Button("Replace goal cash with USDT") {
+                                Button("Replace goal cash") {
                                     cashRoute = .replacement(goalID: goal.id, cashAssetID: asset.id)
                                 }
-                                Button("Set aside cash for a payment") { paymentAsset = asset }
+                                if asset.isManualEURCash {
+                                    Button("Set aside cash for a payment") { paymentAsset = asset }
+                                }
                             }
                             .platformTouchTarget()
+                            .accessibilityIdentifier("goalCashActions-\(asset.currency.uppercased())")
                         } else if asset.currency.uppercased() == "USDT" {
                             Button("USDT transaction history") { historyAsset = asset }
                                 .platformTouchTarget()

@@ -155,7 +155,7 @@ struct CashSpendingSheet: View {
             } else if let suggestion = data.replacement(
                 shortfall: forecast.cashShortfall, rate: rate, verified: reserveBalances, goals: goals
             ) {
-                primaryButton("Replace goal cash with USDT") { route = suggestion }
+                primaryButton("Replace goal cash") { route = suggestion }
             } else {
                 primaryButton("Record exchange") {
                     route = data.exchange(through: ledger.settings?.through ?? Date(), rate: rate,

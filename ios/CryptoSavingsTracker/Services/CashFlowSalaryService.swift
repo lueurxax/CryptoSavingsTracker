@@ -142,7 +142,7 @@ extension CashFlowService {
         let alreadyAllocated = history.filter { $0.sourceTransactionId == movement.id }.reduce(Decimal.zero) {
             $0 + max(0, CashFlowMath.decimal($1.amount - ($1.sourcePreviousAmount ?? $1.amount)))
         }
-        let maximum = try availableUSDT(asset: asset, balance: balance, useReserve: false,
+        let maximum = try availableAfterAllocations(asset: asset, balance: balance, useReserve: false,
                                        state: state, excluding: previous?.operationID)
         return SalaryInput(asset: asset, key: key, deposit: amounts[0], maximum: min(maximum, max(0, amounts[0] - alreadyAllocated)),
                            alreadyAllocated: quantize(alreadyAllocated, currency: "USDT"), previous: previous)

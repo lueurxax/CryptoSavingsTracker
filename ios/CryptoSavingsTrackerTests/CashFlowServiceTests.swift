@@ -49,7 +49,7 @@ final class CashFlowServiceTests: XCTestCase {
 
         let rates = MockExchangeRateService()
         rates.setRate(from: "USDT", to: "EUR", rate: 0.9)
-        let service = CashFlowService(context: context, rates: rates, freshRate: {
+        let service = CashFlowService(context: context, rates: rates, freshRateForPair: { _, _ in
             ExchangeRateSnapshotEvidence(from: "USDT", to: "EUR", rate: 0.9, timestamp: Date())
         })
         try await service.allocateSalary(movement: salary, allocations: [goal.id: 300, repair.id: 200], reserve: 300,
@@ -110,7 +110,7 @@ final class CashFlowServiceTests: XCTestCase {
         context.insert(AssetAllocation(asset: cash, goal: goal, amount: 180))
         try context.save()
 
-        let service = CashFlowService(context: context, rates: MockExchangeRateService(), freshRate: {
+        let service = CashFlowService(context: context, rates: MockExchangeRateService(), freshRateForPair: { _, _ in
             ExchangeRateSnapshotEvidence(from: "USDT", to: "EUR", rate: 0.8, timestamp: Date())
         })
         let quote = try await service.quote(source: source, cash: cash, goal: goal, useReserve: false)
@@ -121,6 +121,104 @@ final class CashFlowServiceTests: XCTestCase {
         XCTAssertEqual(cash.getAllocationAmount(for: goal), 130)
         XCTAssertEqual(source.currentAmount, 800)
         XCTAssertEqual(source.getAllocationAmount(for: goal), 62.5)
+    }
+
+    func testReplacementWithBitcoinAndYenPreservesBalancesAndUsesPairPrecision() async throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let goal = Goal(name: "Holiday", currency: "JPY", targetAmount: 40_000, deadline: Date() + 86_400)
+        let bitcoin = Asset(currency: "BTC")
+        let yen = Asset(currency: "JPY", address: "", chainId: "")
+        context.insert(goal)
+        context.insert(bitcoin)
+        context.insert(yen)
+        context.insert(Transaction(amount: 0.1, asset: bitcoin))
+        context.insert(Transaction(amount: 36_000, asset: yen))
+        context.insert(AssetAllocation(asset: yen, goal: goal, amount: 18_000))
+        try context.save()
+
+        let service = CashFlowService(context: context, rates: MockExchangeRateService(), freshRateForPair: { _, _ in
+            ExchangeRateSnapshotEvidence(from: "BTC", to: "JPY", rate: 7_000_000, timestamp: Date())
+        })
+        var protection = CashFlowRevision(kind: .protection, status: .recorded)
+        protection.protection = .init(assetID: yen.id, goalID: goal.id, amount: 12_000, due: Date() + 86_400)
+        try service.ledger.commit(protection)
+        let quote = try await service.quote(source: bitcoin, cash: yen, goal: goal, useReserve: false)
+        XCTAssertEqual(quote.maximumCash, 6_000)
+
+        do {
+            try await service.replaceCash(
+                source: bitcoin, cash: yen, goal: goal, amount: decimal("0.5"), useReserve: false, quote: quote
+            )
+            XCTFail("The yen amount must be a whole number")
+        } catch CashFlowServiceError.invalidAmount {
+            XCTAssertEqual(yen.getAllocationAmount(for: goal), 18_000)
+        }
+
+        try await service.replaceCash(source: bitcoin, cash: yen, goal: goal, amount: 1, useReserve: false, quote: quote)
+        XCTAssertEqual(yen.getAllocationAmount(for: goal), 17_999)
+        XCTAssertEqual(yen.currentAmount, 36_000)
+        XCTAssertEqual(bitcoin.currentAmount, 0.1, accuracy: 0.000_000_01)
+        XCTAssertEqual(bitcoin.getAllocationAmount(for: goal), 0.000_000_15, accuracy: 0.000_000_001)
+
+        let replacement = try XCTUnwrap(service.ledger.read().entries.first { $0.kind == .replacement })
+        XCTAssertEqual(replacement.subjectAssetID, bitcoin.id)
+        XCTAssertEqual(replacement.cashAssetID, yen.id)
+        XCTAssertEqual(replacement.cashAmount, 1)
+        XCTAssertEqual(replacement.movementAmount, decimal("0.00000015"))
+        XCTAssertTrue(replacement.balanceDeltas.isEmpty)
+    }
+
+    func testCashReplacementPrefillRoundTripsInFrenchLocale() {
+        let locale = Locale(identifier: "fr_FR")
+        let amount = decimal("1234.56")
+        let draft = CashFlowText.input(amount, currencyCode: "GBP", locale: locale)
+
+        XCTAssertEqual(MoneyInputParser.parse(rawText: draft, currency: "GBP", locale: locale).amount?.value, amount)
+    }
+
+    func testReplacementRejectsStaleOrWrongPairAtConfirmation() async throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let goal = Goal(name: "Repairs", currency: "GBP", targetAmount: 500, deadline: Date() + 86_400)
+        let ether = Asset(currency: "ETH")
+        let pounds = Asset(currency: "GBP")
+        context.insert(goal)
+        context.insert(ether)
+        context.insert(pounds)
+        context.insert(Transaction(amount: 1, asset: ether))
+        context.insert(Transaction(amount: 120, asset: pounds))
+        context.insert(AssetAllocation(asset: pounds, goal: goal, amount: 120))
+        try context.save()
+
+        var evidence = ExchangeRateSnapshotEvidence(from: "ETH", to: "GBP", rate: 2_500, timestamp: Date())
+        let service = CashFlowService(context: context, rates: MockExchangeRateService(), freshRateForPair: { from, to in
+            XCTAssertEqual(from, "ETH")
+            XCTAssertEqual(to, "GBP")
+            return evidence
+        })
+        let quote = try await service.quote(source: ether, cash: pounds, goal: goal, useReserve: false)
+        XCTAssertEqual(quote.maximumCash, 120)
+        let invalidEvidence = [
+            ExchangeRateSnapshotEvidence(from: "ETH", to: "USD", rate: 2_500, timestamp: Date()),
+            ExchangeRateSnapshotEvidence(from: "ETH", to: "GBP", rate: 2_500, timestamp: Date() - 3_600)
+        ]
+        for invalid in invalidEvidence {
+            evidence = invalid
+            do {
+                try await service.replaceCash(
+                    source: ether, cash: pounds, goal: goal, amount: 50, useReserve: false, quote: quote
+                )
+                XCTFail("Replacement must have a current quote for ETH/GBP")
+            } catch CashFlowServiceError.unavailableRate {
+                XCTAssertTrue(try service.ledger.read().entries.isEmpty)
+            }
+        }
+
+        evidence = ExchangeRateSnapshotEvidence(from: "ETH", to: "GBP", rate: 2_500, timestamp: Date())
+        try await service.replaceCash(source: ether, cash: pounds, goal: goal, amount: 50, useReserve: false, quote: quote)
+        XCTAssertEqual(pounds.getAllocationAmount(for: goal), 70)
+        XCTAssertEqual(ether.getAllocationAmount(for: goal), 0.02, accuracy: 0.000_000_01)
     }
 
     func testProtectedCashCapsReplacementAndRateChangeRequiresConfirmation() async throws {
@@ -145,7 +243,7 @@ final class CashFlowServiceTests: XCTestCase {
         try context.save()
 
         var rate: Double = 0.9
-        let service = CashFlowService(context: context, rates: MockExchangeRateService(), freshRate: {
+        let service = CashFlowService(context: context, rates: MockExchangeRateService(), freshRateForPair: { _, _ in
             ExchangeRateSnapshotEvidence(from: "USDT", to: "EUR", rate: rate, timestamp: Date())
         })
         var restriction = CashFlowRevision(kind: .protection, status: .recorded)

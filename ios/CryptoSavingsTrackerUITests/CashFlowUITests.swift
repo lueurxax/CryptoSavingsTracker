@@ -9,49 +9,74 @@ final class CashFlowUITests: XCTestCase {
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
         app.launch()
 
-        #if os(macOS)
-        let holiday = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label ENDSWITH %@", " Holiday")
-        ).firstMatch
-        #else
-        let holiday = app.buttons["goalRow-Holiday"]
-        #endif
-        XCTAssertTrue(holiday.waitForExistence(timeout: 15))
-        activate(holiday)
+        openGoal("Holiday", in: app)
 
         let cashAsset = app.buttons["assetRow-EUR"].firstMatch
         XCTAssertTrue(cashAsset.waitForExistence(timeout: 10))
         waitUntilShowingAllocation("180", on: cashAsset)
-        let goalCash = app.descendants(matching: .any)["Goal cash"].firstMatch
-        XCTAssertTrue(goalCash.waitForExistence(timeout: 10))
-        activate(goalCash)
-        tapMenuItem("Replace goal cash with USDT", in: app)
+        openReplacement(fromCash: "EUR", in: app)
 
         let confirm = app.buttons["cashFlowConfirmReplacement"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 10))
         waitUntilEnabled(confirm)
-        let amount = app.textFields["Cash this frees up, EUR"].firstMatch
-        XCTAssertTrue(amount.exists)
-        #if os(macOS)
-        activate(amount)
-        amount.typeKey("a", modifierFlags: .command)
-        #else
-        let previousAmount = amount.value as? String ?? ""
-        amount.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-        amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousAmount.count))
-        #endif
-        amount.typeText("50")
-        XCTAssertEqual(amount.value as? String, "50")
-        #if os(iOS)
-        let done = app.toolbars.buttons["Done"].firstMatch
-        if done.exists { done.tap() }
-        #endif
+        enterReplacementAmount("50", currency: "EUR", in: app)
         waitUntilEnabled(confirm)
         activate(confirm)
 
         XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
         waitUntilShowingAllocation("130", on: cashAsset)
         XCTAssertTrue(app.buttons["assetRow-USDT"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testReplacePoundsWithBitcoinInGoalHoldingTwoCashCurrencies() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["UITEST_RESET_DATA", "UITEST_SEED_CASH_REPLACEMENT_PAIRS",
+                               "UITEST_START_ON_GOALS", "UITEST_UI_FLOW",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        openGoal("Mixed-currency trip", in: app)
+
+        let euroCash = app.buttons["assetRow-EUR"].firstMatch
+        let poundCash = app.buttons["assetRow-GBP"].firstMatch
+        XCTAssertTrue(euroCash.waitForExistence(timeout: 10))
+        XCTAssertTrue(poundCash.waitForExistence(timeout: 10))
+        waitUntilShowingAllocation("120", on: poundCash)
+        openReplacement(fromCash: "EUR", in: app)
+
+        let cashPicker = app.buttons["cashFlowReplacementCashAsset"]
+        XCTAssertTrue(cashPicker.waitForExistence(timeout: 10))
+        XCTAssertTrue(cashPicker.label.contains("EUR"))
+        activate(cashPicker)
+        XCTAssertTrue(assetOption("EUR", in: app).waitForExistence(timeout: 8))
+        let pounds = assetOption("GBP", in: app)
+        XCTAssertTrue(pounds.exists)
+        activate(pounds)
+
+        let sourcePicker = app.buttons["cashFlowReplacementSource"]
+        XCTAssertTrue(sourcePicker.waitForExistence(timeout: 8))
+        XCTAssertTrue(sourcePicker.label.contains("Crypto source"))
+        activate(sourcePicker)
+        let bitcoin = assetOption("BTC", in: app)
+        XCTAssertTrue(bitcoin.waitForExistence(timeout: 8))
+        XCTAssertTrue(assetOption("ETH", in: app).exists)
+        activate(bitcoin)
+
+        let confirm = app.buttons["cashFlowConfirmReplacement"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+        waitUntilEnabled(confirm)
+        enterReplacementAmount("50", currency: "GBP", in: app)
+        waitUntilEnabled(confirm)
+        activate(confirm)
+
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 10))
+        waitUntilShowingAllocation("70", on: poundCash)
+        waitUntilShowingAllocation("180", on: euroCash)
+        let bitcoinRow = app.buttons["assetRow-BTC"].firstMatch
+        XCTAssertTrue(bitcoinRow.waitForExistence(timeout: 10))
+        waitUntilShowingAllocation("0.0010", on: bitcoinRow)
+        XCTAssertFalse(app.buttons["assetRow-ETH"].exists)
     }
 
     @MainActor
@@ -82,7 +107,7 @@ final class CashFlowUITests: XCTestCase {
         fill("Spending reserve, USDT", with: "300", in: app)
         app.buttons["cashFlowAllocateSalary"].tap()
 
-        let replace = app.buttons["Replace goal cash with USDT"]
+        let replace = app.buttons["Replace goal cash"]
         XCTAssertTrue(replace.waitForExistence(timeout: 12))
         replace.tap()
         let confirm = app.buttons["cashFlowConfirmReplacement"]
@@ -101,6 +126,54 @@ final class CashFlowUITests: XCTestCase {
         XCTAssertTrue(record.isEnabled)
         record.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Cash covers planned spending")).firstMatch.waitForExistence(timeout: 12))
+    }
+
+    @MainActor
+    private func openGoal(_ name: String, in app: XCUIApplication) {
+        #if os(macOS)
+        let goal = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label ENDSWITH %@", " \(name)")
+        ).firstMatch
+        #else
+        let goal = app.buttons["goalRow-\(name)"]
+        #endif
+        XCTAssertTrue(goal.waitForExistence(timeout: 15))
+        activate(goal)
+    }
+
+    @MainActor
+    private func openReplacement(fromCash currency: String, in app: XCUIApplication) {
+        let goalCash = app.descendants(matching: .any)["goalCashActions-\(currency)"].firstMatch
+        XCTAssertTrue(goalCash.waitForExistence(timeout: 10))
+        activate(goalCash)
+        tapMenuItem("Replace goal cash", in: app)
+    }
+
+    @MainActor
+    private func assetOption(_ currency: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.containing(NSPredicate(format: "label BEGINSWITH %@", "\(currency) · Manual")).firstMatch
+    }
+
+    @MainActor
+    private func enterReplacementAmount(_ value: String, currency: String, in app: XCUIApplication) {
+        let amount = app.textFields["Cash this frees up, \(currency)"].firstMatch
+        XCTAssertTrue(amount.exists)
+        #if os(macOS)
+        activate(amount)
+        amount.typeKey("a", modifierFlags: .command)
+        #else
+        let previousAmount = amount.value as? String ?? ""
+        amount.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+        if !previousAmount.isEmpty {
+            amount.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: previousAmount.count))
+        }
+        #endif
+        amount.typeText(value)
+        XCTAssertEqual(amount.value as? String, value)
+        #if os(iOS)
+        let done = app.toolbars.buttons["Done"].firstMatch
+        if done.exists { done.tap() }
+        #endif
     }
 
     @MainActor

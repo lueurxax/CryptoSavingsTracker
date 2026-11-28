@@ -46,6 +46,10 @@ enum UITestFlags {
         args.contains("UITEST_SEED_CASH_FLOW")
     }
 
+    static var shouldSeedCashReplacementPairs: Bool {
+        args.contains("UITEST_SEED_CASH_REPLACEMENT_PAIRS")
+    }
+
     static var shouldSeedGoals: Bool {
         args.contains("UITEST_SEED_GOALS")
     }

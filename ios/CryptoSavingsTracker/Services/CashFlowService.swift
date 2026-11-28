@@ -2,11 +2,20 @@ import Foundation
 import SwiftData
 
 struct CashReplacementQuote: Equatable, Sendable {
+    let sourceAssetID: UUID
+    let cashAssetID: UUID
+    let goalID: UUID
+    let sourceCurrency: String
+    let cashCurrency: String
     let rate: Decimal
     let maximumCash: Decimal
-    let availableUSDT: Decimal
+    let availableSource: Decimal
     let observedAt: Date
     let stateToken: String
+
+    func requiredSource(for cashAmount: Decimal) -> Decimal {
+        MoneyQuantizer.normalize(cashAmount / rate, currency: sourceCurrency, mode: .up).value
+    }
 }
 
 struct CashSalaryPreview {
@@ -37,7 +46,7 @@ struct CashFlowFee {
 }
 
 enum CashFlowServiceError: LocalizedError {
-    case invalidMovement, wrongAsset, inactiveGoal, invalidAmount, invalidDate, invalidMonth
+    case invalidMovement, wrongAsset, wrongReplacementAssetPair, inactiveGoal, invalidAmount, invalidDate, invalidMonth
     case unavailableBalance, unavailableRate, duplicateMovement, uncertainHistory
     case invalidSplit, insufficientFunds, changedEntry, noEffect, sameWallet
     case quoteChanged(CashReplacementQuote)
@@ -46,12 +55,13 @@ enum CashFlowServiceError: LocalizedError {
         switch self {
         case .invalidMovement: "Choose a confirmed transaction with the correct direction and amount."
         case .wrongAsset: "Choose a USDT source and a manually tracked EUR cash asset."
+        case .wrongReplacementAssetPair: "Choose a crypto source and manually tracked cash from the goal."
         case .inactiveGoal: "Choose an active goal."
         case .invalidAmount: "Enter a valid amount in the asset’s currency."
         case .invalidDate: "Check the dates. Cash cannot arrive before the USDT was sent."
         case .invalidMonth: "Choose an open contribution month."
         case .unavailableBalance: "Balance unknown. Refresh the source and try again."
-        case .unavailableRate: "A current USDT to EUR rate is unavailable. Try refreshing it."
+        case .unavailableRate: "A current exchange rate is unavailable for this pair. Try refreshing it."
         case .duplicateMovement: "This transaction already belongs to an entry. Open that entry to make changes."
         case .uncertainHistory: "There is not enough history to suggest a split. Enter the USDT assigned to each destination."
         case .invalidSplit: "Each destination can appear once. The shares must add up to the USDT exchanged."
@@ -69,18 +79,24 @@ struct CashFlowService {
     let context: ModelContext
     private let balances: BalanceServiceProtocol
     let rates: ExchangeRateServiceProtocol
-    private let freshRate: () async throws -> ExchangeRateSnapshotEvidence
+    private let replacementRate: (String, String, Bool) async throws -> ExchangeRateSnapshotEvidence
 
     init(
         context: ModelContext,
         balances: BalanceServiceProtocol? = nil,
         rates: ExchangeRateServiceProtocol? = nil,
-        freshRate: (() async throws -> ExchangeRateSnapshotEvidence)? = nil
+        freshRateForPair: ((String, String) async throws -> ExchangeRateSnapshotEvidence)? = nil
     ) {
         self.context = context
         self.balances = balances ?? DIContainer.shared.balanceService
         self.rates = rates ?? DIContainer.shared.exchangeRateService
-        self.freshRate = freshRate ?? { try await ExchangeRateService.shared.fetchFreshCashReplacementRate() }
+        if let freshRateForPair {
+            self.replacementRate = { from, to, _ in try await freshRateForPair(from, to) }
+        } else {
+            self.replacementRate = { from, to, refresh in
+                try await ExchangeRateService.shared.cashReplacementRate(from: from, to: to, refresh: refresh)
+            }
+        }
     }
 
     var ledger: CashFlowLedger { CashFlowLedger(context: context) }
@@ -105,14 +121,14 @@ struct CashFlowService {
         try ledger.read().reserve(for: asset.id)
     }
 
-    func currentBalance(asset: Asset, refresh: Bool = false) async throws -> Decimal {
+    func currentBalance(asset: Asset, refresh: Bool = false, fetchUncachedBalance: Bool = true) async throws -> Decimal {
         let state = try ledger.read()
         guard !state.blockedAssetIDs.contains(asset.id) else { throw CashFlowServiceError.changedEntry }
         let stored = CashFlowMath.decimal(asset.storedManualBalance)
         let projected = state.balanceDelta(for: asset.id)
         guard !stored.isNaN else { throw CashFlowServiceError.unavailableBalance }
         guard let chain = asset.chainId, let address = asset.address, !chain.isEmpty, !address.isEmpty else {
-            guard asset.chainId == nil, asset.address == nil else { throw CashFlowServiceError.unavailableBalance }
+            guard asset.isManuallyTracked else { throw CashFlowServiceError.unavailableBalance }
             return quantize(stored + projected, currency: asset.currency)
         }
         let key = BalanceCacheManager.balanceCacheKey(chainId: chain, address: address, symbol: asset.currency)
@@ -120,6 +136,7 @@ struct CashFlowService {
         if !refresh, let cached = BalanceCacheManager.shared.getCachedBalance(for: key) {
             onChain = cached
         } else {
+            guard fetchUncachedBalance else { throw CashFlowServiceError.unavailableBalance }
             do {
                 onChain = try await balances.fetchBalance(
                     chainId: chain,
@@ -134,26 +151,23 @@ struct CashFlowService {
         guard onChain.isFinite, onChain >= 0 else { throw CashFlowServiceError.unavailableBalance }
         // Re-read the manual and projected balances after the provider suspension.
         let manual = CashFlowMath.decimal(asset.storedManualBalance)
+        guard !manual.isNaN else { throw CashFlowServiceError.unavailableBalance }
         let current = try ledger.read()
         guard !current.blockedAssetIDs.contains(asset.id) else { throw CashFlowServiceError.changedEntry }
         let delta = current.balanceDelta(for: asset.id)
         return quantize(manual + delta + CashFlowMath.decimal(onChain), currency: asset.currency)
     }
 
-    func availableUSDT(asset: Asset, useReserve: Bool) async throws -> Decimal {
-        try requireUSDT(asset)
-        let balance = try await currentBalance(asset: asset)
-        return try availableUSDT(asset: asset, balance: balance, useReserve: useReserve, state: ledger.read())
+    func availableCrypto(asset: Asset, useReserve: Bool, fetchUncachedBalance: Bool = true) async throws -> Decimal {
+        guard asset.isCrypto else { throw CashFlowServiceError.wrongReplacementAssetPair }
+        let balance = try await currentBalance(asset: asset, fetchUncachedBalance: fetchUncachedBalance)
+        return try availableAfterAllocations(asset: asset, balance: balance, useReserve: useReserve, state: ledger.read())
     }
 
-    func quote(source: Asset, cash: Asset, goal: Goal, useReserve: Bool) async throws -> CashReplacementQuote {
-        let evidence: ExchangeRateSnapshotEvidence
-        if let current = rates.rateSnapshotEvidence(from: "USDT", to: "EUR"), current.timestamp != nil {
-            evidence = current
-        } else {
-            evidence = try await cashRate()
-        }
-        return try await replacementQuote(source: source, cash: cash, goal: goal, useReserve: useReserve, evidence: evidence)
+    func quote(
+        source: Asset, cash: Asset, goal: Goal, useReserve: Bool, refresh: Bool = false
+    ) async throws -> CashReplacementQuote {
+        try await replacementQuote(source: source, cash: cash, goal: goal, useReserve: useReserve, refresh: refresh)
     }
 
     func replaceCash(
@@ -164,17 +178,20 @@ struct CashFlowService {
         useReserve: Bool,
         quote: CashReplacementQuote
     ) async throws {
-        guard CashFlowMath.valid(amount, currency: "EUR") else { throw CashFlowServiceError.invalidAmount }
-        let evidence = try await cashRate()
+        guard CashFlowMath.valid(amount, currency: cash.currency) else { throw CashFlowServiceError.invalidAmount }
         let current = try await replacementQuote(
-            source: source, cash: cash, goal: goal, useReserve: useReserve, evidence: evidence, refresh: true
+            source: source, cash: cash, goal: goal, useReserve: useReserve, refresh: true
         )
-        guard current.rate == quote.rate, current.maximumCash == quote.maximumCash,
-              current.availableUSDT == quote.availableUSDT, current.stateToken == quote.stateToken else {
+        guard current.sourceAssetID == quote.sourceAssetID, current.cashAssetID == quote.cashAssetID,
+              current.goalID == quote.goalID, current.sourceCurrency == quote.sourceCurrency,
+              current.cashCurrency == quote.cashCurrency, current.rate == quote.rate,
+              current.maximumCash == quote.maximumCash, current.availableSource == quote.availableSource,
+              current.stateToken == quote.stateToken else {
             throw CashFlowServiceError.quoteChanged(current)
         }
-        let required = CashFlowMath.rounded(amount / current.rate, scale: 6, mode: .up)
-        guard amount <= current.maximumCash, required <= current.availableUSDT else {
+        let required = current.requiredSource(for: amount)
+        guard amount <= current.maximumCash, required <= current.availableSource,
+              CashFlowMath.valid(required, currency: source.currency) else {
             throw CashFlowServiceError.insufficientFunds
         }
 
@@ -193,7 +210,7 @@ struct CashFlowService {
             CashFlowAllocationDelta(assetID: cash.id, goalID: goal.id, amount: -amount, date: now),
             CashFlowAllocationDelta(assetID: source.id, goalID: goal.id, amount: required, date: now)
         ]
-        let reserveUsed = useReserve ? min(required, state.reserve(for: source.id)) : 0
+        let reserveUsed = useReserve && cash.isManualEURCash ? min(required, state.reserve(for: source.id)) : 0
         if reserveUsed > 0 {
             revision.reserveDeltas = [CashFlowReserveDelta(assetID: source.id, amount: -reserveUsed)]
         }
@@ -205,46 +222,71 @@ struct CashFlowService {
         cash: Asset,
         goal: Goal,
         useReserve: Bool,
-        evidence: ExchangeRateSnapshotEvidence,
         refresh: Bool = false
     ) async throws -> CashReplacementQuote {
-        try requireUSDT(source)
-        try requireEURCash(cash)
+        guard source.isCrypto, cash.isManualFiatCash else { throw CashFlowServiceError.wrongReplacementAssetPair }
         guard goal.lifecycleStatus == .active else { throw CashFlowServiceError.inactiveGoal }
-        guard let timestamp = evidence.timestamp else { throw CashFlowServiceError.unavailableRate }
+        let sourceCurrency = source.currency.uppercased()
+        let cashCurrency = cash.currency.uppercased()
+        let evidence = try await cashRate(from: sourceCurrency, to: cashCurrency, refresh: refresh)
+        guard evidence.from == sourceCurrency, evidence.to == cashCurrency, let timestamp = evidence.timestamp else {
+            throw CashFlowServiceError.unavailableRate
+        }
         let observedAt = Date(timeIntervalSinceReferenceDate: Double(bitPattern: timestamp))
         let rate = CashFlowMath.decimal(Double(bitPattern: evidence.rate))
         guard !rate.isNaN, rate > 0, abs(observedAt.timeIntervalSinceNow) < 300 else {
             throw CashFlowServiceError.unavailableRate
         }
         let balance = try await currentBalance(asset: source, refresh: refresh)
+        try Task.checkCancellation()
+        guard goal.lifecycleStatus == .active else { throw CashFlowServiceError.inactiveGoal }
+        guard source.currency.uppercased() == sourceCurrency, cash.currency.uppercased() == cashCurrency else {
+            throw CashFlowServiceError.changedEntry
+        }
+        guard abs(observedAt.timeIntervalSinceNow) < 300 else { throw CashFlowServiceError.unavailableRate }
         let state = try ledger.read()
-        let available = try availableUSDT(asset: source, balance: balance, useReserve: useReserve, state: state)
+        let available = try availableAfterAllocations(
+            asset: source, balance: balance, useReserve: useReserve && cash.isManualEURCash, state: state
+        )
         let cashAvailable = try replacementCashCapacity(asset: cash, goal: goal, state: state)
-        let maximum = CashFlowMath.rounded(min(cashAvailable, available * rate), scale: 2, mode: .down)
+        let capacity = available * rate
+        guard !capacity.isNaN else { throw CashFlowServiceError.unavailableRate }
+        let maximum = CashFlowMath.rounded(
+            min(cashAvailable, capacity), scale: MoneyQuantizer.minorUnits(for: cashCurrency), mode: .down
+        )
         return CashReplacementQuote(
+            sourceAssetID: source.id,
+            cashAssetID: cash.id,
+            goalID: goal.id,
+            sourceCurrency: sourceCurrency,
+            cashCurrency: cashCurrency,
             rate: rate,
             maximumCash: maximum,
-            availableUSDT: available,
+            availableSource: available,
             observedAt: observedAt,
             stateToken: try ledger.baseStateToken(for: [cash.id, source.id])
         )
     }
 
     func replacementCashCapacity(asset: Asset, goal: Goal, state: CashFlowLedgerState) throws -> Decimal {
-        try requireEURCash(asset)
+        guard asset.isManualFiatCash else { throw CashFlowServiceError.wrongReplacementAssetPair }
+        guard !state.unavailable else { throw CashFlowLedgerError.unavailable }
         guard !state.blockedAssetIDs.contains(asset.id) else { throw CashFlowServiceError.changedEntry }
         guard asset.storedManualBalance.isFinite else { throw CashFlowServiceError.unavailableBalance }
         let allocations = backedAllocations(asset: asset, balance: directBalance(asset, state: state), state: state)
         return max(0, allocations[goal.id, default: 0] - state.protected(for: asset.id, goalID: goal.id))
     }
 
-    private func cashRate() async throws -> ExchangeRateSnapshotEvidence {
-        do { return try await freshRate() }
-        catch { throw CashFlowServiceError.unavailableRate }
+    private func cashRate(from: String, to: String, refresh: Bool) async throws -> ExchangeRateSnapshotEvidence {
+        do {
+            return try await replacementRate(from, to, refresh)
+        } catch {
+            try Task.checkCancellation()
+            throw CashFlowServiceError.unavailableRate
+        }
     }
 
-    func availableUSDT(
+    func availableAfterAllocations(
         asset: Asset, balance: Decimal, useReserve: Bool, state: CashFlowLedgerState, excluding operationID: UUID? = nil
     ) throws -> Decimal {
         try checkDuplicateAsset(asset)

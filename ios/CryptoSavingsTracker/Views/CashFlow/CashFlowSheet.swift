@@ -185,12 +185,34 @@ struct CashFlowPickerRow: View {
 
 struct CashFlowAmountField: View {
     let title: String
-    let currency: CashFlowCurrency
+    private let currencyCode: String
+    private let icon: CashFlowCurrency
     @Binding var input: String
-    var emphasized = false
-    var optional = false
+    var emphasized: Bool
+    var optional: Bool
     @FocusState private var focused: Bool
     @Environment(\.locale) private var locale
+
+    init(title: String, currency: CashFlowCurrency, input: Binding<String>,
+         emphasized: Bool = false, optional: Bool = false) {
+        self.init(title: title, currencyCode: currency.rawValue, icon: currency, input: input,
+                  emphasized: emphasized, optional: optional)
+    }
+
+    init(title: String, cashCurrency: String, input: Binding<String>, emphasized: Bool = false) {
+        self.init(title: title, currencyCode: cashCurrency, icon: .eur, input: input,
+                  emphasized: emphasized, optional: false)
+    }
+
+    private init(title: String, currencyCode: String, icon: CashFlowCurrency, input: Binding<String>,
+                 emphasized: Bool, optional: Bool) {
+        self.title = title
+        self.currencyCode = currencyCode.uppercased()
+        self.icon = icon
+        self._input = input
+        self.emphasized = emphasized
+        self.optional = optional
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -199,7 +221,7 @@ struct CashFlowAmountField: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             HStack(spacing: 12) {
-                if emphasized { CashFlowAssetIcon(currency: currency) }
+                if emphasized { CashFlowAssetIcon(currency: icon) }
                 TextField(title, text: $input, prompt: Text(optional ? "Optional" : "0"))
                     .textFieldStyle(.roundedBorder)
                     .font(emphasized ? .title2 : .body)
@@ -208,14 +230,14 @@ struct CashFlowAmountField: View {
                     .cashFlowDecimalKeyboard()
                     .focused($focused)
                     .frame(minHeight: 44)
-                    .accessibilityLabel(Text("\(title), \(currency.rawValue)"))
-                Text(currency.rawValue)
+                    .accessibilityLabel(Text("\(title), \(currencyCode)"))
+                Text(currencyCode)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
             if !input.trimmingCharacters(in: .whitespaces).isEmpty,
-               let failure = MoneyInputParser.parse(rawText: input, currency: currency.rawValue, locale: locale).failure {
+               let failure = MoneyInputParser.parse(rawText: input, currency: currencyCode, locale: locale).failure {
                 CashFlowNotice(message: failure.message, symbol: "exclamationmark.circle", warning: true)
             }
         }
@@ -245,7 +267,21 @@ enum CashFlowText {
     }
 
     static func input(_ amount: Decimal, as currency: CashFlowCurrency, locale: Locale = .current) -> String {
-        amount.formatted(.number.precision(.fractionLength(0...MoneyQuantizer.minorUnits(for: currency.rawValue))).locale(locale))
+        let units = MoneyQuantizer.minorUnits(for: currency.rawValue)
+        return amount.formatted(.number.precision(.fractionLength(0...units)).locale(locale))
+    }
+
+    static func format(_ amount: Decimal, currencyCode: String, locale: Locale = .current) -> String {
+        let code = currencyCode.uppercased()
+        let units = MoneyQuantizer.minorUnits(for: code)
+        let minimum = Asset.isFiatCurrency(code) ? units : 0
+        let value = amount.formatted(.number.precision(.fractionLength(minimum...units)).locale(locale))
+        return "\(value) \(code)"
+    }
+
+    static func input(_ amount: Decimal, currencyCode: String, locale: Locale = .current) -> String {
+        let units = MoneyQuantizer.minorUnits(for: currencyCode)
+        return amount.formatted(.number.grouping(.never).precision(.fractionLength(0...units)).locale(locale))
     }
 
     static func amount(_ input: String, as currency: CashFlowCurrency, locale: Locale = .current) -> Decimal? {

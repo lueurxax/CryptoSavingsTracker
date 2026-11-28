@@ -10,6 +10,8 @@ import Foundation
 
 @Model
 final class Asset {
+    private static let fiatCurrencyCodes = Set(Locale.Currency.isoCurrencies.map(\.identifier))
+
     init(currency: String, address: String? = nil, chainId: String? = nil) {
         self.id = UUID()
         self.currency = currency
@@ -28,9 +30,17 @@ final class Asset {
     @Relationship(deleteRule: .cascade, inverse: \AssetAllocation.asset) var allocations: [AssetAllocation]?
     @Relationship(deleteRule: .nullify, inverse: \AllocationHistory.asset) var allocationHistory: [AllocationHistory]?
     
-    var isManualEURCash: Bool {
-        currency.uppercased() == "EUR" && (address ?? "").isEmpty && (chainId ?? "").isEmpty
+    static func isFiatCurrency(_ code: String) -> Bool {
+        fiatCurrencyCodes.contains(code.uppercased())
     }
+
+    var isCrypto: Bool { !currency.isEmpty && !Self.isFiatCurrency(currency) }
+
+    var isManualFiatCash: Bool { Self.isFiatCurrency(currency) && isManuallyTracked }
+
+    var isManualEURCash: Bool { currency.uppercased() == "EUR" && isManualFiatCash }
+
+    var isManuallyTracked: Bool { (address ?? "").isEmpty && (chainId ?? "").isEmpty }
 
     var storedManualBalance: Double {
         (transactions ?? [])
