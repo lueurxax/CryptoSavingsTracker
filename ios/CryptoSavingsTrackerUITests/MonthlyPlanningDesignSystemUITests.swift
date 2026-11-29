@@ -66,9 +66,10 @@ final class MonthlyPlanningDesignSystemUITests: XCTestCase {
         XCTAssertTrue(goal.waitForExistence(timeout: 8), "The seeded goal should be visible in the plan.")
         XCTAssertTrue(screen.frame.intersects(goal.frame), "The goal row should be in the current viewport.")
         #if os(iOS)
-        let goalActions = screen.buttons.matching(
+        let goalActions = screen.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH %@", "goalActionsButton_")
         ).firstMatch
+        XCTAssertTrue(goalActions.waitForExistence(timeout: 8))
         XCTAssertTrue(goalActions.isHittable, "The first goal's actions should be reachable with a budget configured.")
         #endif
         XCTAssertTrue(startTracking.waitForExistence(timeout: 8), "Planning should expose the tracking dock.")

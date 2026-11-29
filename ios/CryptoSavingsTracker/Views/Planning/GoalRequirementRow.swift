@@ -53,10 +53,8 @@ struct GoalRequirementRow: View {
             }
         }
         .designSystemCard()
-        #if os(macOS)
         .accessibilityElement(children: .contain)
-        #else
-        .accessibilityElement(children: .combine)
+        #if os(iOS)
         .accessibilityLabel(accessibilityDescription)
         #endif
         // NAV-MOD: MOD-02
@@ -352,14 +350,17 @@ struct GoalRequirementRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(flexStateColor.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Capsule())
+            .platformTouchTarget()
+            .contentShape(Rectangle())
             #endif
         }
         #if os(macOS)
         .menuStyle(.borderlessButton)
         .controlSize(.small)
-        #else
-        .frame(minWidth: 44, minHeight: 44) // Apple HIG touch target
         #endif
+        .accessibilityLabel("Goal actions for \(requirement.goalName)")
+        .accessibilityValue(flexState.displayName)
+        .accessibilityIdentifier("goalActionsButton_\(requirement.goalId.uuidString)")
         .help(flexState.displayName)
     }
 
