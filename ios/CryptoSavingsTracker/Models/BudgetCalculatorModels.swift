@@ -105,6 +105,8 @@ struct BudgetCalculatorPlan: Identifiable, Codable, Equatable {
     let applicationRatesByPair: [String: Double]
     let sourceStateSignature: String?
     let protectedPlanningContext: ProtectedPlanningContext?
+    let sourceProtectedPlanningContext: ProtectedPlanningContext?
+    let sourceProtectedDraftInputSignature: String?
 
     /// Total amount across all scheduled payments
     var totalAmount: Double {
@@ -139,7 +141,9 @@ struct BudgetCalculatorPlan: Identifiable, Codable, Equatable {
         rateSnapshotTimestamp: Date? = nil,
         applicationRatesByPair: [String: Double] = [:],
         sourceStateSignature: String? = nil,
-        protectedPlanningContext: ProtectedPlanningContext? = nil
+        protectedPlanningContext: ProtectedPlanningContext? = nil,
+        sourceProtectedPlanningContext: ProtectedPlanningContext? = nil,
+        sourceProtectedDraftInputSignature: String? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -154,6 +158,8 @@ struct BudgetCalculatorPlan: Identifiable, Codable, Equatable {
         self.applicationRatesByPair = applicationRatesByPair
         self.sourceStateSignature = sourceStateSignature
         self.protectedPlanningContext = protectedPlanningContext
+        self.sourceProtectedPlanningContext = sourceProtectedPlanningContext
+        self.sourceProtectedDraftInputSignature = sourceProtectedDraftInputSignature
     }
 }
 

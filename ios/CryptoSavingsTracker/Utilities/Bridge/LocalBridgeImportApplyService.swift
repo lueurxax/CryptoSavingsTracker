@@ -395,7 +395,8 @@ final class LocalBridgeImportApplyService {
                     snapshotId: snapshot.snapshotId,
                     completedExecutionId: snapshot.completedExecutionId,
                     planIds: snapshot.planIds.filter { activePlanIDs.contains($0) },
-                    completionEventIds: snapshot.completionEventIds
+                    completionEventIds: snapshot.completionEventIds,
+                    protectedDraftContextData: snapshot.protectedDraftContextData
                 )
             )
         })
@@ -447,7 +448,8 @@ final class LocalBridgeImportApplyService {
                     snapshotId: snapshot.snapshotId.flatMap { activeExecutionSnapshotIDs.contains($0) ? $0 : nil },
                     completedExecutionId: snapshot.completedExecutionId.flatMap { activeCompletedExecutionIDs.contains($0) ? $0 : nil },
                     planIds: snapshot.planIds.filter { activePlanIDs.contains($0) },
-                    completionEventIds: snapshot.completionEventIds.filter { activeCompletionEventIDs.contains($0) }
+                    completionEventIds: snapshot.completionEventIds.filter { activeCompletionEventIDs.contains($0) },
+                    protectedDraftContextData: snapshot.protectedDraftContextData
                 )
             )
         })
@@ -929,6 +931,9 @@ final class LocalBridgeImportApplyService {
             record.startedAt = snapshot.startedAt
             record.completedAt = snapshot.completedAt
             record.canUndoUntil = snapshot.canUndoUntil
+            if supportsProtectedPlanning {
+                record.protectedDraftContextData = snapshot.protectedDraftContextData
+            }
             let remappedGoalIDs = try snapshot.goalIds.map { incomingGoalID in
                 guard let goal = goalsByIncomingID[incomingGoalID] else {
                     throw LocalBridgeImportApplyError.validationFailed([

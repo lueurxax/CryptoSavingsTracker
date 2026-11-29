@@ -36,6 +36,10 @@ final class LocalBridgeImportValidationService {
         from snapshotEnvelope: SnapshotEnvelope,
         trustedDevice: TrustedBridgeDevice?
     ) throws -> SignedImportPackage {
+        let shapeIssues = snapshotEnvelope.schemaShapeIssues
+        guard shapeIssues.isEmpty else {
+            throw LocalBridgeSnapshotExportError.invalidAuthoritativeDataset(shapeIssues)
+        }
         let baseDatasetFingerprint = snapshotEnvelope.manifest.baseDatasetFingerprint
         let editedSnapshot = try snapshotEnvelope.withComputedFingerprint()
         let signingKeyID = trustedDevice?.signingKeyID ?? trustedDevice?.id.uuidString ?? "unpaired-placeholder"

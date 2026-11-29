@@ -136,6 +136,11 @@ private func bridgeCanonicalExchangeRates(_ rates: [String: Double]) -> BridgeCa
     })
 }
 
+private func bridgeInferredFlexState(isSkipped: Bool, isProtected: Bool) -> String {
+    if isSkipped { return "skipped" }
+    return isProtected ? "protected" : "flexible"
+}
+
 private func bridgeCanonicalGoalSnapshots(
     _ goalSnapshots: [ExecutionGoalSnapshot],
     snapshotSchemaVersion: Int
@@ -152,6 +157,11 @@ private func bridgeCanonicalGoalSnapshots(
         if snapshotSchemaVersion >= BridgeCapabilityManifest.protectedPlanningSchemaVersion {
             pairs.append(("contributionsAtGoalDeparture", snapshot.contributionsAtGoalDeparture
                 .map(bridgeCanonicalContributionSnapshots) ?? .null))
+            let inferred = bridgeInferredFlexState(isSkipped: snapshot.isSkipped, isProtected: snapshot.isProtected)
+            // The original v3 wire omitted Flex. Signed flags preserve that encoding when they suffice.
+            if snapshot.flexState != inferred {
+                pairs.append(("flexState", .string(snapshot.flexState)))
+            }
             pairs.append(("preStartContributions", snapshot.preStartContributions
                 .map(bridgeCanonicalContributionSnapshots) ?? .null))
             pairs.append(("protectedMonthlyMinimum", bridgeCanonicalNullableDecimal(snapshot.protectedMonthlyMinimum)))
@@ -311,8 +321,8 @@ extension BridgeMonthlyPlanSnapshot {
 }
 
 extension BridgeMonthlyExecutionRecordSnapshot {
-    fileprivate func bridgeCanonicalValue() -> BridgeCanonicalValue {
-        bridgeCanonicalObject([
+    fileprivate func bridgeCanonicalValue(snapshotSchemaVersion: Int) -> BridgeCanonicalValue {
+        var pairs: [(String, BridgeCanonicalValue)] = [
             ("canUndoUntil", bridgeCanonicalNullableDate(canUndoUntil)),
             ("completedAt", bridgeCanonicalNullableDate(completedAt)),
             ("completedExecutionId", bridgeCanonicalNullableUUID(completedExecutionId)),
@@ -326,7 +336,12 @@ extension BridgeMonthlyExecutionRecordSnapshot {
             ("snapshotId", bridgeCanonicalNullableUUID(snapshotId)),
             ("startedAt", bridgeCanonicalNullableDate(startedAt)),
             ("statusRawValue", .string(statusRawValue))
-        ])
+        ]
+        if snapshotSchemaVersion >= BridgeCapabilityManifest.protectedPlanningSchemaVersion,
+           let protectedDraftContextData {
+            pairs.append(("protectedDraftContextData", .string(protectedDraftContextData.base64EncodedString())))
+        }
+        return bridgeCanonicalObject(pairs)
     }
 }
 
@@ -392,7 +407,9 @@ extension SnapshotEnvelope {
             ("monthlyPlans", .array(normalized.monthlyPlans.map {
                 $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
             })),
-            ("monthlyExecutionRecords", .array(normalized.monthlyExecutionRecords.map { $0.bridgeCanonicalValue() })),
+            ("monthlyExecutionRecords", .array(normalized.monthlyExecutionRecords.map {
+                $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
+            })),
             ("completedExecutions", .array(normalized.completedExecutions.map {
                 $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
             })),
@@ -429,7 +446,9 @@ extension SignedImportPackage {
             ("monthlyPlans", .array(normalizedEnvelope.monthlyPlans.map {
                 $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
             })),
-            ("monthlyExecutionRecords", .array(normalizedEnvelope.monthlyExecutionRecords.map { $0.bridgeCanonicalValue() })),
+            ("monthlyExecutionRecords", .array(normalizedEnvelope.monthlyExecutionRecords.map {
+                $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
+            })),
             ("completedExecutions", .array(normalizedEnvelope.completedExecutions.map {
                 $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
             })),
@@ -457,28 +476,77 @@ private let bridgeCanonicalDecimalKeys: Set<String> = [
     "requiredMonthly",
     "remainingAmount",
     "customAmount",
+    "budgetSuggestedAmount",
+    "protectedMonthContribution",
+    "protectedMonthlyMinimum",
     "sourcePreviousAmount",
     "totalPlanned",
     "plannedAmount"
 ]
 
-private func bridgeNormalizeCanonicalJSONObject(_ value: Any, parentKey: String? = nil) -> Any {
+private let bridgeCanonicalDateKeys: Set<String> = [
+    "canUndoUntil", "capturedAt", "completedAt", "createdAt", "createdDate", "date", "deadline", "exportedAt",
+    "lastModifiedDate", "signedAt", "startDate", "startedAt", "timestamp", "undoneAt"
+]
+
+private func bridgeNormalizeCanonicalJSONObject(
+    _ value: Any,
+    parentKey: String? = nil,
+    usesLegacyFlexFlagsOnly: Bool
+) throws -> Any {
     if let dictionary = value as? [String: Any] {
-        return Dictionary(uniqueKeysWithValues: dictionary.map { key, child in
-            (key, bridgeNormalizeCanonicalJSONObject(child, parentKey: key))
+        if parentKey == "exchangeRatesSnapshot" {
+            return dictionary.mapValues(bridgeDecodeCanonicalDecimal)
+        }
+
+        var normalized = try Dictionary(uniqueKeysWithValues: dictionary.map { key, child in
+            (key, try bridgeNormalizeCanonicalJSONObject(
+                child, parentKey: key, usesLegacyFlexFlagsOnly: usesLegacyFlexFlagsOnly
+            ))
         })
+        if parentKey == "goalSnapshots", usesLegacyFlexFlagsOnly || normalized["flexState"] == nil {
+            normalized["flexState"] = bridgeInferredFlexState(
+                isSkipped: normalized["isSkipped"] as? Bool == true,
+                isProtected: normalized["isProtected"] as? Bool == true
+            )
+        }
+        return normalized
     }
     if let array = value as? [Any] {
-        return array.map { bridgeNormalizeCanonicalJSONObject($0, parentKey: parentKey) }
+        return try array.map {
+            try bridgeNormalizeCanonicalJSONObject(
+                $0, parentKey: parentKey, usesLegacyFlexFlagsOnly: usesLegacyFlexFlagsOnly
+            )
+        }
     }
-    if let string = value as? String, let parentKey, bridgeCanonicalDecimalKeys.contains(parentKey) {
-        return NSDecimalNumber(string: string).doubleValue
+    if let parentKey {
+        if bridgeCanonicalDecimalKeys.contains(parentKey) { return bridgeDecodeCanonicalDecimal(value) }
+        if bridgeCanonicalDateKeys.contains(parentKey), let milliseconds = value as? NSNumber {
+            // Match the decoder's Date round trip before canonical encoding narrows to Int64.
+            let date = Date(timeIntervalSince1970: milliseconds.doubleValue / 1000)
+            guard Int64(exactly: (date.timeIntervalSince1970 * 1000).rounded()) != nil else {
+                throw DecodingError.dataCorrupted(.init(
+                    codingPath: [], debugDescription: "Bridge timestamp \(parentKey) is outside the supported range."
+                ))
+            }
+        }
     }
     return value
 }
 
+private func bridgeDecodeCanonicalDecimal(_ value: Any) -> Any {
+    guard let string = value as? String, let amount = Double(string), amount.isFinite else { return value }
+    return amount
+}
+
 func bridgeNormalizedCanonicalDecodingData(_ data: Data) throws -> Data {
     let raw = try JSONSerialization.jsonObject(with: data)
-    let normalized = bridgeNormalizeCanonicalJSONObject(raw)
+    let root = raw as? [String: Any]
+    let envelope = root?["snapshotEnvelope"] as? [String: Any] ?? root
+    let manifest = envelope?["manifest"] as? [String: Any]
+    let version = manifest?["snapshotSchemaVersion"] as? Int
+    let usesLegacyFlexFlagsOnly = (1..<BridgeCapabilityManifest.protectedPlanningSchemaVersion)
+        .contains(version ?? 0)
+    let normalized = try bridgeNormalizeCanonicalJSONObject(raw, usesLegacyFlexFlagsOnly: usesLegacyFlexFlagsOnly)
     return try JSONSerialization.data(withJSONObject: normalized, options: [])
 }

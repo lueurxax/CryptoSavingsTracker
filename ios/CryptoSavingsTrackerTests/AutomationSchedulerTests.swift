@@ -156,6 +156,47 @@ final class AutomationSchedulerTests: XCTestCase {
         XCTAssertEqual(january.monthLabel, "2026-01")
     }
 
+    func testProtectedAutoStartUsesCurrentRevisionAfterGoalIsArchived() async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let settings = MonthlyPlanningSettings()
+        let wasEnabled = settings.autoStartEnabled
+        defer { settings.autoStartEnabled = wasEnabled }
+        settings.autoStartEnabled = true
+
+        let month = "2026-02"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let deadline = start.addingTimeInterval(5 * 86_400)
+        let active = Goal(name: "Active", currency: "EUR", targetAmount: 100, deadline: deadline, startDate: start)
+        active.protectsMonthlyMinimum = true
+        let archived = Goal(name: "Archived", currency: "EUR", targetAmount: 100, deadline: deadline, startDate: start)
+        archived.softDelete()
+        context.insert(active)
+        context.insert(archived)
+
+        let activePlan = MonthlyPlan(goalId: active.id, monthLabel: month, requiredMonthly: 100,
+                                     remainingAmount: 100, monthsRemaining: 1, currency: "EUR")
+        let retiredPlan = MonthlyPlan(goalId: archived.id, monthLabel: month, requiredMonthly: 100,
+                                      remainingAmount: 100, monthsRemaining: 1, currency: "EUR")
+        let record = MonthlyExecutionRecord(monthLabel: month, goalIds: [active.id])
+        context.insert(activePlan)
+        context.insert(retiredPlan)
+        context.insert(record)
+        try ProtectedPlanningContext(
+            month: month, budget: 100, currency: "EUR", paymentDay: 5, goalIDs: [active.id]
+        ).revised(protectedGoalIDs: [active.id]).store(on: [activePlan], record: record)
+        try context.save()
+
+        let scheduler = AutomationScheduler(settings: settings, modelContext: context, now: { start })
+        try await scheduler.checkAndExecuteAutomation()
+
+        XCTAssertEqual(record.status, .executing)
+        XCTAssertEqual(record.goalIds, [active.id])
+        XCTAssertEqual(activePlan.state, .executing)
+        XCTAssertEqual(retiredPlan.state, .draft)
+        XCTAssertNil(retiredPlan.protectedPlanningContextData)
+    }
+
     func testZeroUndoWindowPersistsAcrossSettingsReload() {
         let key = "MonthlyPlanning.UndoGracePeriodHours"
         let defaults = UserDefaults.standard

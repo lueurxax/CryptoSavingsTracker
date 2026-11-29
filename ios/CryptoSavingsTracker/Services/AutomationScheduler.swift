@@ -98,12 +98,13 @@ final class AutomationScheduler {
 
         let goals = try executionTrackingService.modelContext.fetch(GoalListQuery.activeDescriptor())
         let goalIDs = Set(goals.map(\.id))
-        guard plans.contains(where: { goalIDs.contains($0.goalId) }) else { return }
+        let activePlans = plans.filter { goalIDs.contains($0.goalId) }
+        guard !activePlans.isEmpty else { return }
 
         // Start tracking
         let record = try await executionTrackingService.startValidatedTracking(
             for: monthLabel,
-            from: plans,
+            from: activePlans,
             goals: goals
         )
 

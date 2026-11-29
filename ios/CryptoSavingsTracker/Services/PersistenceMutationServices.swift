@@ -206,6 +206,26 @@ final class GoalMutationService: GoalMutationServiceProtocol {
             allowing: goal.modelContext == nil ? [] : [goal]
         )
 
+        let timestamp = now()
+        let draftChanges = try protectedDraftChanges(for: goal, at: timestamp)
+        if !draftChanges.isEmpty {
+            let affectedModels: [any PersistentModel] = [goal] + draftChanges.flatMap(\.affectedModels)
+            try PersistenceOperationTransaction.perform(
+                in: modelContext, saveChanges: saveChanges, allowingPreexistingChangesTo: affectedModels,
+                mapSaveError: { PersistenceMutationError.saveFailed("Unable to save goal", underlying: $0) },
+                restoreTouchedState: {
+                    snapshot.restore(goal)
+                    draftChanges.forEach { $0.restore(in: modelContext) }
+                }
+            ) {
+                goal.lastModifiedDate = timestamp
+                for change in draftChanges {
+                    try change.install(in: modelContext)
+                }
+            }
+            return
+        }
+
         // The form can hand us a managed goal with pending edits. Preserve the
         // caller's undo manager while saving and rolling back service-owned changes.
         let previousUndoManager = modelContext.undoManager
@@ -215,7 +235,7 @@ final class GoalMutationService: GoalMutationServiceProtocol {
         }
 
         do {
-            goal.lastModifiedDate = now()
+            goal.lastModifiedDate = timestamp
             if shouldInsert {
                 modelContext.insert(goal)
             }
@@ -228,6 +248,25 @@ final class GoalMutationService: GoalMutationServiceProtocol {
             snapshot.restore(goal)
             throw PersistenceMutationError.saveFailed("Unable to save goal", underlying: error)
         }
+    }
+
+    private func protectedDraftChanges(for goal: Goal, at timestamp: Date) throws -> [MonthlyPlanService.ProtectedDraftWrite] {
+        guard goal.modelContext === modelContext, ProtectedMonthlyMinimumAvailability.canEnable(in: modelContext) else {
+            return []
+        }
+        let goalID = goal.id
+        var descriptor = FetchDescriptor<Goal>(predicate: #Predicate { $0.id == goalID })
+        descriptor.fetchLimit = 2
+        let savedGoals = try ModelContext(modelContext.container).fetch(descriptor)
+        guard savedGoals.count <= 1 else {
+            throw PersistenceMutationError.validationFailed("Wait for the goal to finish syncing before changing its mode.")
+        }
+        guard let saved = savedGoals.first, saved.protectsMonthlyMinimum != goal.protectsMonthlyMinimum else {
+            return []
+        }
+        return try MonthlyPlanService.stageProtectedGoalChange(
+            for: goal, wasProtected: saved.protectsMonthlyMinimum, in: modelContext, at: timestamp
+        )
     }
 
     private func saveContext(operation: String) throws {
@@ -620,6 +659,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
 
     func markPlanCompleted(_ plan: MonthlyPlan) throws {
         try accessGuard.assertOwnerWritable(plan: plan)
+        try assertIndependentPlan(plan)
         let snapshot = PlanningPlanMutationSnapshot(plan: plan)
         try PersistenceOperationTransaction.perform(
             in: modelContext,
@@ -641,6 +681,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
 
     func markPlanSkipped(_ plan: MonthlyPlan) throws {
         try accessGuard.assertOwnerWritable(plan: plan)
+        try assertIndependentPlan(plan)
         let snapshot = PlanningPlanMutationSnapshot(plan: plan)
         try PersistenceOperationTransaction.perform(
             in: modelContext,
@@ -659,6 +700,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
 
     func deletePlan(_ plan: MonthlyPlan) throws {
         try accessGuard.assertOwnerWritable(plan: plan)
+        try assertIndependentPlan(plan)
         let goalID = plan.goalId
         let candidateSnapshot = PlanningPlanMutationSnapshot(plan: plan)
         let plansToDelete: [MonthlyPlan]
@@ -672,6 +714,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             postSharedGoalDataDidChange(goalIDs: [goalID], reason: "goalMutation")
             return
         }
+        try assertIndependentPlan(planToDelete)
         let durableSnapshot = PlanningPlanMutationSnapshot(plan: planToDelete)
         let allowedModels = (durableSnapshot.models + candidateSnapshot.models).reduce(
             into: [any PersistentModel]()
@@ -698,6 +741,19 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             modelContext.delete(planToDelete)
         }
         postSharedGoalDataDidChange(goalIDs: [goalID], reason: "goalMutation")
+    }
+
+    private func assertIndependentPlan(_ plan: MonthlyPlan) throws {
+        let month = plan.monthLabel
+        let heads = FetchDescriptor<MonthlyExecutionRecord>(predicate: #Predicate {
+            $0.monthLabel == month && $0.protectedDraftContextData != nil
+        })
+        guard plan.protectedPlanningContextData == nil,
+              try modelContext.fetchCount(heads) == 0 else {
+            throw PersistenceMutationError.validationFailed(
+                "This plan belongs to a protected monthly draft and cannot be changed individually."
+            )
+        }
     }
 
     func preparePlansForExecution(_ plans: [MonthlyPlan]) throws {
@@ -834,12 +890,27 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
                 "The budget preview has expired. Refresh it before applying."
             )
         }
+        let protectedBinding: (context: ProtectedPlanningContext, source: ProtectedPlanningContext, inputs: String)?
+        if let context = plan.protectedPlanningContext {
+            guard let source = plan.sourceProtectedPlanningContext,
+                  let sourceInputs = plan.sourceProtectedDraftInputSignature,
+                  source.month == context.month, source.paymentDay == context.paymentDay,
+                  source.goalIDs == context.goalIDs,
+                  context.currency == canonicalBudgetCurrency, context.budget == plan.monthlyBudget,
+                  (try? ProtectedPlanningContext.current(for: context.month, plans: currentPlans, in: modelContext)) == source,
+                  BudgetSnapshotIdentity.protectedDraftInputSignature(plans: currentPlans) == sourceInputs else {
+                throw budgetSourceDriftError()
+            }
+            protectedBinding = (context, source, sourceInputs)
+        } else {
+            protectedBinding = nil
+        }
         let validatedSourceFingerprint = try await validateBudgetSourceState(
             plan,
             currentPlans: currentPlans
         )
 
-        if let context = plan.protectedPlanningContext {
+        if let (context, source, sourceInputs) = protectedBinding {
             let referenceDate = now()
             let expectedPayment = try PlanningMonthContract.nextPaymentDate(
                 in: context.month, paymentDay: context.paymentDay, now: referenceDate
@@ -865,23 +936,51 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
                     throw budgetSourceDriftError()
                 }
             }
-            guard currentPlans.allSatisfy({ $0.state == .draft && $0.monthLabel == context.month }),
-                  Set(currentPlans.map(\.goalId)) == Set(context.goalIDs),
-                  context.month >= PlanningMonthContract.storageLabel(for: referenceDate),
-                  PlanningMonthContract.storageLabel(for: expectedPayment) == context.month,
-                  plan.schedule.first.map({ $0.paymentDate == expectedPayment }) ?? true,
+            let commitDate = now()
+            let commitMonth = PlanningMonthContract.storageLabel(for: commitDate)
+            let commitPayment = try PlanningMonthContract.nextPaymentDate(
+                in: context.month, paymentDay: context.paymentDay, now: commitDate
+            )
+            guard validateBeforeCommit(),
+                  currentPlans.allSatisfy({ $0.state == .draft && $0.monthLabel == context.month }),
+                  context.month >= commitMonth,
+                  commitMonth == PlanningMonthContract.storageLabel(for: referenceDate),
+                  commitPayment == expectedPayment,
+                  PlanningMonthContract.storageLabel(for: commitPayment) == context.month,
+                  plan.schedule.first.map({ $0.paymentDate == commitPayment }) ?? true,
+                  (0..<rateSnapshotTTL).contains(commitDate.timeIntervalSince(snapshotTimestamp)),
+                  (try? ProtectedPlanningContext.current(for: context.month, plans: currentPlans, in: modelContext)) == source,
+                  BudgetSnapshotIdentity.protectedDraftInputSignature(plans: currentPlans) == sourceInputs,
                   try budgetSourceFingerprint(currentPlans: currentPlans) == validatedSourceFingerprint,
-                  validateBeforeCommit() else {
+                  try protectedSourceIsDurable(
+                      source, proposed: context, draftInputs: sourceInputs, fingerprint: validatedSourceFingerprint
+                  )
+            else {
                 throw budgetSourceDriftError()
             }
+            let existing = try ProtectedPlanningContext.record(for: context.month, in: modelContext)
+            let head = existing ?? MonthlyExecutionRecord(monthLabel: context.month, goalIds: context.goalIDs)
+            let headData = head.protectedDraftContextData
+            let revision = context.revised()
             let snapshots = currentPlans.map(PlanningBudgetPlanMutationSnapshot.init)
+            var allowedModels: [any PersistentModel] = currentPlans
+            if let existing { allowedModels.append(existing) }
             try PersistenceOperationTransaction.perform(
                 in: modelContext,
                 saveChanges: { try self.saveContext(operation: "Unable to apply budget to plans") },
-                allowingPreexistingChangesTo: currentPlans,
-                restoreTouchedState: { snapshots.forEach { $0.restore() } }
+                allowingPreexistingChangesTo: allowedModels,
+                restoreTouchedState: {
+                    snapshots.forEach { $0.restore() }
+                    if existing == nil {
+                        PersistenceOperationTransaction.discardInserted([head], from: modelContext)
+                    } else {
+                        head.protectedDraftContextData = headData
+                    }
+                }
             ) {
-                try ProtectedPlanStartValidation.apply(draft: plan, to: currentPlans, context: context)
+                if existing == nil { modelContext.insert(head) }
+                try ProtectedPlanStartValidation.apply(draft: plan, to: currentPlans, context: revision)
+                try revision.store(on: currentPlans, record: head)
             }
             postSharedGoalDataDidChange(goalIDs: Set(context.goalIDs), reason: "goalMutation")
             return
@@ -939,7 +1038,8 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
         let mutationSnapshots = plansToMutate.map(PlanningBudgetPlanMutationSnapshot.init)
 
         guard try budgetSourceFingerprint(currentPlans: currentPlans)
-            == validatedSourceFingerprint
+            == validatedSourceFingerprint,
+            try ordinaryBudgetSourceIsDurable(for: currentPlans.first?.monthLabel)
         else {
             throw budgetSourceDriftError()
         }
@@ -991,6 +1091,15 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             }
         )
         let activeGoals = try modelContext.fetch(descriptor)
+        if plan.protectedPlanningContext == nil {
+            let hasProtectedHead = try currentPlans.first.map {
+                try ProtectedPlanningContext.record(for: $0.monthLabel, in: modelContext)?.protectedDraftContextData != nil
+            } ?? false
+            guard !hasProtectedHead, !activeGoals.contains(where: \.protectsMonthlyMinimum),
+                  !currentPlans.contains(where: { $0.protectedPlanningContextData != nil }) else {
+                throw budgetSourceDriftError()
+            }
+        }
         let skippedGoalIDs = plan.protectedPlanningContext == nil ? Set(currentPlans.filter(\.isSkipped).map(\.goalId)) : []
         let sourceGoals = activeGoals.filter { !skippedGoalIDs.contains($0.id) }
         let sourceGoalIDs = Set(sourceGoals.map(\.id))
@@ -1032,9 +1141,43 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
         return sourceFingerprint
     }
 
+    private func protectedSourceIsDurable(
+        _ source: ProtectedPlanningContext,
+        proposed: ProtectedPlanningContext,
+        draftInputs: String,
+        fingerprint: PlanningBudgetSourceFingerprint
+    ) throws -> Bool {
+        let durable = ModelContext(modelContext.container)
+        let month = source.month
+        let activeGoals = try durable.fetch(GoalListQuery.activeDescriptor())
+        guard activeGoals.contains(where: \.protectsMonthlyMinimum),
+              source.matches(goals: activeGoals), proposed.matches(goals: activeGoals) else { return false }
+        let activeIDs = Set(activeGoals.map(\.id))
+        let rows = try durable.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == month }))
+            .filter { activeIDs.contains($0.goalId) }
+        guard (try? ProtectedPlanningContext.current(for: month, plans: rows, in: durable)) == source,
+              BudgetSnapshotIdentity.protectedDraftInputSignature(plans: rows) == draftInputs else { return false }
+        return try budgetSourceFingerprint(currentPlans: rows, in: durable) == fingerprint
+    }
+
+    private func ordinaryBudgetSourceIsDurable(for month: String?) throws -> Bool {
+        guard let month else { return true }
+        let durable = ModelContext(modelContext.container)
+        let activeGoals = try durable.fetch(GoalListQuery.activeDescriptor())
+        guard !activeGoals.contains(where: \.protectsMonthlyMinimum),
+              try ProtectedPlanningContext.record(for: month, in: durable)?.protectedDraftContextData == nil else {
+            return false
+        }
+        let activeIDs = Set(activeGoals.map(\.id))
+        let rows = try durable.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == month }))
+        return !rows.contains { activeIDs.contains($0.goalId) && $0.protectedPlanningContextData != nil }
+    }
+
     private func budgetSourceFingerprint(
-        currentPlans: [MonthlyPlan]
+        currentPlans: [MonthlyPlan],
+        in context: ModelContext? = nil
     ) throws -> PlanningBudgetSourceFingerprint {
+        let modelContext = context ?? self.modelContext
         modelContext.processPendingChanges()
 
         let currentPlanIDs = Set(currentPlans.map(\.id))
@@ -1346,6 +1489,8 @@ private struct PlanningBudgetPlanMutationSnapshot {
     let contribution: Double?
     let calculatedZero: Bool
     let contextData: Data?
+    let isSkipped: Bool
+    let flexStateRawValue: String
 
     init(plan: MonthlyPlan) {
         self.plan = plan
@@ -1356,6 +1501,8 @@ private struct PlanningBudgetPlanMutationSnapshot {
         contribution = plan.protectedMonthContribution
         calculatedZero = plan.isBudgetCalculatedZero
         contextData = plan.protectedPlanningContextData
+        isSkipped = plan.isSkipped
+        flexStateRawValue = plan.flexStateRawValue
     }
 
     func restore() {
@@ -1366,6 +1513,8 @@ private struct PlanningBudgetPlanMutationSnapshot {
         plan.protectedMonthContribution = contribution
         plan.isBudgetCalculatedZero = calculatedZero
         plan.protectedPlanningContextData = contextData
+        plan.isSkipped = isSkipped
+        plan.flexStateRawValue = flexStateRawValue
     }
 }
 

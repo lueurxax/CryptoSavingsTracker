@@ -136,9 +136,14 @@ final class ProtectedMonthlyBudgetTests: XCTestCase {
 
         let entered = MoneyQuantizer.normalize(150, currency: currency, mode: .halfUp)
         let calculator = BudgetCalculatorService(exchangeRateService: rates, now: { today })
+        let februarySource = try XCTUnwrap(
+            ProtectedPlanningContext.current(for: "2026-02", plans: [february], in: context)
+        )
         let februaryPreview = await calculator.computeBudgetSnapshot(
             requestId: UUID(), goals: [goal], enteredBudget: entered, goalsSignature: "",
-            rateSnapshotId: nil, planningMonthLabel: "2026-02", paymentDay: 5
+            rateSnapshotId: nil, planningMonthLabel: "2026-02", paymentDay: februarySource.paymentDay,
+            sourceProtectedPlanningContext: februarySource,
+            sourceProtectedDraftInputSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: [february])
         )
         let februaryPlan = try XCTUnwrap(februaryPreview.plan)
         let apply = PlanningMutationService(
@@ -154,7 +159,9 @@ final class ProtectedMonthlyBudgetTests: XCTestCase {
         let oldCalculator = BudgetCalculatorService(exchangeRateService: rates, now: { januaryTime })
         let stalePreview = await oldCalculator.computeBudgetSnapshot(
             requestId: UUID(), goals: [goal], enteredBudget: entered, goalsSignature: "",
-            rateSnapshotId: nil, planningMonthLabel: "2026-01", paymentDay: 5
+            rateSnapshotId: nil, planningMonthLabel: "2026-01", paymentDay: 5,
+            sourceProtectedPlanningContext: januaryContext,
+            sourceProtectedDraftInputSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: [january])
         )
         let stalePlan = try XCTUnwrap(stalePreview.plan)
         let februaryTime = date("2026-02-01")
@@ -191,9 +198,13 @@ final class ProtectedMonthlyBudgetTests: XCTestCase {
             context.insert(goal)
             return goal
         }
+        let source = ProtectedPlanningContext(month: "2026-01", budget: nil, currency: "EUR", paymentDay: 5,
+                                              goalIDs: goals.map(\.id))
+        let sourceData = try source.encoded()
         let plans = goals.map { goal in
             let plan = MonthlyPlan(goalId: goal.id, monthLabel: "2026-01", requiredMonthly: 0.01,
                                    remainingAmount: 0.01, monthsRemaining: 1, currency: "USD")
+            plan.protectedPlanningContextData = sourceData
             context.insert(plan)
             return plan
         }
@@ -205,7 +216,9 @@ final class ProtectedMonthlyBudgetTests: XCTestCase {
         let preview = await calculator.computeBudgetSnapshot(
             requestId: UUID(), goals: goals,
             enteredBudget: MoneyQuantizer.normalize(Decimal(string: "0.02")!, currency: "EUR", mode: .up),
-            goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: "2026-01", paymentDay: 5
+            goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: "2026-01", paymentDay: 5,
+            sourceProtectedPlanningContext: source,
+            sourceProtectedDraftInputSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: plans)
         )
         XCTAssertEqual(preview.state, .readyFeasible)
         let plan = try XCTUnwrap(preview.plan)

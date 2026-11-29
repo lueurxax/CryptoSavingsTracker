@@ -190,7 +190,7 @@ final class ExecutionTrackingService {
         from plans: [MonthlyPlan],
         goals: [Goal]
     ) throws -> MonthlyExecutionRecord {
-        guard !needsProtectedPlanValidation(plans: plans, goals: goals) else {
+        guard try !needsProtectedPlanValidation(monthLabel: monthLabel, plans: plans, goals: goals) else {
             throw ExecutionError.protectedPlanValidationRequired
         }
         return try persistStart(for: monthLabel, from: plans, goals: goals, preStartContributions: nil, at: now())
@@ -201,7 +201,7 @@ final class ExecutionTrackingService {
         from plans: [MonthlyPlan],
         goals: [Goal]
     ) async throws -> MonthlyExecutionRecord {
-        guard needsProtectedPlanValidation(plans: plans, goals: goals) else {
+        guard try needsProtectedPlanValidation(monthLabel: monthLabel, plans: plans, goals: goals) else {
             return try startTracking(for: monthLabel, from: plans, goals: goals)
         }
 
@@ -243,11 +243,14 @@ final class ExecutionTrackingService {
         }
     }
 
-    private func needsProtectedPlanValidation(plans: [MonthlyPlan], goals: [Goal]) -> Bool {
-        goals.contains { $0.lifecycleStatus == .active && $0.protectsMonthlyMinimum }
+    private func needsProtectedPlanValidation(monthLabel: String, plans: [MonthlyPlan], goals: [Goal]) throws -> Bool {
+        if goals.contains(where: { $0.lifecycleStatus == .active && $0.protectsMonthlyMinimum })
             || plans.contains { $0.protectedPlanningContextData != nil || $0.protectedMonthlyMinimum != nil
                 || $0.isBudgetCalculatedZero
-            }
+            } {
+            return true
+        }
+        return try ProtectedPlanningContext.record(for: monthLabel, in: modelContext)?.protectedDraftContextData != nil
     }
 
     private func persistStart(

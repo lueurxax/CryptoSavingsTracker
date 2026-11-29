@@ -231,7 +231,8 @@ final class LocalBridgeSnapshotExportService {
                     snapshotId: record.snapshot?.id,
                     completedExecutionId: record.completedExecution?.id,
                     planIds: (record.plans ?? []).map(\.id).sorted { $0.uuidString < $1.uuidString },
-                    completionEventIds: (record.completionEvents ?? []).map(\.eventId).sorted { $0.uuidString < $1.uuidString }
+                    completionEventIds: (record.completionEvents ?? []).map(\.eventId).sorted { $0.uuidString < $1.uuidString },
+                    protectedDraftContextData: record.protectedDraftContextData
                 )
             }
             .sorted {
@@ -318,6 +319,7 @@ final class LocalBridgeSnapshotExportService {
         let requiresProtectedPlanningSchema = SnapshotEnvelope.hasProtectedPlanningMetadata(
             goals: goals,
             monthlyPlans: monthlyPlans,
+            monthlyExecutionRecords: monthlyExecutionRecords,
             completedExecutions: completedExecutions,
             executionSnapshots: executionSnapshots
         )
@@ -350,7 +352,7 @@ final class LocalBridgeSnapshotExportService {
             baseDatasetFingerprint: ""
         )
 
-        return try SnapshotEnvelope(
+        let envelope = SnapshotEnvelope(
             manifest: manifest,
             goals: goals,
             assets: assets,
@@ -362,6 +364,11 @@ final class LocalBridgeSnapshotExportService {
             completedExecutions: completedExecutions,
             executionSnapshots: executionSnapshots,
             completionEvents: completionEvents
-        ).withComputedFingerprint()
+        )
+        let shapeIssues = envelope.schemaShapeIssues
+        guard shapeIssues.isEmpty else {
+            throw LocalBridgeSnapshotExportError.invalidAuthoritativeDataset(shapeIssues)
+        }
+        return try envelope.withComputedFingerprint()
     }
 }

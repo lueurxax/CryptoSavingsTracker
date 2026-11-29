@@ -318,7 +318,9 @@ final class BudgetCalculatorService: ObservableObject {
         planningMonthLabel: String? = nil,
         firstOverrides: [UUID: Double] = [:],
         firstSkippedGoalIDs: Set<UUID> = [],
-        paymentDay: Int? = nil
+        paymentDay: Int? = nil,
+        sourceProtectedPlanningContext: ProtectedPlanningContext? = nil,
+        sourceProtectedDraftInputSignature: String? = nil
     ) async -> BudgetComputationResult {
         let planningMonthLabel = planningMonthLabel
             ?? PlanningMonthContract.storageLabel(for: now())
@@ -421,7 +423,9 @@ final class BudgetCalculatorService: ObservableObject {
                 return protectedSnapshot(
                     request: requestId, enteredBudget: enteredBudget, schedule: schedule,
                     minimum: minimum, goals: activeGoals, remaining: remainingState.remainingByGoal,
-                    rateState: rateState, month: planningMonthLabel, paymentDay: day
+                    rateState: rateState, month: planningMonthLabel, paymentDay: day,
+                    sourceProtectedPlanningContext: sourceProtectedPlanningContext,
+                    sourceProtectedDraftInputSignature: sourceProtectedDraftInputSignature
                 )
             } catch {
                 lastError = error
@@ -1032,7 +1036,9 @@ final class BudgetCalculatorService: ObservableObject {
 
     private func protectedSnapshot(
         request: UUID, enteredBudget: MoneyAmount, schedule: ProtectedMonthlyBudget.Schedule, minimum: Decimal?,
-        goals: [Goal], remaining: [UUID: Double], rateState: RateSnapshotState, month: String, paymentDay: Int
+        goals: [Goal], remaining: [UUID: Double], rateState: RateSnapshotState, month: String, paymentDay: Int,
+        sourceProtectedPlanningContext: ProtectedPlanningContext? = nil,
+        sourceProtectedDraftInputSignature: String? = nil
     ) -> BudgetComputationResult {
         let currency = enteredBudget.currency
         let minimumAmount = MoneyQuantizer.normalize(minimum ?? 0, currency: currency, mode: .up)
@@ -1055,7 +1061,8 @@ final class BudgetCalculatorService: ObservableObject {
         if conflict == nil, minimum != nil {
             let context = ProtectedPlanningContext(
                 month: month, budget: enteredBudget.doubleValue, currency: currency,
-                paymentDay: paymentDay, goalIDs: goals.map(\.id)
+                paymentDay: paymentDay, goalIDs: goals.map(\.id),
+                protectedGoalIDs: goals.filter(\.protectsMonthlyMinimum).map(\.id)
             )
             var totals: [UUID: Double] = [:]
             let payments = schedule.payments.enumerated().map { index, payment in
@@ -1086,7 +1093,9 @@ final class BudgetCalculatorService: ObservableObject {
                     currency: currency
                 ), rateSnapshotTimestamp: rateState.lastUpdated,
                 sourceStateSignature: BudgetSnapshotIdentity.sourceStateSignature(goals: goals, remainingByGoal: remaining),
-                protectedPlanningContext: context
+                protectedPlanningContext: context,
+                sourceProtectedPlanningContext: sourceProtectedPlanningContext,
+                sourceProtectedDraftInputSignature: sourceProtectedDraftInputSignature
             )
             conflictDescription = nil
             lastError = nil

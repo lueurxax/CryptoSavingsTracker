@@ -28,6 +28,13 @@ final class MonthlyPlanningViewModel: ObservableObject {
         let monthlyPlanIDs: Set<UUID>
         let paymentDay: Int
     }
+
+    private struct ProtectedBudgetSource: Equatable {
+        let context: ProtectedPlanningContext
+        let inputSignature: String
+        let overrides: [UUID: Double]
+        let skippedGoalIDs: Set<UUID>
+    }
     
     // MARK: - Published Properties
     
@@ -160,19 +167,30 @@ final class MonthlyPlanningViewModel: ObservableObject {
 
     /// Current budget amount (0 when not set).
     var budgetAmount: Double {
-        if let context = sharedProtectedContext { return context.budget ?? 0 }
+        if usesSharedBudget { return sharedProtectedContext?.budget ?? 0 }
         return settings.monthlyBudget ?? 0
     }
 
     /// Budget currency (defaults to settings).
     var budgetCurrency: String {
-        sharedProtectedContext?.currency ?? settings.budgetCurrency
+        if usesSharedBudget { return sharedProtectedContext?.currency ?? displayCurrency }
+        return settings.budgetCurrency
+    }
+
+    private var usesSharedBudget: Bool {
+        if goals.contains(where: \.protectsMonthlyMinimum)
+            || currentPlans.contains(where: { $0.protectedPlanningContextData != nil }) { return true }
+        guard !planningMonthLabel.isEmpty else { return false }
+        do {
+            return try ProtectedPlanningContext.record(for: planningMonthLabel, in: modelContext)?
+                .protectedDraftContextData != nil
+        } catch {
+            return true
+        }
     }
 
     private var sharedProtectedContext: ProtectedPlanningContext? {
-        guard let context = try? ProtectedPlanningContext.read(from: currentPlans),
-              context.month == planningMonthLabel else { return nil }
-        return context
+        (try? protectedBudgetSource())?.context
     }
 
     private var budgetPaymentDay: Int { sharedProtectedContext?.paymentDay ?? settings.paymentDay }
@@ -408,17 +426,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
             self.totalRequired = total
             self.totalRequiredIsPartial = false
             self.isLoading = false
-            // Refresh flex state sets from plan data
-            self.protectedGoalIds = Set(
-                plans
-                    .filter { $0.flexState == .protected || $0.isProtected }
-                    .map(\.goalId)
-            )
-            self.skippedGoalIds = Set(
-                plans
-                    .filter { $0.flexState == .skipped || $0.isSkipped }
-                    .map(\.goalId)
-            )
+            updateFlexState(from: plans)
 
             await refreshBudgetStatus(expectedLoad: loadIdentity)
             guard isCurrentPlanningLoad(loadIdentity) else { return }
@@ -445,6 +453,10 @@ final class MonthlyPlanningViewModel: ObservableObject {
 
     /// Whether the current preview belongs to the supplied canonical budget input.
     func isBudgetSnapshotCurrent(for amount: MoneyAmount) -> Bool {
+        isBudgetSnapshotCurrent(for: amount, checkingProtectedRevision: true)
+    }
+
+    private func isBudgetSnapshotCurrent(for amount: MoneyAmount, checkingProtectedRevision: Bool) -> Bool {
         guard let snapshot = budgetComputationResult else { return false }
         guard latestPreviewPlanningMonthLabel == planningMonthLabel else {
             return false
@@ -455,6 +467,15 @@ final class MonthlyPlanningViewModel: ObservableObject {
               })
         else {
             return false
+        }
+        if checkingProtectedRevision, let plan = snapshot.plan {
+            do {
+                let source = try protectedBudgetSource()
+                guard source?.context == plan.sourceProtectedPlanningContext,
+                      source?.inputSignature == plan.sourceProtectedDraftInputSignature else { return false }
+            } catch {
+                return false
+            }
         }
         guard amount.currency == snapshot.enteredBudgetCanonical.currency else { return false }
         return MoneyQuantizer.compare(amount, snapshot.enteredBudgetCanonical) == .orderedSame
@@ -508,12 +529,21 @@ final class MonthlyPlanningViewModel: ObservableObject {
             latestPreviewRateSnapshotId = nil
         }
 
+        let protectedSource: ProtectedBudgetSource?
+        do {
+            protectedSource = try protectedBudgetSource()
+        } catch {
+            blockBudgetPreview(error.localizedDescription)
+            return
+        }
+
         guard amount.minorUnitValue > 0, !eligibleGoals.isEmpty else {
             invalidateBudgetPreviewForInputChange()
             budgetSaveDisabledReason = "Enter a valid amount."
             return
         }
 
+        let paymentDay = protectedSource?.context.paymentDay ?? settings.paymentDay
         let goalsSignature = budgetSignature(for: eligibleGoals)
         if latestPreviewGoalsSignature != goalsSignature || latestPreviewCurrency != amount.currency {
             latestPreviewRateSnapshotId = nil
@@ -542,8 +572,11 @@ final class MonthlyPlanningViewModel: ObservableObject {
                 goalsSignature: goalsSignature,
                 rateSnapshotId: rateSnapshotId,
                 planningMonthLabel: requestedPlanningMonthLabel,
-                firstOverrides: self.protectedFirstOverrides(), firstSkippedGoalIDs: self.protectedFirstSkips(),
-                paymentDay: self.budgetPaymentDay
+                firstOverrides: protectedSource?.overrides ?? [:],
+                firstSkippedGoalIDs: protectedSource?.skippedGoalIDs ?? [],
+                paymentDay: paymentDay,
+                sourceProtectedPlanningContext: protectedSource?.context,
+                sourceProtectedDraftInputSignature: protectedSource?.inputSignature
             )
 
             await MainActor.run {
@@ -556,6 +589,9 @@ final class MonthlyPlanningViewModel: ObservableObject {
                     return
                 }
 
+                guard self.canPublishBudgetSnapshot(result, from: protectedSource, goalsSignature: goalsSignature) else {
+                    return
+                }
                 self.applyBudgetSnapshot(
                     result,
                     planningMonthLabel: requestedPlanningMonthLabel
@@ -705,7 +741,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
             return false
         }
 
-        guard isBudgetApplyIdentityCurrent(applyIdentity) else {
+        guard isBudgetApplyIdentityCurrent(applyIdentity, checkingProtectedRevision: false) else {
             budgetSaveDisabledReason = "Budget inputs changed. Refresh the preview and retry."
             return false
         }
@@ -729,7 +765,8 @@ final class MonthlyPlanningViewModel: ObservableObject {
     }
 
     private func isBudgetApplyIdentityCurrent(
-        _ identity: BudgetApplyIdentity
+        _ identity: BudgetApplyIdentity,
+        checkingProtectedRevision: Bool = true
     ) -> Bool {
         guard latestBudgetPublicationRequestId == identity.requestID,
               latestPreviewPlanningMonthLabel == identity.monthLabel,
@@ -746,7 +783,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
               currentPlans.allSatisfy({
                   $0.monthLabel == identity.monthLabel
               }),
-              isBudgetSnapshotCurrent(for: identity.amount),
+              isBudgetSnapshotCurrent(for: identity.amount, checkingProtectedRevision: checkingProtectedRevision),
               isBudgetSnapshotFresh else {
             return false
         }
@@ -886,12 +923,9 @@ final class MonthlyPlanningViewModel: ObservableObject {
 
         switch action {
         case .skipMonth:
-            // Skip all flexible goals this month
-            for requirement in monthlyRequirements {
-                if !nextProtectedGoalIds.contains(requirement.goalId) {
-                    nextSkippedGoalIds.insert(requirement.goalId)
-                }
-            }
+            let monthlyMinimumGoalIDs = Set(goals.filter(\.protectsMonthlyMinimum).map(\.id))
+            nextSkippedGoalIds = Set(monthlyRequirements.map(\.goalId))
+                .subtracting(nextProtectedGoalIds).subtracting(monthlyMinimumGoalIDs)
             
         case .payHalf:
             // Pay 50% of required amounts
@@ -958,8 +992,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
         }
         guard latestFlexRequestId == requestId else { return true }
 
-        protectedGoalIds = nextProtectedGoalIds
-        skippedGoalIds = nextSkippedGoalIds
+        updateFlexState(from: plans)
         flexAdjustment = adjustment
         persistedFlexAdjustment = adjustment
         saveUserPreferences()
@@ -996,6 +1029,11 @@ final class MonthlyPlanningViewModel: ObservableObject {
 
         await refreshBudgetStatus()
         return true
+    }
+
+    private func updateFlexState(from plans: [MonthlyPlan]) {
+        protectedGoalIds = Set(plans.filter { $0.flexState == .protected || $0.isProtected }.map(\.goalId))
+        skippedGoalIds = Set(plans.filter { $0.flexState == .skipped || $0.isSkipped }.map(\.goalId))
     }
     
     /// Get flex state for a specific goal
@@ -1117,6 +1155,13 @@ final class MonthlyPlanningViewModel: ObservableObject {
            !isCurrentPlanningLoad(expectedLoad) {
             return
         }
+        let protectedSource: ProtectedBudgetSource?
+        do {
+            protectedSource = try protectedBudgetSource()
+        } catch {
+            blockBudgetPreview(error.localizedDescription)
+            return
+        }
         guard hasBudget else {
             budgetPreviewTask?.cancel()
             budgetFeasibility = .empty
@@ -1155,8 +1200,9 @@ final class MonthlyPlanningViewModel: ObservableObject {
             return
         }
 
-        let budget = budgetAmount
-        let currency = budgetCurrency
+        let budget = protectedSource.map { $0.context.budget ?? 0 } ?? budgetAmount
+        let currency = protectedSource?.context.currency ?? budgetCurrency
+        let paymentDay = protectedSource?.context.paymentDay ?? settings.paymentDay
         let canonicalBudget = MoneyQuantizer.normalize(
             Decimal(max(0, budget)),
             currency: currency,
@@ -1174,7 +1220,10 @@ final class MonthlyPlanningViewModel: ObservableObject {
             goalsSignature: goalsSignature,
             rateSnapshotId: nil,
             planningMonthLabel: requestedPlanningMonthLabel,
-            firstOverrides: protectedFirstOverrides(), firstSkippedGoalIDs: protectedFirstSkips(), paymentDay: budgetPaymentDay
+            firstOverrides: protectedSource?.overrides ?? [:], firstSkippedGoalIDs: protectedSource?.skippedGoalIDs ?? [],
+            paymentDay: paymentDay,
+            sourceProtectedPlanningContext: protectedSource?.context,
+            sourceProtectedDraftInputSignature: protectedSource?.inputSignature
         )
         guard latestBudgetPublicationRequestId == requestId,
               planningMonthLabel == requestedPlanningMonthLabel
@@ -1186,6 +1235,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
             return
         }
 
+        guard canPublishBudgetSnapshot(result, from: protectedSource, goalsSignature: goalsSignature) else { return }
         applyBudgetSnapshot(
             result,
             planningMonthLabel: requestedPlanningMonthLabel
@@ -1261,19 +1311,77 @@ final class MonthlyPlanningViewModel: ObservableObject {
         }
     }
 
-    private func protectedFirstOverrides() -> [UUID: Double] {
-        guard goals.contains(where: \.protectsMonthlyMinimum) else { return [:] }
-        return Dictionary(uniqueKeysWithValues: currentPlans.compactMap { plan in
-            return plan.customAmount.map { (plan.goalId, $0) }
-        })
+    private func protectedBudgetSource() throws -> ProtectedBudgetSource? {
+        guard usesSharedBudget else { return nil }
+        guard goals.contains(where: \.protectsMonthlyMinimum),
+              currentPlans.allSatisfy({ $0.state == .draft }),
+              let context = try ProtectedPlanningContext.current(
+            for: planningMonthLabel, plans: currentPlans, in: modelContext
+        ), context.matches(goals: goals.filter { $0.lifecycleStatus == .active }) else {
+            throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing. Refresh the complete plan.")
+        }
+        return ProtectedBudgetSource(
+            context: context,
+            inputSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: currentPlans),
+            overrides: Dictionary(uniqueKeysWithValues: currentPlans.compactMap { plan in
+                plan.customAmount.map { (plan.goalId, $0) }
+            }),
+            skippedGoalIDs: Set(currentPlans.filter(\.isSkipped).map(\.goalId))
+        )
     }
 
-    private func protectedFirstSkips() -> Set<UUID> {
-        Set(currentPlans.filter(\.isSkipped).map(\.goalId))
+    private func canPublishBudgetSnapshot(
+        _ result: BudgetComputationResult, from source: ProtectedBudgetSource?, goalsSignature: String
+    ) -> Bool {
+        do {
+            guard try protectedBudgetSource() == source,
+                  try durableProtectedBudgetSourceMatches(source, goalsSignature: goalsSignature),
+                  budgetSignature(for: budgetEligibleGoals()) == goalsSignature else {
+                blockBudgetPreview("Budget inputs changed. Refresh the preview and retry.")
+                return false
+            }
+            if let source, let plan = result.plan {
+                let nextPayment = try PlanningMonthContract.nextPaymentDate(
+                    in: source.context.month, paymentDay: source.context.paymentDay, now: now()
+                )
+                guard PlanningMonthContract.storageLabel(for: nextPayment) == source.context.month,
+                      plan.schedule.first.map({ $0.paymentDate == nextPayment }) ?? true else {
+                    blockBudgetPreview("The payment date has changed. Refresh the plan and retry.")
+                    return false
+                }
+            }
+            return true
+        } catch {
+            blockBudgetPreview(error.localizedDescription)
+            return false
+        }
+    }
+
+    private func durableProtectedBudgetSourceMatches(_ source: ProtectedBudgetSource?, goalsSignature: String) throws -> Bool {
+        let durable = ModelContext(modelContext.container)
+        let month = planningMonthLabel
+        let activeGoals = try durable.fetch(GoalListQuery.activeDescriptor())
+        let activeIDs = Set(activeGoals.map(\.id))
+        let rows = try durable.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == month }))
+            .filter { activeIDs.contains($0.goalId) }
+        let context = try ProtectedPlanningContext.current(for: month, plans: rows, in: durable)
+        guard let source else { return context == nil && !activeGoals.contains(where: \.protectsMonthlyMinimum) }
+        return context == source.context && source.context.matches(goals: activeGoals)
+            && BudgetSnapshotIdentity.protectedDraftInputSignature(plans: rows) == source.inputSignature
+            && BudgetSnapshotIdentity.goalsSignature(goals: activeGoals, skippedGoalIds: source.skippedGoalIDs) == goalsSignature
+    }
+
+    private func blockBudgetPreview(_ message: String) {
+        invalidateBudgetPreviewForInputChange()
+        budgetPreviewError = message
+        budgetSaveDisabledReason = message
+        showBudgetRecalculationPrompt = false
     }
 
     private func budgetSignature(for goals: [Goal]) -> String {
-        BudgetSnapshotIdentity.goalsSignature(goals: goals, skippedGoalIds: skippedGoalIds)
+        let skipped = goals.contains(where: \.protectsMonthlyMinimum)
+            ? Set(currentPlans.filter(\.isSkipped).map(\.goalId)) : skippedGoalIds
+        return BudgetSnapshotIdentity.goalsSignature(goals: goals, skippedGoalIds: skipped)
     }
 
     private func appliedBudgetSignature(
@@ -1398,12 +1506,31 @@ final class MonthlyPlanningViewModel: ObservableObject {
         )
         let resolver = MonthlyCycleStateResolver()
         let state = resolver.resolve(input)
-        guard case .planning(let month, _) = state, month == currentMonth,
-              goals.contains(where: \.protectsMonthlyMinimum) else { return state }
+        guard case .planning(let month, _) = state, month == currentMonth else { return state }
+        if let expiredHead = try ProtectedPlanningContext.expiredDraftHead(for: month, at: referenceDate, in: modelContext) {
+            // An expired draft's head can select the next month even while its replicas are incomplete.
+            input.protectedPaymentDay = expiredHead.paymentDay
+            return resolver.resolve(input)
+        }
         let activeIDs = Set(goals.map(\.id))
         let plans = try planService.fetchPlans(for: currentMonth, state: .draft)
             .filter { activeIDs.contains($0.goalId) }
-        input.protectedPaymentDay = try ProtectedPlanningContext.read(from: plans)?.paymentDay ?? settings.paymentDay
+        let hasHead = try ProtectedPlanningContext.record(for: month, in: modelContext)?.protectedDraftContextData != nil
+        let hasProtectedGoals = goals.contains(where: \.protectsMonthlyMinimum)
+        guard hasProtectedGoals || hasHead || plans.contains(where: { $0.protectedPlanningContextData != nil }) else {
+            return state
+        }
+        let context = try ProtectedPlanningContext.current(for: currentMonth, plans: plans, in: modelContext)
+        if let context {
+            guard hasProtectedGoals, context.matches(goals: goals) else {
+                throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing. Refresh the complete plan.")
+            }
+            input.protectedPaymentDay = context.paymentDay
+        } else if plans.isEmpty {
+            input.protectedPaymentDay = settings.paymentDay
+        } else {
+            throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing. Refresh the complete plan.")
+        }
         return resolver.resolve(input)
     }
 
@@ -1412,8 +1539,11 @@ final class MonthlyPlanningViewModel: ObservableObject {
         if let preferred, !preferred.isEmpty, preferred != currentMonth { return preferred }
         let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
         if let goals = try? modelContext.fetch(GoalListQuery.activeDescriptor()),
-           goals.contains(where: \.protectsMonthlyMinimum),
            let records = try? executionService.getAllRecords(),
+           goals.contains(where: \.protectsMonthlyMinimum)
+                || records.contains(where: { $0.monthLabel == currentMonth && $0.protectedDraftContextData != nil })
+                || (try? planService.fetchPlans(for: currentMonth, state: .draft))?
+                    .contains(where: { $0.protectedPlanningContextData != nil }) == true,
            let state = try? resolveCycleState(records: records, goals: goals) {
             switch state {
             case .planning(let month, _), .executing(let month, _, _):

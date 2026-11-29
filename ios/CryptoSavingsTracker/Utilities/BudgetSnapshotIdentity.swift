@@ -92,6 +92,23 @@ enum BudgetSnapshotIdentity {
         return sha256(canonical)
     }
 
+    static func protectedDraftInputSignature(plans: [MonthlyPlan]) -> String {
+        let rows = plans.sorted { $0.id.uuidString < $1.id.uuidString }.map { plan in
+            [
+                plan.id.uuidString,
+                plan.goalId.uuidString,
+                plan.monthLabel,
+                plan.currency.uppercased(),
+                plan.stateRawValue,
+                plan.customAmount.map { String($0.bitPattern) } ?? "none",
+                plan.flexStateRawValue,
+                plan.isProtected ? "1" : "0",
+                plan.isSkipped ? "1" : "0"
+            ].joined(separator: "|")
+        }.joined(separator: ";")
+        return sha256(rows)
+    }
+
     /// Identity persisted after Apply. It binds the source state to the exact
     /// canonical amount, persisted plan outputs, payment configuration, and
     /// allocation inputs the user applied.

@@ -411,14 +411,19 @@ struct DashboardView: View {
 
     private var refreshRequestID: DashboardRefreshRequestID {
         let month = PlanningMonthContract.storageLabel(for: referenceDate)
-        let goalIDs = Set(activeGoals.map(\.id))
-        let sharedPaymentDay = (try? budgetDraftContext(for: month, goalIDs: goalIDs))?.paymentDay
+        let relevantGoals = activeGoals
+        let goalIDs = Set(relevantGoals.map(\.id))
+        let sharedPaymentDay = (try? budgetDraftContext(for: month, goals: relevantGoals, at: referenceDate))?.paymentDay
         let nextPaymentDate = try? PlanningMonthContract.nextPaymentDate(
             in: month,
             paymentDay: sharedPaymentDay ?? planningSettings.paymentDay,
             now: referenceDate
         )
         let executions = [executingBudgetRecord, latestClosedBudgetRecord].compactMap { $0 }
+        let rows = budgetDraftPlans.filter { $0.monthLabel >= month && goalIDs.contains($0.goalId) }
+            .map { DashboardBudgetDraftFingerprint(id: $0.id, month: $0.monthLabel, context: $0.protectedPlanningContextData) }
+        let heads = budgetExecutionRecords.filter { $0.monthLabel >= month && $0.protectedDraftContextData != nil }
+            .map { DashboardBudgetDraftFingerprint(id: $0.id, month: $0.monthLabel, context: $0.protectedDraftContextData) }
         return DashboardRefreshRequestID(
             portfolioFingerprint: portfolioRefreshFingerprint,
             exchangeRateGeneration: exchangeRateGeneration,
@@ -429,9 +434,7 @@ struct DashboardView: View {
             budgetExecutionStatus: executions.map {
                 "\($0.id):\($0.monthLabel):\($0.statusRawValue):\($0.snapshot?.id.uuidString ?? "")"
             }.joined(separator: "|"),
-            budgetDrafts: budgetDraftPlans.filter { $0.monthLabel >= month && goalIDs.contains($0.goalId) }
-                .map { DashboardBudgetDraftFingerprint(id: $0.id, month: $0.monthLabel, context: $0.protectedPlanningContextData) }
-                .sorted { $0.id.uuidString < $1.id.uuidString }
+            budgetDrafts: (rows + heads).sorted { $0.id.uuidString < $1.id.uuidString }
         )
     }
 
@@ -443,9 +446,21 @@ struct DashboardView: View {
         budgetExecutionRecords.filter { $0.status == .closed }.max { $0.monthLabel < $1.monthLabel }
     }
 
-    private func budgetDraftContext(for month: String, goalIDs: Set<UUID>) throws -> ProtectedPlanningContext? {
-        let plans = budgetDraftPlans.filter { $0.monthLabel == month && goalIDs.contains($0.goalId) }
-        return try ProtectedPlanningContext.read(from: plans)
+    private func budgetDraftContext(for month: String, goals: [Goal], at date: Date) throws -> ProtectedPlanningContext? {
+        guard let modelContext = goals.first?.modelContext else { return nil }
+        if let expired = try ProtectedPlanningContext.expiredDraftHead(for: month, at: date, in: modelContext) {
+            return expired
+        }
+        let goalIDs = Set(goals.map(\.id))
+        let plans = budgetDraftPlans.filter {
+            $0.monthLabel == month && $0.state == .draft && goalIDs.contains($0.goalId)
+        }
+        let context = try ProtectedPlanningContext.current(for: month, plans: plans, in: modelContext)
+        guard context.map({ $0.matches(goals: goals) }) ?? (plans.isEmpty || !goals.contains(where: \.protectsMonthlyMinimum))
+        else {
+            throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing.")
+        }
+        return context
     }
 
     private func activeAssets(for goals: [Goal]) -> [Asset] {
@@ -719,8 +734,14 @@ struct DashboardView: View {
             let forecast: MinimumMonthlyBudgetForecast
             let record = executingBudgetRecord
             let activeRows = record?.snapshot?.goalSnapshots ?? []
+            let month = PlanningMonthContract.storageLabel(for: refreshedReferenceDate)
+            let hasProtectedDraft = budgetExecutionRecords.contains {
+                $0.status == .draft && $0.monthLabel >= month && $0.protectedDraftContextData != nil
+            } || budgetDraftPlans.contains {
+                $0.state == .draft && $0.monthLabel >= month && $0.protectedPlanningContextData != nil
+            }
             if DashboardBudgetPlanningRoute.usesProtectedForecast(
-                hasProtectedGoals: refreshedGoals.contains(where: \.protectsMonthlyMinimum),
+                hasProtectedGoals: hasProtectedDraft || refreshedGoals.contains(where: \.protectsMonthlyMinimum),
                 executingRows: activeRows
             ) {
                 guard let modelContext = refreshedGoals.first?.modelContext else {
@@ -734,12 +755,11 @@ struct DashboardView: View {
                     remaining[goal.id] = max(0, goal.targetAmount - current)
                 }
                 let execution = DIContainer.shared.executionTrackingService(modelContext: modelContext)
-                let goalIDs = Set(refreshedGoals.map(\.id))
                 let route = try DashboardBudgetPlanningRoute(
                     referenceDate: refreshedReferenceDate, executingMonth: record?.monthLabel,
                     closedMonth: latestClosedBudgetRecord?.monthLabel,
                     defaultPaymentDay: refreshedPaymentDay, defaultCurrency: refreshedBudgetCurrency,
-                    draftContext: { try budgetDraftContext(for: $0, goalIDs: goalIDs) }
+                    draftContext: { try budgetDraftContext(for: $0, goals: refreshedGoals, at: refreshedReferenceDate) }
                 )
                 var activeRemainder: [UUID: Double]?
                 var activePaymentDate: Date?
@@ -752,7 +772,9 @@ struct DashboardView: View {
                             let minimum = row.protectedMonthlyMinimum ?? row.plannedAmount
                             return (row.goalId, max(0, minimum - (totals[row.goalId] ?? 0)))
                         })
-                    let activeContext = try ProtectedPlanningContext.read(from: record.plans ?? [])
+                    let activeContextData = record.protectedDraftContextData
+                        ?? record.plans?.compactMap(\.protectedPlanningContextData).first
+                    let activeContext = try activeContextData.map(ProtectedPlanningContext.decode)
                     activePaymentDate = try PlanningMonthContract.nextPaymentDate(
                         in: record.monthLabel, paymentDay: activeContext?.paymentDay ?? refreshedPaymentDay,
                         now: PlanningMonthContract.startDate(for: record.monthLabel)

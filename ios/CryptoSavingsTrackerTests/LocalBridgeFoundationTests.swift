@@ -398,6 +398,20 @@ struct LocalBridgeFoundationTests {
         #expect(exported.allocationHistories.first?.amount == history.amount)
     }
 
+    @Test("Bridge file decoding rejects timestamps outside the wire format range", arguments: [-1.0, 1.0])
+    func rejectsOutOfRangeFileTimestamp(sign: Double) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("invalid-timestamp.json")
+        let data = try JSONSerialization.data(withJSONObject: ["timestamp": sign * Double(UInt64.max)])
+        try data.write(to: file, options: .atomic)
+
+        #expect(throws: DecodingError.self) {
+            try bridgeNormalizedCanonicalDecodingData(Data(contentsOf: file))
+        }
+    }
+
     @Test("snapshot export keeps dataset fingerprint stable across repeated exports of unchanged data")
     func snapshotExportFingerprintIsStableForUnchangedDataset() throws {
         let container = try TestContainer.create()
