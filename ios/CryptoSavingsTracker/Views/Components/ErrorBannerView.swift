@@ -9,36 +9,52 @@ struct ErrorBannerView: View {
     let onRetry: (() async -> Void)?
     let onDismiss: (() -> Void)?
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isRetrying = false
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: iconName)
-                .foregroundStyle(iconColor)
-                .font(.body)
+        VStack(alignment: .leading, spacing: DesignSystemSpacing.row) {
+            HStack(alignment: .top, spacing: DesignSystemSpacing.row) {
+                Image(systemName: iconName)
+                    .foregroundStyle(iconColor)
+                    .font(.body)
+                    .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(error.title)
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
+                VStack(alignment: .leading, spacing: DesignSystemSpacing.compact) {
+                    Text(error.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                        .accessibilityAddTraits(.isHeader)
 
-                Text(error.message)
-                    .font(.caption)
-                    .foregroundStyle(AccessibleColors.secondaryText)
-                    .lineLimit(2)
+                    Text(error.message)
+                        .font(.caption)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
-                if let suggestion = error.recoverySuggestion {
-                    Text(suggestion)
-                        .font(.caption2)
-                        .foregroundStyle(AccessibleColors.tertiaryText)
+                    if let suggestion = error.recoverySuggestion {
+                        Text(suggestion)
+                            .font(.caption)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if let onDismiss {
+                    Button(action: onDismiss) {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                            .platformTouchTarget()
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Dismiss error")
                 }
             }
 
-            Spacer()
-
             if error.isRetryable, let onRetry {
                 if isRetrying {
-                    ProgressView()
+                    ProgressView("Retrying…")
                         .controlSize(.small)
                 } else {
                     Button("Retry") {
@@ -48,26 +64,13 @@ struct ErrorBannerView: View {
                             isRetrying = false
                         }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .designSystemSecondaryButton()
                 }
-            }
-
-            if let onDismiss {
-                Button {
-                    onDismiss()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption)
-                        .foregroundStyle(AccessibleColors.secondaryText)
-                }
-                .buttonStyle(.plain)
             }
         }
-        .padding(12)
-        .background(backgroundColor)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal)
+        .designSystemCard(.groupedFields)
+        .padding(.horizontal, DesignSystemLayout.contentInset)
+        .accessibilityElement(children: .contain)
     }
 
     private var iconName: String {
@@ -81,19 +84,8 @@ struct ErrorBannerView: View {
 
     private var iconColor: Color {
         switch error.category {
-        case .network: return AccessibleColors.warning
-        case .apiKey: return AccessibleColors.error
-        case .dataCorruption: return AccessibleColors.error
-        case .unknown: return AccessibleColors.warning
-        }
-    }
-
-    private var backgroundColor: Color {
-        switch error.category {
-        case .network: return AccessibleColors.warningBackground
-        case .apiKey: return AccessibleColors.errorBackground
-        case .dataCorruption: return AccessibleColors.errorBackground
-        case .unknown: return AccessibleColors.warningBackground
+        case .network, .unknown: return DesignSystemColors.warning(colorScheme)
+        case .apiKey, .dataCorruption: return DesignSystemColors.error(colorScheme)
         }
     }
 }

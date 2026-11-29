@@ -16,6 +16,7 @@ struct EmptyStateView: View {
     let secondaryAction: EmptyStateAction?
     let illustration: EmptyStateIllustration?
     
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     
     init(
@@ -48,10 +49,11 @@ struct EmptyStateView: View {
                 } else {
                     Image(systemName: icon)
                         .font(.system(size: isCompact ? 48 : 64))
-                        .foregroundColor(AccessibleColors.tertiaryText)
+                        .foregroundStyle(DesignSystemColors.info(colorScheme))
                 }
             }
-            .padding(.top, isCompact ? 8 : 16)
+            .padding(.top, isCompact ? DesignSystemSpacing.compact : DesignSystemSpacing.section)
+            .accessibilityHidden(true)
             
             // Content
             VStack(spacing: isCompact ? 8 : 12) {
@@ -59,11 +61,12 @@ struct EmptyStateView: View {
                     .font(isCompact ? .title2 : .title)
                     .fontWeight(.bold)
                     .multilineTextAlignment(.center)
-                    .foregroundColor(.primary)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    .accessibilityAddTraits(.isHeader)
                 
                 Text(description)
                     .font(isCompact ? .body : .title3)
-                    .foregroundColor(AccessibleColors.secondaryText)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -72,46 +75,13 @@ struct EmptyStateView: View {
             // Actions
             if primaryAction != nil || secondaryAction != nil {
                 VStack(spacing: 12) {
-                    if let primaryAction = primaryAction {
-                        Button(action: primaryAction.action) {
-                            HStack(spacing: 8) {
-                                if let actionIcon = primaryAction.icon {
-                                    Image(systemName: actionIcon)
-                                        .font(.body)
-                                }
-                                Text(primaryAction.title)
-                                    .fontWeight(.semibold)
-                            }
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 12)
-                            .background(primaryAction.color)
-                            .cornerRadius(8)
-                        }
-                        .accessibilityIdentifier(primaryAction.accessibilityIdentifier ?? "")
-                        .accessibilityLabel(primaryAction.accessibilityLabel ?? primaryAction.title)
+                    if let primaryAction {
+                        actionButton(primaryAction)
+                            .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
                     }
-                    
-                    if let secondaryAction = secondaryAction {
-                        Button(action: secondaryAction.action) {
-                            HStack(spacing: 8) {
-                                if let actionIcon = secondaryAction.icon {
-                                    Image(systemName: actionIcon)
-                                        .font(.body)
-                                }
-                                Text(secondaryAction.title)
-                                    .fontWeight(.medium)
-                            }
-                            .foregroundColor(secondaryAction.color)
-                            .padding(.horizontal, 24)
-                            .padding(.vertical, 12)
-                            .background(.clear)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(secondaryAction.color, lineWidth: 1)
-                            )
-                        }
-                        .accessibilityLabel(secondaryAction.accessibilityLabel ?? secondaryAction.title)
+                    if let secondaryAction {
+                        actionButton(secondaryAction)
+                            .designSystemSecondaryButton()
                     }
                 }
                 .padding(.horizontal, isCompact ? 16 : 24)
@@ -120,21 +90,37 @@ struct EmptyStateView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.vertical, isCompact ? 24 : 32)
     }
+
+    private func actionButton(_ action: EmptyStateAction) -> some View {
+        Button(action: action.action) {
+            if let icon = action.icon {
+                Label(action.title, systemImage: icon)
+            } else {
+                Text(action.title)
+            }
+        }
+        .accessibilityIdentifier(action.accessibilityIdentifier ?? "")
+        .accessibilityLabel(action.accessibilityLabel ?? action.title)
+    }
 }
 
 /// Action configuration for empty states
 struct EmptyStateAction {
     let title: String
     let icon: String?
-    let color: Color
     let action: () -> Void
     let accessibilityLabel: String?
     let accessibilityIdentifier: String?
     
-    init(title: String, icon: String? = nil, color: Color = .blue, accessibilityLabel: String? = nil, accessibilityIdentifier: String? = nil, action: @escaping () -> Void) {
+    init(
+        title: String,
+        icon: String? = nil,
+        accessibilityLabel: String? = nil,
+        accessibilityIdentifier: String? = nil,
+        action: @escaping () -> Void
+    ) {
         self.title = title
         self.icon = icon
-        self.color = color
         self.action = action
         self.accessibilityLabel = accessibilityLabel
         self.accessibilityIdentifier = accessibilityIdentifier
@@ -246,21 +232,23 @@ struct TransactionIllustration: View {
 }
 
 struct GoalIllustration: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8)
-                .fill(AccessibleColors.lightBackground)
-                .stroke(AccessibleColors.tertiaryText.opacity(0.3), lineWidth: 1)
+                .fill(DesignSystemColors.card(colorScheme))
+                .stroke(DesignSystemColors.surfaceStroke(colorScheme), lineWidth: 1)
             
             VStack(spacing: 6) {
                 Image(systemName: "target")
                     .font(.system(size: 24))
-                    .foregroundColor(AccessibleColors.tertiaryText.opacity(0.6))
+                    .foregroundColor(DesignSystemColors.info(colorScheme))
                 
                 HStack {
                     ForEach(0..<3) { index in
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(index < 1 ? AccessibleColors.success : AccessibleColors.tertiaryText.opacity(0.3))
+                            .fill(index < 1 ? DesignSystemColors.success(colorScheme) : DesignSystemColors.surfaceStroke(colorScheme))
                             .frame(width: 12, height: 4)
                     }
                 }
@@ -270,15 +258,17 @@ struct GoalIllustration: View {
 }
 
 struct SearchIllustration: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         ZStack {
             Circle()
-                .fill(AccessibleColors.lightBackground)
-                .stroke(AccessibleColors.tertiaryText.opacity(0.3), lineWidth: 1)
+                .fill(DesignSystemColors.card(colorScheme))
+                .stroke(DesignSystemColors.surfaceStroke(colorScheme), lineWidth: 1)
             
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 32))
-                .foregroundColor(AccessibleColors.tertiaryText.opacity(0.6))
+                .foregroundColor(DesignSystemColors.info(colorScheme))
         }
     }
 }
@@ -300,7 +290,6 @@ extension EmptyStateView {
                 primaryAction: EmptyStateAction(
                     title: "Create Your First Goal",
                     icon: "plus.circle.fill",
-                    color: .blue,
                     accessibilityLabel: "Create your first savings goal",
                     action: onCreateGoal
                 ),
@@ -315,14 +304,12 @@ extension EmptyStateView {
                 primaryAction: EmptyStateAction(
                     title: "Start Quick Setup",
                     icon: "arrow.right.circle.fill",
-                    color: .blue,
                     accessibilityLabel: "Start the guided setup process",
                     action: onStartOnboarding!
                 ),
                 secondaryAction: EmptyStateAction(
                     title: "Create Goal Manually",
                     icon: "plus.circle",
-                    color: AccessibleColors.secondaryText,
                     accessibilityLabel: "Skip setup and create goal manually",
                     action: onCreateGoal
                 ),
@@ -340,7 +327,6 @@ extension EmptyStateView {
             primaryAction: EmptyStateAction(
                 title: "Add Your First Asset",
                 icon: "plus.circle.fill",
-                color: AccessibleColors.success,
                 accessibilityLabel: "Add your first cryptocurrency asset",
                 action: onAddAsset
             ),
@@ -357,14 +343,12 @@ extension EmptyStateView {
             primaryAction: EmptyStateAction(
                 title: "Add Transaction",
                 icon: "plus.circle.fill",
-                color: .blue,
                 accessibilityLabel: "Add a new transaction manually",
                 action: onAddTransaction
             ),
             secondaryAction: EmptyStateAction(
                 title: "Import from Blockchain",
                 icon: "square.and.arrow.down",
-                color: AccessibleColors.secondaryText,
                 accessibilityLabel: "Import transactions from blockchain",
                 action: onImportTransactions
             ),
@@ -388,10 +372,9 @@ extension EmptyStateView {
             icon: "magnifyingglass",
             title: "No Results Found",
             description: "No cryptocurrencies match '\(query)'. Try searching with a different term or symbol.",
-            primaryAction: EmptyStateAction(
+            secondaryAction: EmptyStateAction(
                 title: "Clear Search",
                 icon: "xmark.circle",
-                color: AccessibleColors.secondaryText,
                 accessibilityLabel: "Clear search and show all cryptocurrencies",
                 action: onClearSearch
             ),

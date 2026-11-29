@@ -341,7 +341,7 @@ struct IOSCompactPlanningView: View {
                     Text("Monthly total")
                         .font(.caption)
                         .fontWeight(.medium)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                     Text(formatAmount(viewModel.adjustedTotal, currency: viewModel.displayCurrency))
                         .designSystemAmount(.title3.bold())
@@ -361,7 +361,7 @@ struct IOSCompactPlanningView: View {
                         Text("Next due")
                             .font(.caption)
                             .fontWeight(.medium)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                         Text(deadline, format: .dateTime.month(.abbreviated).day())
                             .font(.subheadline)
@@ -516,7 +516,7 @@ struct IOSCompactPlanningView: View {
                             if viewModel.hasBudget {
                                 Text("of budget \(formatAmount(viewModel.budgetAmount, currency: viewModel.budgetCurrency))")
                                     .font(.caption2)
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
                         }
                     }
@@ -533,17 +533,17 @@ struct IOSCompactPlanningView: View {
                     } minimumValueLabel: {
                         Text("0%")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     } maximumValueLabel: {
                         Text("150%")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                     .tint(DesignSystemColors.link(colorScheme))
 
                     Text("Drag to adjust payment amounts. Protected goals won't be reduced.")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .multilineTextAlignment(.center)
 
                     // Impact summary
@@ -552,7 +552,7 @@ struct IOSCompactPlanningView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Total Impact")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                                 Text(formatAmount(viewModel.adjustedTotal, currency: viewModel.displayCurrency))
                                     .font(.title3)
@@ -566,7 +566,7 @@ struct IOSCompactPlanningView: View {
                                 VStack(alignment: .trailing, spacing: 4) {
                                     Text("Goals Affected")
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                                     Text("\(viewModel.affectedGoalsCount)")
                                         .font(.title3)
@@ -659,11 +659,11 @@ struct IOSCompactPlanningView: View {
                 Text(action.title)
                     .font(.subheadline)
                     .fontWeight(.medium)
-                    .foregroundColor(.primary)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                 
                 Text(action.description)
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
@@ -680,7 +680,7 @@ struct IOSCompactPlanningView: View {
             
             Text(viewModel.statistics.statusSummary)
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             
             HStack(spacing: 16) {
                 statusBadge("On Track", count: viewModel.statistics.onTrackCount, color: DesignSystemColors.success(colorScheme))
@@ -702,7 +702,7 @@ struct IOSCompactPlanningView: View {
             
             Text(title)
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
     }
     
@@ -734,7 +734,7 @@ struct IOSCompactPlanningView: View {
                 
                 Text("\(goals.count)")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
             
             ForEach(goals.prefix(3)) { goal in
@@ -755,7 +755,7 @@ struct IOSCompactPlanningView: View {
             if goals.count > 3 {
                 Text("+ \(goals.count - 3) more")
                     .font(.caption2)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
         }
     }
@@ -779,7 +779,7 @@ struct IOSCompactPlanningView: View {
         HStack {
             Text(title)
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             
             Spacer()
             
@@ -1008,7 +1008,7 @@ struct MacOSPlanningView: View {
                         DisclosureGroup("Budget and adjustments", isExpanded: $showsCompactControls) {
                             MacOSControlsPanel(viewModel: viewModel)
                         }
-                        .padding([.horizontal, .top], VisualComponentTokens.desktopContentInset)
+                        .padding([.horizontal, .top], DesignSystemLayout.contentInset)
                         requirementsContent
                     }
                 }

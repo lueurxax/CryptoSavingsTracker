@@ -170,9 +170,9 @@
       "location": {
         "character": 1,
         "file": "/ios/CryptoSavingsTracker/Views/Planning/BudgetCalculatorSheet.swift",
-        "line": 1007
+        "line": 1012
       },
-      "reason": "File should contain 1000 lines or less: currently contains 1007",
+      "reason": "File should contain 1000 lines or less: currently contains 1012",
       "ruleDescription": "Files should not span too many lines.",
       "ruleIdentifier": "file_length",
       "ruleName": "File Length",

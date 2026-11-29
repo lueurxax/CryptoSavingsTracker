@@ -82,11 +82,15 @@ final class GoalDashboardDesignSystemUITests: XCTestCase {
         XCTAssertTrue(amount.waitForExistence(timeout: 8))
         let save = app.buttons["saveTransactionButton"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 8))
-        XCTAssertTrue(save.isHittable)
+        XCTAssertFalse(save.isEnabled, "The empty contribution must not be saveable.")
+        activate(amount)
+        amount.typeText("1")
+        attachScreenshot(of: screen, named: "Log contribution (light)")
+        XCTAssertTrue(save.isEnabled)
+        XCTAssertTrue(save.isHittable, "Save should be reachable with a valid amount and the keyboard active.")
         #if os(iOS)
         XCTAssertGreaterThanOrEqual(save.frame.height, 44)
         #endif
-        attachScreenshot(of: screen, named: "Log contribution (light)")
     }
 
     #if os(iOS)

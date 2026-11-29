@@ -6,11 +6,11 @@
 //
 
 import SwiftUI
-import SwiftData
-import Foundation
 
 /// Empty state view for when no goal is selected in detail pane
 struct EmptyDetailView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         #if os(macOS)
         ContentUnavailableView(
@@ -19,7 +19,7 @@ struct EmptyDetailView: View {
             description: Text("Choose a goal to view its balances, assets and transactions.")
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(SystemBackgrounds.base)
+        .background(DesignSystemColors.canvas(colorScheme))
         #else
         ScrollView {
             VStack(spacing: 32) {
@@ -28,7 +28,8 @@ struct EmptyDetailView: View {
                     // Icon
                     Image(systemName: "sidebar.left")
                         .font(.system(size: 48))
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.info(colorScheme))
+                        .accessibilityHidden(true)
                     
                     // Text content
                     VStack(spacing: 8) {
@@ -38,7 +39,7 @@ struct EmptyDetailView: View {
                         
                         Text("Choose a goal from the sidebar to view its details and progress")
                             .font(.body)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             .multilineTextAlignment(.center)
                     }
 
@@ -47,7 +48,7 @@ struct EmptyDetailView: View {
                             .font(.headline)
                         Text("Open Dashboard to review overall progress, then select a goal to manage assets and contributions.")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             .multilineTextAlignment(.center)
                     }
                 }
@@ -55,6 +56,8 @@ struct EmptyDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+        .background(DesignSystemColors.canvas(colorScheme))
         #endif
     }
 }

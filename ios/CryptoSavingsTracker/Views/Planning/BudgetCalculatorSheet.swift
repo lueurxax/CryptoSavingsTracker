@@ -778,6 +778,8 @@ struct BudgetCalculatorSheet: View {
 }
 
 private struct BudgetTimelineBar: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let blocks: [ScheduledGoalBlock]
     let currency: String
     @State private var selectedBlock: ScheduledGoalBlock?
@@ -818,7 +820,7 @@ private struct BudgetTimelineBar: View {
                     }
                     if block.isComplete {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(AccessibleColors.success)
+                            .foregroundStyle(DesignSystemColors.success(colorScheme))
                     }
                 }
 
@@ -827,11 +829,11 @@ private struct BudgetTimelineBar: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(block.dateRange, systemImage: "calendar")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                     Label("\(block.paymentCount) monthly payments", systemImage: "repeat")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                     Text("Total: \(CurrencyFormatter.format(amount: block.totalAmount, currency: currency, maximumFractionDigits: 0))")
                         .font(.subheadline)
@@ -844,11 +846,11 @@ private struct BudgetTimelineBar: View {
                             systemImage: "creditcard"
                         )
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
             }
-            .padding()
+            .designSystemCard(.groupedFields)
             .presentationCompactAdaptation(.popover)
         }
     }
@@ -862,6 +864,7 @@ private struct BudgetTimelineBar: View {
 // MARK: - Goal Payment Schedule Sheet
 
 private struct GoalPaymentScheduleSheet: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     let block: ScheduledGoalBlock
     let plan: BudgetCalculatorPlan?
@@ -883,6 +886,7 @@ private struct GoalPaymentScheduleSheet: View {
             List {
                 Section {
                     summaryRow
+                        .listRowBackground(DesignSystemColors.card(colorScheme))
                 } header: {
                     Text("Summary")
                 }
@@ -890,11 +894,15 @@ private struct GoalPaymentScheduleSheet: View {
                 Section {
                     ForEach(goalPayments, id: \.payment.id) { payment, contribution in
                         paymentRow(payment: payment, contribution: contribution)
+                            .listRowBackground(DesignSystemColors.card(colorScheme))
                     }
                 } header: {
                     Text("Payment Schedule")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DesignSystemColors.canvas(colorScheme))
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle(block.goalName)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -919,13 +927,13 @@ private struct GoalPaymentScheduleSheet: View {
                         .font(.headline)
                     Text(block.dateRange)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
                 Spacer()
                 if block.isComplete {
                     Label("Completes", systemImage: "checkmark.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(AccessibleColors.success)
+                        .foregroundStyle(DesignSystemColors.success(colorScheme))
                 }
             }
 
@@ -935,10 +943,9 @@ private struct GoalPaymentScheduleSheet: View {
                 VStack(alignment: .leading) {
                     Text("Total")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text(CurrencyFormatter.format(amount: block.totalAmount, currency: currency, maximumFractionDigits: 2))
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
+                        .designSystemAmount(.subheadline.weight(.semibold))
                 }
 
                 Spacer()
@@ -946,7 +953,7 @@ private struct GoalPaymentScheduleSheet: View {
                 VStack(alignment: .leading) {
                     Text("Payments")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text("\(block.paymentCount)")
                         .font(.subheadline)
                         .fontWeight(.semibold)
@@ -958,11 +965,10 @@ private struct GoalPaymentScheduleSheet: View {
                     VStack(alignment: .leading) {
                         Text("Per Month")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         let monthlyAmount = block.totalAmount / Double(block.paymentCount)
                         Text(CurrencyFormatter.format(amount: monthlyAmount, currency: currency, maximumFractionDigits: 2))
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
+                            .designSystemAmount(.subheadline.weight(.semibold))
                     }
                 }
             }
@@ -978,14 +984,14 @@ private struct GoalPaymentScheduleSheet: View {
                 HStack(spacing: 8) {
                     Text("Payment #\(payment.paymentNumber)")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     if contribution.isGoalComplete {
                         Text("Complete")
                             .font(.caption2)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(AccessibleColors.successBackground)
-                            .foregroundStyle(AccessibleColors.success)
+                            .background(DesignSystemColors.success(colorScheme).opacity(0.12))
+                            .foregroundStyle(DesignSystemColors.success(colorScheme))
                             .clipShape(Capsule())
                     }
                 }
@@ -995,11 +1001,10 @@ private struct GoalPaymentScheduleSheet: View {
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text(CurrencyFormatter.format(amount: contribution.amount, currency: currency, maximumFractionDigits: 2))
-                    .font(.subheadline)
-                    .fontWeight(.medium)
+                    .designSystemAmount(.subheadline.weight(.medium))
                 Text("Running: \(CurrencyFormatter.format(amount: contribution.runningTotal, currency: currency, maximumFractionDigits: 0))")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
         }
         .padding(.vertical, 2)

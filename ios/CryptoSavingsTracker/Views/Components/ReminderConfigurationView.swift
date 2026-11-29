@@ -16,6 +16,7 @@ struct ReminderConfigurationView: View {
     let deadline: Date
     let showAdvancedOptions: Bool
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showingAdvanced = false
 
     /// Safe date range that handles cases where startDate > deadline
@@ -43,7 +44,7 @@ struct ReminderConfigurationView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: DesignSystemSpacing.section) {
             // Enable/Disable Toggle
             Toggle("Enable Reminders", isOn: $isEnabled)
                 .toggleStyle(SwitchToggleStyle())
@@ -58,7 +59,7 @@ struct ReminderConfigurationView: View {
                 }
             
             if isEnabled {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: DesignSystemSpacing.row) {
                     // Frequency Selection
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Reminder Frequency")
@@ -117,18 +118,19 @@ struct ReminderConfigurationView: View {
                         .datePickerStyle(.compact)
                         .accessibilityLabel("Choose the date for your first reminder")
                         
-                        HStack {
+                        VStack(alignment: .leading, spacing: DesignSystemSpacing.compact) {
                             Text("Subsequent reminders will follow the selected frequency")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                            Spacer()
+                                .font(.caption)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                                .fixedSize(horizontal: false, vertical: true)
                             
                             if firstReminderDate != nil && firstReminderDate != startDate {
                                 Button("Reset to Start Date") {
                                     firstReminderDate = nil
                                 }
-                                .font(.caption2)
-                                .foregroundColor(.accessiblePrimary)
+                                .font(.caption)
+                                .foregroundStyle(DesignSystemColors.link(colorScheme))
+                                .platformTouchTarget()
                             }
                         }
                     }
@@ -138,18 +140,20 @@ struct ReminderConfigurationView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Image(systemName: "calendar.badge.clock")
-                                .foregroundColor(.accessiblePrimary)
+                                .foregroundStyle(DesignSystemColors.info(colorScheme))
                                 .font(.subheadline)
+                                .accessibilityHidden(true)
                             Text("Schedule Preview")
                                 .font(.subheadline)
                                 .fontWeight(.medium)
+                                .accessibilityAddTraits(.isHeader)
                         }
                         
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
                                 Text("Pattern:")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 Text("\(frequency.displayName) reminders")
                                     .font(.caption)
                                     .fontWeight(.medium)
@@ -161,11 +165,11 @@ struct ReminderConfigurationView: View {
                                 HStack {
                                     Text("Next:")
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     Text(nextDate.formatted(date: .abbreviated, time: .shortened))
                                         .font(.caption)
                                         .fontWeight(.medium)
-                                        .foregroundColor(.accessiblePrimary)
+                                        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                                     Spacer()
                                 }
                             }
@@ -175,7 +179,7 @@ struct ReminderConfigurationView: View {
                                 HStack {
                                     Text("Upcoming:")
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     Text("\(totalReminders) reminder\(totalReminders == 1 ? "" : "s")")
                                         .font(.caption)
                                         .fontWeight(.medium)
@@ -183,13 +187,12 @@ struct ReminderConfigurationView: View {
                                 }
                             }
                         }
-                        .padding(8)
-                        .background(AccessibleColors.primaryInteractive.opacity(0.1))
-                        .cornerRadius(8)
                     }
+                    .designSystemCard(.groupedFields)
                 }
             }
         }
+        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
         .onChange(of: frequency) { _, _ in
             // Update preview when frequency changes
         }

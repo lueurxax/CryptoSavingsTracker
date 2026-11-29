@@ -13,7 +13,8 @@ struct HelpTooltip: View {
     let description: String
     let icon: String
     @State private var showTooltip = false
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     
     init(title: String, description: String, icon: String = "questionmark.circle") {
         self.title = title
@@ -23,12 +24,12 @@ struct HelpTooltip: View {
     
     var body: some View {
         Button(action: {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+            withAnimation(DesignSystemMotion.transition(reduceMotion: reduceMotion)) {
                 showTooltip.toggle()
             }
         }) {
             Image(systemName: icon)
-                .foregroundColor(AccessibleColors.tertiaryText)
+                .foregroundStyle(DesignSystemColors.link(colorScheme))
                 .font(.caption)
                 .frame(width: 16, height: 16)
         }
@@ -48,19 +49,22 @@ struct TooltipContent: View {
     let title: String
     let description: String
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: DesignSystemSpacing.row) {
             HStack {
                 Text(title)
                     .font(.headline)
                     .fontWeight(.semibold)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
                 
                 Button(action: { dismiss() }) {
                     Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(AccessibleColors.tertiaryText)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .font(.title3)
                 }
                 .buttonStyle(PlainButtonStyle())
@@ -69,17 +73,11 @@ struct TooltipContent: View {
             
             Text(description)
                 .font(.body)
-                .foregroundColor(.primary)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding()
+        .designSystemCard(.groupedFields)
         .frame(maxWidth: 300)
-        .background(AccessibleColors.lightBackground)
-        .cornerRadius(12)
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(AccessibleColors.secondaryText.opacity(0.2), lineWidth: 1)
-        )
     }
 }
 
