@@ -15,8 +15,8 @@ struct ProtectedDraftFinancialInputs {
     let rates: [ExchangeRateSnapshotEvidence]
 
     @MainActor
-    func isCurrent(for activeGoals: [Goal]) -> Bool {
-        let exchangeRateService = DIContainer.shared.exchangeRateService
+    func isCurrent(for activeGoals: [Goal], using rateService: ExchangeRateServiceProtocol? = nil) -> Bool {
+        let exchangeRateService = rateService ?? DIContainer.shared.exchangeRateService
         let goalCalculationService = GoalCalculationService(
             exchangeRateService: exchangeRateService, tatumService: DIContainer.shared.tatumService
         )

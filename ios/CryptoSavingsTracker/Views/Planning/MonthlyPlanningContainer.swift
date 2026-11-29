@@ -46,6 +46,7 @@ private struct MonthlyPlanningContainerContent: View {
     @State private var actionErrorMessage = ""
     @State private var showingCashPlan = false
     @State private var showingPlanHistory = false
+    @State private var draftConflictReview: ProtectedDraftConflictResolution.Review?
     @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @State private var showingAddGoal = false
     @State private var hasInitiallyLoaded = false
@@ -127,6 +128,15 @@ private struct MonthlyPlanningContainerContent: View {
         // NAV-MOD: MOD-01
         .sheet(isPresented: $showingPlanHistory) {
             PlanHistoryView()
+        }
+        .sheet(item: $draftConflictReview) { review in
+            ProtectedDraftConflictReviewSheet(review: review) { budgetID, edits in
+                try ProtectedDraftConflictResolution.resolve(review, budgetID: budgetID, edits: edits, in: modelContext)
+                Task {
+                    await loadExecutionRecord()
+                    await planningViewModel.loadMonthlyRequirements()
+                }
+            }
         }
         .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
             Task { await planningViewModel.loadMonthlyRequirements() }
@@ -336,6 +346,20 @@ private struct MonthlyPlanningContainerContent: View {
                 }
                 .designSystemSecondaryButton()
                 .accessibilityIdentifier("undoFinishButton")
+            } else if case .conflict(let month?, .protectedDraftConflict) = cycleState,
+                      ProtectedMonthlyMinimumAvailability.canEnable(in: modelContext) {
+                Button {
+                    do {
+                        draftConflictReview = try ProtectedDraftConflictResolution.review(for: month, in: modelContext)
+                    } catch {
+                        showActionError(error.localizedDescription)
+                    }
+                } label: {
+                    Label("Review Drafts", systemImage: "doc.on.doc")
+                        .frame(maxWidth: .infinity)
+                }
+                .designSystemSecondaryButton()
+                .accessibilityIdentifier("reviewProtectedDraftConflict")
             }
         }
         .padding()

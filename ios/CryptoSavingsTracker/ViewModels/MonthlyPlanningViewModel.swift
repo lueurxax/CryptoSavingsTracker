@@ -1517,6 +1517,12 @@ final class MonthlyPlanningViewModel: ObservableObject {
                 return resolveUpcomingDraftConflict(in: resolver.resolve(input))
             }
         } catch ProtectedPlanningContext.DraftError.conflictingDrafts(let conflictMonth) {
+            if let route = try ProtectedPlanningContext.routePastExpiredConflict(
+                for: conflictMonth, at: referenceDate, goalIDs: Set(goals.map(\.id)),
+                protectedGoalIDs: Set(goals.filter(\.protectsMonthlyMinimum).map(\.id)), in: modelContext
+            ) {
+                return .planning(month: route.nextMonth, source: .nextPaymentMonth)
+            }
             return .conflict(month: conflictMonth, reason: .protectedDraftConflict)
         }
         let activeIDs = Set(goals.map(\.id))

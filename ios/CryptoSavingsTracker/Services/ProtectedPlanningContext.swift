@@ -53,6 +53,19 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
         let plans: [MonthlyPlan]
     }
 
+    struct DraftConflict {
+        let protectedDrafts: [CompleteDraft]
+        let ordinaryHeads: [MonthlyExecutionRecord]
+        let ordinaryPlans: [MonthlyPlan]
+    }
+
+    struct ExpiredConflictRoute: Equatable {
+        let lastExpiredDraft: ProtectedPlanningContext
+        let nextMonth: String
+        fileprivate let nextDraft: ProtectedPlanningContext?
+        fileprivate let nextOrdinaryHeadID: UUID?
+    }
+
     func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -98,11 +111,8 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
     }
 
     static func record(for month: String, in modelContext: ModelContext) throws -> MonthlyExecutionRecord? {
-        let descriptor = FetchDescriptor<MonthlyExecutionRecord>(
-            predicate: #Predicate { $0.monthLabel == month }
-        )
-        let records = try modelContext.fetch(descriptor)
-        if try hasCompleteDraftConflict(records: records, month: month, in: modelContext) {
+        let records = try monthlyRecords(for: month, in: modelContext)
+        if try completeConflict(records: records, month: month, in: modelContext) != nil {
             throw DraftError.conflictingDrafts(month: month)
         }
         guard records.count <= 1 else {
@@ -111,28 +121,38 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
         return records.first
     }
 
-    private static func hasCompleteDraftConflict(
+    static func completeConflict(for month: String, in context: ModelContext) throws -> DraftConflict? {
+        try completeConflict(records: monthlyRecords(for: month, in: context), month: month, in: context)
+    }
+
+    private static func monthlyRecords(for month: String, in context: ModelContext) throws -> [MonthlyExecutionRecord] {
+        try context.fetch(FetchDescriptor<MonthlyExecutionRecord>(predicate: #Predicate { $0.monthLabel == month }))
+    }
+
+    private static func completeConflict(
         records: [MonthlyExecutionRecord], month: String, in context: ModelContext
-    ) throws -> Bool {
+    ) throws -> DraftConflict? {
         let protectedHeads = records.filter { $0.protectedDraftContextData != nil }
-        guard !protectedHeads.isEmpty,
-              records.allSatisfy({ $0.statusRawValue == MonthlyExecutionRecord.ExecutionStatus.draft.rawValue })
-        else { return false }
+        guard !protectedHeads.isEmpty, records.allSatisfy(\.isEvidenceFreeDraft) else { return nil }
 
         let plans = try context.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == month }))
         let replicas = plans.filter { $0.protectedPlanningContextData != nil }
+        let ordinaryPlans = plans.filter { $0.protectedPlanningContextData == nil }
         guard let drafts = completeDrafts(records: protectedHeads, plans: replicas),
-              plans.allSatisfy({ $0.executionRecord == nil && $0.stateRawValue == MonthlyPlan.PlanState.draft.rawValue })
-        else { return false }
+              ordinaryPlans.allSatisfy(Self.isOrdinaryDraftPlan) else { return nil }
 
-        let declaredGoalIDs = Set(drafts.flatMap { $0.revision.goalIDs })
-            .union(records.filter { $0.protectedDraftContextData == nil }.flatMap(\.goalIds))
+        let ordinaryHeads = records.filter { $0.protectedDraftContextData == nil }
+        let ordinaryMembership = ordinaryHeads.map { Set($0.goalIds) }
+        let protectedMembership = Set(drafts.flatMap { $0.revision.goalIDs })
+        let declaredGoalIDs = ordinaryMembership.reduce(into: protectedMembership) { $0.formUnion($1) }
         // An overlapping ordinary row also constitutes a conflict when its empty head was pruned before arrival.
-        let hasOrdinaryOverlap = plans.contains {
-            $0.protectedPlanningContextData == nil && declaredGoalIDs.contains($0.goalId)
-        }
-        guard drafts.count > 1 || hasOrdinaryOverlap else { return false }
-        return try goalsForMembershipSelection(drafts: drafts, in: context) != nil
+        let hasOrdinaryOverlap = ordinaryPlans.contains { declaredGoalIDs.contains($0.goalId) }
+        let hasDifferentOrdinaryMembership = ordinaryMembership.contains { $0 != protectedMembership }
+        guard drafts.count > 1 || hasOrdinaryOverlap || hasDifferentOrdinaryMembership,
+              try goalsForMembershipSelection(
+                  drafts: drafts, alsoRequiring: declaredGoalIDs.union(ordinaryPlans.map(\.goalId)), in: context
+              ) != nil else { return nil }
+        return DraftConflict(protectedDrafts: drafts, ordinaryHeads: ordinaryHeads, ordinaryPlans: ordinaryPlans)
     }
 
     /// Complete drafts have one exact head and one draft row per declared goal, with no orphan revisions.
@@ -162,9 +182,11 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
         return drafts
     }
 
-    static func goalsForMembershipSelection(drafts: [CompleteDraft], in context: ModelContext) throws -> [Goal]? {
+    static func goalsForMembershipSelection(
+        drafts: [CompleteDraft], alsoRequiring otherGoalIDs: Set<UUID> = [], in context: ModelContext
+    ) throws -> [Goal]? {
         let goals = try context.fetch(FetchDescriptor<Goal>())
-        let declaredGoalIDs = Set(drafts.flatMap { $0.revision.goalIDs })
+        let declaredGoalIDs = Set(drafts.flatMap { $0.revision.goalIDs }).union(otherGoalIDs)
         // Goal records can arrive after the draft rows. A smaller draft must not
         // supersede a larger one whose goal has yet to arrive.
         guard declaredGoalIDs.isSubset(of: Set(goals.map(\.id))) else { return nil }
@@ -189,6 +211,57 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
         }
         let next = try PlanningMonthContract.earliestProtectedDraftMonth(now: date, paymentDay: head.paymentDay)
         return month < next ? head : nil
+    }
+
+    /// An expired conflict supplies calendar routing only. The verified next draft owns its budget and payment day.
+    static func routePastExpiredConflict(
+        for month: String, at date: Date, goalIDs: Set<UUID>, protectedGoalIDs: Set<UUID>, in context: ModelContext
+    ) throws -> ExpiredConflictRoute? {
+        guard month == PlanningMonthContract.storageLabel(for: date),
+              let conflict = try completeConflict(for: month, in: context),
+              conflict.ordinaryHeads.isEmpty, conflict.ordinaryPlans.isEmpty,
+              let last = conflict.protectedDrafts.map(\.revision).max(by: { lhs, rhs in
+                  if lhs.paymentDay == rhs.paymentDay {
+                      return (lhs.revisionID?.uuidString ?? "") < (rhs.revisionID?.uuidString ?? "")
+                  }
+                  return lhs.paymentDay < rhs.paymentDay
+              }) else { return nil }
+        let nextMonth = try PlanningMonthContract.earliestProtectedDraftMonth(now: date, paymentDay: last.paymentDay)
+        guard nextMonth > month else { return nil }
+        let nextRows = try context.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == nextMonth }))
+        do {
+            let nextHead = try record(for: nextMonth, in: context)
+            if nextHead == nil && nextRows.isEmpty {
+                return ExpiredConflictRoute(lastExpiredDraft: last, nextMonth: nextMonth,
+                                            nextDraft: nil, nextOrdinaryHeadID: nil)
+            }
+            guard let nextHead, nextHead.isEvidenceFreeDraft,
+                  nextRows.allSatisfy({ $0.stateRawValue == MonthlyPlan.PlanState.draft.rawValue }) else { return nil }
+            let plans = nextRows.filter { goalIDs.contains($0.goalId) }
+            let next = try current(for: nextMonth, plans: plans, in: context)
+            if let next {
+                guard next.revisionID != nil, Set(next.goalIDs) == goalIDs,
+                      Set(next.protectedGoalIDs ?? []) == protectedGoalIDs else { return nil }
+            } else {
+                // The user may have disabled protection on the future draft after this conflict expired.
+                guard protectedGoalIDs.isEmpty, !goalIDs.isEmpty,
+                      nextHead.goalIds.count == goalIDs.count, Set(nextHead.goalIds) == goalIDs,
+                      plans.count == goalIDs.count, Set(plans.map(\.goalId)) == goalIDs,
+                      plans.allSatisfy(Self.isOrdinaryDraftPlan) else { return nil }
+            }
+            return ExpiredConflictRoute(lastExpiredDraft: last, nextMonth: nextMonth,
+                                        nextDraft: next, nextOrdinaryHeadID: next == nil ? nextHead.id : nil)
+        } catch is MonthlyPlanningError {
+            return nil
+        } catch is DraftError {
+            return nil
+        }
+    }
+
+    private static func isOrdinaryDraftPlan(_ plan: MonthlyPlan) -> Bool {
+        plan.executionRecord == nil && plan.stateRawValue == MonthlyPlan.PlanState.draft.rawValue
+            && plan.protectedPlanningContextData == nil && plan.protectedMonthlyMinimum == nil
+            && plan.protectedMonthContribution == nil && !plan.isBudgetCalculatedZero
     }
 
     /// The head declares the complete revision even if the replicas arrive independently.
@@ -236,6 +309,14 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
             if protectedIDs.contains(plan.goalId), plan.isSkipped { plan.skipThisMonth(false) }
             plan.protectedPlanningContextData = data
         }
+    }
+}
+
+extension MonthlyExecutionRecord {
+    var isEvidenceFreeDraft: Bool {
+        statusRawValue == ExecutionStatus.draft.rawValue && startedAt == nil && completedAt == nil
+            && canUndoUntil == nil && snapshot == nil && completedExecution == nil
+            && (completionEvents ?? []).isEmpty && (plans ?? []).isEmpty
     }
 }
 

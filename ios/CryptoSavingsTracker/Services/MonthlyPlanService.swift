@@ -454,7 +454,17 @@ final class MonthlyPlanService {
         var changes: [ProtectedDraftWrite] = []
         for month in months.sorted() {
             let monthRows = rowsByMonth[month] ?? []
-            let record = try ProtectedPlanningContext.record(for: month, in: modelContext)
+            let record: MonthlyExecutionRecord?
+            do {
+                record = try ProtectedPlanningContext.record(for: month, in: modelContext)
+            } catch let conflict as ProtectedPlanningContext.DraftError {
+                guard let expired = try ProtectedPlanningContext.routePastExpiredConflict(
+                    for: month, at: date, goalIDs: activeIDs, protectedGoalIDs: oldProtectedIDs, in: reader
+                ), try ProtectedPlanningContext.routePastExpiredConflict(
+                    for: month, at: date, goalIDs: activeIDs, protectedGoalIDs: oldProtectedIDs, in: modelContext
+                ) == expired else { throw conflict }
+                continue
+            }
             guard record?.status != .executing, record?.status != .closed,
                   monthRows.allSatisfy({ $0.state == .draft }) else { continue }
             if let expired = try ProtectedPlanningContext.expiredDraftHead(for: month, at: date, in: reader) {

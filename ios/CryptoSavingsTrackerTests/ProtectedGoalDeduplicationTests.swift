@@ -67,6 +67,138 @@ struct ProtectedGoalDeduplicationTests {
         #expect(try ProtectedPlanningContext.current(for: month, plans: plans, in: reader) == revision)
     }
 
+    @Test("A completed import preserves goal identities used by later drafts", arguments: [true, false], [true, false])
+    func preservesAliasesAcrossPartialImports(headFirst: Bool, aliasesAreProtected: Bool) async throws {
+        let stores = [try TestContainer.create(), try TestContainer.create()]
+        let month = "2031-01"
+        let date = try PlanningMonthContract.startDate(for: month)
+        let aliases = [UUID(), UUID()]
+        let sharedID = UUID()
+        let revisions = aliases.enumerated().map { index, aliasID in
+            ProtectedPlanningContext(
+                month: month, budget: index == 0 ? 120 : 220, currency: "EUR", paymentDay: 5,
+                goalIDs: [sharedID, aliasID], protectedGoalIDs: aliasesAreProtected ? [sharedID, aliasID] : [sharedID]
+            ).revised()
+        }
+        let expectedIDs = Set(aliases + [sharedID])
+        let service = DeduplicationService()
+
+        for (index, store) in stores.enumerated() {
+            let writer = ModelContext(store)
+            let ownGoal = makeGoal(at: date, targetAmount: 200, protectsMinimum: aliasesAreProtected)
+            ownGoal.id = aliases[index]
+            let shared = makeGoal(name: "Shared reserve", at: date, targetAmount: 500, protectsMinimum: true)
+            shared.id = sharedID
+            writer.insert(ownGoal)
+            writer.insert(shared)
+            try insertHead(for: revisions[index], in: writer)
+            try insertRows(for: revisions[index], in: writer)
+            try writer.save()
+        }
+
+        for (index, store) in stores.enumerated() {
+            let remoteIndex = 1 - index
+            let writer = ModelContext(store)
+            let remoteGoal = makeGoal(at: date, targetAmount: 200, protectsMinimum: aliasesAreProtected)
+            remoteGoal.id = aliases[remoteIndex]
+            writer.insert(remoteGoal)
+            try writer.save()
+
+            try await service.runFullDeduplication(in: writer, trigger: .completedRemoteImport)
+            let afterGoalImport = ModelContext(store)
+            let goals = try afterGoalImport.fetch(FetchDescriptor<Goal>())
+            #expect(Set(goals.map(\.id)) == expectedIDs)
+
+            let remoteRevision = revisions[remoteIndex]
+            if headFirst {
+                try insertHead(for: remoteRevision, in: writer)
+            } else {
+                try insertRows(for: remoteRevision, in: writer)
+            }
+            try writer.save()
+            try await service.runFullDeduplication(in: writer, trigger: .completedRemoteImport)
+
+            if headFirst {
+                try insertRows(for: remoteRevision, in: writer)
+            } else {
+                try insertHead(for: remoteRevision, in: writer)
+            }
+            try writer.save()
+            for _ in 1...2 {
+                try await service.runFullDeduplication(in: writer, trigger: .completedRemoteImport)
+                let reader = ModelContext(store)
+                let currentIDs = Set(try reader.fetch(FetchDescriptor<Goal>()).map(\.id))
+                let records = try reader.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+                let plans = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+                #expect(currentIDs == expectedIDs)
+                #expect(Set(records.flatMap(\.goalIds)).isSubset(of: currentIDs))
+                #expect(Set(plans.map(\.goalId)).isSubset(of: currentIDs))
+                let drafts = try #require(ProtectedPlanningContext.completeDrafts(records: records, plans: plans))
+                #expect(Set(drafts.compactMap { $0.revision.budget }) == [120, 220])
+                for draft in drafts {
+                    #expect(draft.plans.allSatisfy { $0.customAmount == draft.revision.budget })
+                }
+                #expect(throws: ProtectedPlanningContext.DraftError.self) {
+                    try ProtectedPlanningContext.record(for: month, in: reader)
+                }
+            }
+        }
+    }
+
+    enum ImportedProtection: CaseIterable {
+        case none, goalFlag, draftRow, closedSnapshot
+    }
+
+    @Test("Post-import goal repair stays active on ordinary stores with protection unavailable",
+          arguments: ImportedProtection.allCases)
+    func postImportMergesOrdinaryAliasesOnlyWithoutProtection(_ protection: ImportedProtection) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let schema = PersistenceStackFactory.schema
+        let config = ModelConfiguration(schema: schema, url: directory.appendingPathComponent("dedup.store"),
+                                        cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let writer = ModelContext(container)
+        #expect(!ProtectedMonthlyMinimumAvailability.canEnable(in: writer))
+        let month = "2031-01"
+        let date = try PlanningMonthContract.startDate(for: month)
+        let older = makeGoal(at: date, targetAmount: 100, protectsMinimum: false)
+        let newer = makeGoal(at: date, targetAmount: 200, protectsMinimum: false)
+        newer.lastModifiedDate = date.addingTimeInterval(5)
+        writer.insert(older)
+        writer.insert(newer)
+
+        let shared = makeGoal(name: "Shared reserve", at: date, targetAmount: 500, protectsMinimum: protection == .goalFlag)
+        writer.insert(shared)
+        switch protection {
+        case .none, .goalFlag:
+            break
+        case .draftRow:
+            let rowsOnly = ProtectedPlanningContext(month: month, budget: 120, currency: "EUR", paymentDay: 5,
+                                                   goalIDs: [shared.id], protectedGoalIDs: [shared.id]).revised()
+            try insertRows(for: rowsOnly, in: writer)
+        case .closedSnapshot:
+            writer.insert(CompletedExecution(
+                monthLabel: "2030-12", completedAt: date, exchangeRatesSnapshot: [:],
+                goalSnapshots: [ExecutionGoalSnapshot(
+                    goalId: shared.id, goalName: shared.name, plannedAmount: 50, currency: "EUR",
+                    flexState: "flexible", isSkipped: false, isProtected: false, protectedMonthlyMinimum: 50
+                )],
+                contributionSnapshots: []
+            ))
+        }
+        let expectedIDs = protection == .none ? Set([newer.id, shared.id]) : Set([older.id, newer.id, shared.id])
+        try writer.save()
+
+        let service = DeduplicationService()
+        for _ in 1...2 {
+            try await service.runFullDeduplication(in: writer, trigger: .completedRemoteImport)
+            let reader = ModelContext(container)
+            #expect(Set(try reader.fetch(FetchDescriptor<Goal>()).map(\.id)) == expectedIDs)
+        }
+    }
+
     enum ImmutableReference: CaseIterable {
         case closedMonth
         case cashPlanning
@@ -130,12 +262,29 @@ struct ProtectedGoalDeduplicationTests {
         }
     }
 
-    private func makeGoal(at date: Date, targetAmount: Double, protectsMinimum: Bool) -> Goal {
-        let goal = Goal(name: "Reserve", currency: "EUR", targetAmount: targetAmount,
+    private func makeGoal(name: String = "Reserve", at date: Date, targetAmount: Double, protectsMinimum: Bool) -> Goal {
+        let goal = Goal(name: name, currency: "EUR", targetAmount: targetAmount,
                         deadline: date.addingTimeInterval(25 * 86_400), startDate: date)
         goal.lastModifiedDate = date
         goal.protectsMonthlyMinimum = protectsMinimum
         return goal
+    }
+
+    private func insertHead(for revision: ProtectedPlanningContext, in context: ModelContext) throws {
+        let record = MonthlyExecutionRecord(monthLabel: revision.month, goalIds: revision.goalIDs)
+        record.protectedDraftContextData = try revision.encoded()
+        context.insert(record)
+    }
+
+    private func insertRows(for revision: ProtectedPlanningContext, in context: ModelContext) throws {
+        let data = try revision.encoded()
+        for goalID in revision.goalIDs {
+            let plan = MonthlyPlan(goalId: goalID, monthLabel: revision.month, requiredMonthly: 100,
+                                   remainingAmount: 200, monthsRemaining: 1, currency: "EUR")
+            plan.customAmount = revision.budget
+            plan.protectedPlanningContextData = data
+            context.insert(plan)
+        }
     }
 
     private func makeDraft(

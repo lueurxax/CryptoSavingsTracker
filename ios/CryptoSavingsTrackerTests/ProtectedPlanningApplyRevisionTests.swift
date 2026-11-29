@@ -163,6 +163,191 @@ final class ProtectedPlanningApplyRevisionTests: XCTestCase {
         XCTAssertEqual(try ProtectedPlanningContext.current(for: month, plans: [applied], in: after)?.budget, 20)
     }
 
+    func testApplyRejectsAChangedRateUsedToValueTheGoalBeforeSaving() async throws {
+        let fixture = try makeFinancialDraft(target: 20, available: 10, assetCurrency: "ETH", budget: 10)
+        var salary = CashFlowRevision(kind: .salary, status: .recorded)
+        salary.allocationDeltas = [CashFlowAllocationDelta(
+            assetID: fixture.asset.id, goalID: fixture.goal.id, amount: 10, date: fixture.beforeMonth
+        )]
+        try CashFlowLedger(context: fixture.context).commit(salary)
+        XCTAssertEqual(fixture.goal.allocationBreakdown.first?.amount, 10)
+
+        let rates = ApplyFixtureRates()
+        let goalCalculator = GoalCalculationService(
+            exchangeRateService: rates, tatumService: DIContainer.shared.tatumService
+        )
+        let service = PlanningMutationService(
+            modelContext: fixture.context, exchangeRateService: rates,
+            accessGuard: DIContainer.shared.familyShareAccessGuard, now: { fixture.now },
+            currentTotalResult: { await goalCalculator.getCurrentTotalResult(for: $0) }
+        )
+        let preview = try fixture.previewForRemainingAmount(10)
+        var reachedCommit = false
+        do {
+            try await service.applyBudgetPlan(preview, currentPlans: [fixture.plan], budgetCurrency: "EUR") {
+                reachedCommit = true
+                rates.marketRate = 0.5
+                return true
+            }
+            XCTFail("Apply persisted a plan based on the previous ETH/EUR valuation")
+        } catch PersistenceMutationError.validationFailed {
+            XCTAssertTrue(reachedCommit)
+        }
+        try fixture.assertDraftUnchanged()
+
+        let refreshed = try fixture.previewForRemainingAmount(15)
+        try await service.applyBudgetPlan(refreshed, currentPlans: [fixture.plan], budgetCurrency: "EUR") { true }
+        XCTAssertEqual(fixture.plan.budgetSuggestedAmount, 15)
+    }
+
+    func testApplyRejectsAnInterveningCorrectionToTheContributionDate() async throws {
+        let fixture = try makeFinancialDraft(target: 100, available: 30, assetCurrency: "EUR", budget: 70)
+        fixture.context.insert(AssetAllocation(asset: fixture.asset, goal: fixture.goal, amount: 30))
+        fixture.context.insert(AllocationHistory(asset: fixture.asset, goal: fixture.goal, amount: 0,
+                                                 timestamp: fixture.monthStart.addingTimeInterval(-4 * 86_400)))
+        let history = AllocationHistory(asset: fixture.asset, goal: fixture.goal, amount: 30,
+                                        timestamp: fixture.beforeMonth)
+        fixture.context.insert(history)
+        try fixture.context.save()
+        let historyID = history.id
+        let rates = ApplyFixtureRates()
+        let calculator = BudgetCalculatorService(exchangeRateService: rates, now: { fixture.now })
+        let service = PlanningMutationService(
+            modelContext: fixture.context, exchangeRateService: rates,
+            accessGuard: DIContainer.shared.familyShareAccessGuard, now: { fixture.now }
+        )
+        let stale = await fixture.realPreview(budget: 70, goal: fixture.goal, plan: fixture.plan, calculator: calculator)
+        let preview = try XCTUnwrap(stale.plan)
+        XCTAssertEqual(preview.schedule.first?.contributions.first?.creditedInGoalCurrency, 0)
+
+        var correctedHistory = false
+        do {
+            try await service.applyBudgetPlan(preview, currentPlans: [fixture.plan], budgetCurrency: "EUR") {
+                do {
+                    let writer = ModelContext(fixture.container)
+                    let corrected = try XCTUnwrap(writer.fetch(FetchDescriptor<AllocationHistory>()).first { $0.id == historyID })
+                    corrected.timestamp = fixture.monthStart.addingTimeInterval(3_600)
+                    try writer.save()
+                    correctedHistory = true
+                    return true
+                } catch {
+                    XCTFail("Could not save the history correction: \(error)")
+                    return false
+                }
+            }
+            XCTFail("Apply persisted a plan based on the previous contribution date")
+        } catch PersistenceMutationError.validationFailed {
+            XCTAssertTrue(correctedHistory)
+        }
+        try fixture.assertDraftUnchanged()
+
+        let reader = ModelContext(fixture.container)
+        let actualGoal = try XCTUnwrap(reader.fetch(FetchDescriptor<Goal>()).first)
+        let actualPlan = try XCTUnwrap(reader.fetch(FetchDescriptor<MonthlyPlan>()).first)
+        let staleBudget = await fixture.realPreview(budget: 70, goal: actualGoal, plan: actualPlan, calculator: calculator)
+        XCTAssertEqual(staleBudget.state, .blockedInfeasible)
+        let updated = await fixture.realPreview(budget: 100, goal: actualGoal, plan: actualPlan, calculator: calculator)
+        let updatedPreview = try XCTUnwrap(updated.plan)
+        XCTAssertEqual(updatedPreview.schedule.first?.contributions.first?.creditedInGoalCurrency, 30)
+        let refreshedService = PlanningMutationService(
+            modelContext: reader, exchangeRateService: rates,
+            accessGuard: DIContainer.shared.familyShareAccessGuard, now: { fixture.now }
+        )
+        try await refreshedService.applyBudgetPlan(updatedPreview, currentPlans: [actualPlan], budgetCurrency: "EUR") { true }
+        XCTAssertEqual(actualPlan.protectedMonthContribution, 30)
+    }
+
+    private func makeFinancialDraft(
+        target: Double, available: Double, assetCurrency: String, budget: Double
+    ) throws -> FinancialDraft {
+        let schema = PersistenceStackFactory.schema
+        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [configuration])
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let beforeMonth = start.addingTimeInterval(-86_400)
+        let goal = Goal(name: "Reserve", currency: "EUR", targetAmount: target,
+                        deadline: start.addingTimeInterval(5 * 86_400), startDate: start)
+        goal.protectsMonthlyMinimum = true
+        let asset = Asset(currency: assetCurrency)
+        let plan = MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: budget,
+                               remainingAmount: budget, monthsRemaining: 1, currency: "EUR")
+        let head = MonthlyExecutionRecord(monthLabel: month, goalIds: [goal.id])
+        let revision = ProtectedPlanningContext(month: month, budget: budget, currency: "EUR", paymentDay: 5,
+                                               goalIDs: [goal.id], protectedGoalIDs: [goal.id]).revised()
+        let context = container.mainContext
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(Transaction(amount: available, asset: asset, date: beforeMonth))
+        context.insert(plan)
+        context.insert(head)
+        try revision.store(on: [plan], record: head)
+        try context.save()
+        return FinancialDraft(container: container, monthStart: start, goal: goal, asset: asset, plan: plan, revision: revision)
+    }
+
+    @MainActor
+    private struct FinancialDraft {
+        let container: ModelContainer
+        let monthStart: Date
+        let goal: Goal
+        let asset: Asset
+        let plan: MonthlyPlan
+        let revision: ProtectedPlanningContext
+
+        var context: ModelContext { container.mainContext }
+        var beforeMonth: Date { monthStart.addingTimeInterval(-86_400) }
+        var now: Date { monthStart.addingTimeInterval(10_800) }
+
+        func previewForRemainingAmount(_ amount: Double) throws -> BudgetCalculatorPlan {
+            let paymentDate = try PlanningMonthContract.nextPaymentDate(in: revision.month, paymentDay: 5, now: now)
+            let contribution = GoalContribution(goalId: goal.id, goalName: goal.name, amount: amount,
+                                                runningTotal: amount, amountInGoalCurrency: amount, protectedMinimum: amount)
+            let proposed = ProtectedPlanningContext(month: revision.month, budget: amount, currency: "EUR", paymentDay: 5,
+                                                   goalIDs: [goal.id], protectedGoalIDs: [goal.id])
+            return BudgetCalculatorPlan(
+                monthlyBudget: amount, currency: "EUR",
+                schedule: [ScheduledPayment(paymentDate: paymentDate, paymentNumber: 1, contributions: [contribution])],
+                isLeveled: false, minimumRequired: amount, rateSnapshotId: "valuation-test", rateSnapshotTimestamp: now,
+                sourceStateSignature: BudgetSnapshotIdentity.sourceStateSignature(goals: [goal], remainingByGoal: [goal.id: amount]),
+                protectedPlanningContext: proposed, sourceProtectedPlanningContext: revision,
+                sourceProtectedDraftInputSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: [plan])
+            )
+        }
+
+        func realPreview(
+            budget: Decimal, goal: Goal, plan: MonthlyPlan, calculator: BudgetCalculatorService
+        ) async -> BudgetComputationResult {
+            await calculator.computeBudgetSnapshot(
+                requestId: UUID(), goals: [goal], enteredBudget: MoneyQuantizer.normalize(budget, currency: "EUR", mode: .halfUp),
+                goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: revision.month, paymentDay: revision.paymentDay,
+                sourceProtectedPlanningContext: revision,
+                sourceProtectedDraftInputSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: [plan])
+            )
+        }
+
+        func assertDraftUnchanged() throws {
+            let reader = ModelContext(container)
+            let stored = try XCTUnwrap(reader.fetch(FetchDescriptor<MonthlyPlan>()).first)
+            XCTAssertEqual(try ProtectedPlanningContext.current(for: revision.month, plans: [stored], in: reader), revision)
+            XCTAssertNil(stored.budgetSuggestedAmount)
+            XCTAssertNil(stored.protectedMonthContribution)
+        }
+    }
+
+    private final class ApplyFixtureRates: ExchangeRateServiceProtocol {
+        var marketRate: Double = 1
+
+        func fetchRate(from: String, to: String) async throws -> Double { from == to ? 1 : marketRate }
+        func hasValidConfiguration() -> Bool { true }
+        func setOfflineMode(_ offline: Bool) {}
+        func refreshRatesIfStale() async {}
+
+        func rateSnapshotEvidence(from: String, to: String) -> ExchangeRateSnapshotEvidence? {
+            ExchangeRateSnapshotEvidence(from: from, to: to, rate: from == to ? 1 : marketRate, timestamp: nil)
+        }
+    }
+
     func testFailedSaveRollsBackTheLegacyHeadUpgradeAndPlanAmounts() async throws {
         let fixture = try makeDraft()
         let preview = try await fixture.preview()

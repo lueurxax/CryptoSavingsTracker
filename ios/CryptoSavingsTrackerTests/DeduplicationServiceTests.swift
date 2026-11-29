@@ -272,6 +272,45 @@ struct DeduplicationServiceTests {
         }
     }
 
+    @Test("A complete protected draft and an empty ordinary head with another roster report a conflict")
+    func protectedDraftDedupReportsDifferentOrdinaryRosterOnceItsGoalsArrive() async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let service = makeService()
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let reserve = Goal(name: "Reserve", currency: "EUR", targetAmount: 200, deadline: start, startDate: start)
+        let additional = Goal(name: "Additional", currency: "EUR", targetAmount: 100,
+                              deadline: start, startDate: start)
+        reserve.protectsMonthlyMinimum = true
+        let protected = try protectedDraft(month: month, goals: [reserve.id], budget: 120, createdAt: start)
+        let ordinary = MonthlyExecutionRecord(monthLabel: month, goalIds: [reserve.id, additional.id])
+        context.insert(reserve)
+        context.insert(ordinary)
+        context.insert(protected.record)
+        protected.rows.forEach(context.insert)
+        try context.save()
+
+        try await service.runFullDeduplication(in: context)
+        let partial = ModelContext(container)
+        #expect(try partial.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 2)
+        #expect(throws: MonthlyPlanningError.self) {
+            try ProtectedPlanningContext.record(for: month, in: partial)
+        }
+
+        context.insert(additional)
+        try context.save()
+        for _ in 0..<2 {
+            try await service.runFullDeduplication(in: context)
+            let reader = ModelContext(container)
+            #expect(try reader.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 2)
+            #expect(try reader.fetchCount(FetchDescriptor<MonthlyPlan>()) == 1)
+            #expect(throws: ProtectedPlanningContext.DraftError.self) {
+                try ProtectedPlanningContext.record(for: month, in: reader)
+            }
+        }
+    }
+
     @Test("A fully delivered draft cannot be discarded before its goals arrive")
     func protectedDraftDedupWaitsForGoalsFromEveryRevision() async throws {
         let container = try TestContainer.create()

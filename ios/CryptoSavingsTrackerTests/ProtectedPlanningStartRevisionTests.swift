@@ -342,6 +342,92 @@ struct ProtectedPlanningStartRevisionTests {
         #expect(records.allSatisfy { $0.status == .draft })
     }
 
+    enum UpcomingDraft: CaseIterable { case complete, absent, partial }
+
+    @Test(arguments: [4, 7], UpcomingDraft.allCases)
+    func routesPastExpiredConflictOnlyWhenNextDraftIsCompleteOrAbsent(
+        secondPaymentDay: Int, upcomingDraft: UpcomingDraft
+    ) throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let january = "2031-01"
+        let february = "2031-02"
+        let start = try PlanningMonthContract.startDate(for: january)
+        let now = start.addingTimeInterval(5 * 86_400)
+        let goals = ["Reserve A", "Reserve B"].map { name in
+            Goal(name: name, currency: "EUR", targetAmount: 100,
+                 deadline: start.addingTimeInterval(60 * 86_400), startDate: start)
+        }
+        let first = try #require(goals.first)
+        let second = try #require(goals.last)
+        first.protectsMonthlyMinimum = true
+        goals.forEach(context.insert)
+        let goalIDs = goals.map(\.id)
+
+        var drafts = [(january, 5, [first.id]), (january, secondPaymentDay, [second.id])]
+        if upcomingDraft != .absent { drafts.append((february, 5, [first.id])) }
+        let heads = try drafts.map { month, day, protectedIDs in
+            let plans = goals.map { goal in
+                MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: 100,
+                            remainingAmount: 100, monthsRemaining: 1, currency: "EUR")
+            }
+            let record = MonthlyExecutionRecord(monthLabel: month, goalIds: goalIDs)
+            context.insert(record)
+            let revision = ProtectedPlanningContext(month: month, budget: 200, currency: "EUR", paymentDay: day,
+                                                   goalIDs: goalIDs, protectedGoalIDs: protectedIDs).revised()
+            try revision.store(on: plans, record: record)
+            if month == february && upcomingDraft == .partial {
+                context.insert(try #require(plans.first))
+            } else {
+                plans.forEach(context.insert)
+            }
+            return record
+        }
+        try context.save()
+
+        let viewModel = MonthlyPlanningViewModel(modelContext: context, exchangeRateService: MockExchangeRateService(),
+                                                now: { now }, configureObservers: false)
+        let state = try viewModel.resolveCycleState(records: heads, goals: goals)
+        if secondPaymentDay < 6 && upcomingDraft != .partial {
+            #expect(state == .planning(month: february, source: .nextPaymentMonth))
+        } else {
+            #expect(state == .conflict(month: january, reason: .protectedDraftConflict))
+        }
+        let reader = ModelContext(container)
+        #expect(try reader.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == (upcomingDraft == .absent ? 2 : 3))
+        let upcomingRows: Int
+        switch upcomingDraft {
+        case .complete: upcomingRows = 2
+        case .partial: upcomingRows = 1
+        case .absent: upcomingRows = 0
+        }
+        #expect(try reader.fetchCount(FetchDescriptor<MonthlyPlan>()) == 4 + upcomingRows)
+        #expect(heads.allSatisfy { $0.status == .draft })
+
+        guard upcomingDraft == .complete else { return }
+        let originalJanuary = Set(heads.filter { $0.monthLabel == january }.compactMap(\.protectedDraftContextData))
+        first.protectsMonthlyMinimum = false
+        if secondPaymentDay < 6 {
+            let changes = try MonthlyPlanService.stageProtectedGoalChange(
+                for: first, wasProtected: true, in: context, at: now
+            )
+            #expect(changes.count == 1)
+            for change in changes { try change.install(in: context) }
+            try context.save()
+            let installed = try ModelContext(container).fetch(FetchDescriptor<MonthlyExecutionRecord>())
+            #expect(Set(installed.filter { $0.monthLabel == january }.compactMap(\.protectedDraftContextData))
+                == originalJanuary)
+            let upcoming = try #require(installed.first { $0.monthLabel == february })
+            #expect(upcoming.protectedDraftContextData == nil)
+            #expect(try viewModel.resolveCycleState(records: heads, goals: goals)
+                == .planning(month: february, source: .nextPaymentMonth))
+        } else {
+            #expect(throws: ProtectedPlanningContext.DraftError.self) {
+                try MonthlyPlanService.stageProtectedGoalChange(for: first, wasProtected: true, in: context, at: now)
+            }
+        }
+    }
+
     @Test func headRequiresEveryReplicaToHaveTheSameRevision() throws {
         let container = try TestContainer.create()
         let context = container.mainContext

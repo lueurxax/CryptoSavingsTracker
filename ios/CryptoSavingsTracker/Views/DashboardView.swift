@@ -448,10 +448,18 @@ struct DashboardView: View {
 
     private func budgetDraftContext(for month: String, goals: [Goal], at date: Date) throws -> ProtectedPlanningContext? {
         guard let modelContext = goals.first?.modelContext else { return nil }
-        if let expired = try ProtectedPlanningContext.expiredDraftHead(for: month, at: date, in: modelContext) {
-            return expired
-        }
         let goalIDs = Set(goals.map(\.id))
+        do {
+            if let expired = try ProtectedPlanningContext.expiredDraftHead(for: month, at: date, in: modelContext) {
+                return expired
+            }
+        } catch let conflict as ProtectedPlanningContext.DraftError {
+            guard let route = try ProtectedPlanningContext.routePastExpiredConflict(
+                for: month, at: date, goalIDs: goalIDs,
+                protectedGoalIDs: Set(goals.filter(\.protectsMonthlyMinimum).map(\.id)), in: modelContext
+            ) else { throw conflict }
+            return route.lastExpiredDraft
+        }
         let plans = budgetDraftPlans.filter {
             $0.monthLabel == month && $0.state == .draft && goalIDs.contains($0.goalId)
         }

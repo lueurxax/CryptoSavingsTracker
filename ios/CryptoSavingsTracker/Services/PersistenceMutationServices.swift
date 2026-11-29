@@ -631,10 +631,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             [UUID]
         ) throws -> [MonthlyPlan])? = nil,
         now: @escaping () -> Date = Date.init,
-        currentTotalResult: @escaping (Goal) async -> GoalCurrentTotalResult = {
-            goal in
-            await GoalCalculationService.getCurrentTotalResult(for: goal)
-        },
+        currentTotalResult: ((Goal) async -> GoalCurrentTotalResult)? = nil,
         rateSnapshotTTL: TimeInterval = 300
     ) {
         self.modelContext = modelContext
@@ -653,7 +650,10 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             return try context.fetch(descriptor)
         }
         self.now = now
-        self.currentTotalResult = currentTotalResult
+        let goalCalculator = GoalCalculationService(
+            exchangeRateService: exchangeRateService, tatumService: DIContainer.shared.tatumService
+        )
+        self.currentTotalResult = currentTotalResult ?? { await goalCalculator.getCurrentTotalResult(for: $0) }
         self.rateSnapshotTTL = rateSnapshotTTL
     }
 
@@ -905,7 +905,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
         } else {
             protectedBinding = nil
         }
-        let validatedSourceFingerprint = try await validateBudgetSourceState(
+        let validatedSource = try await validateBudgetSourceState(
             plan,
             currentPlans: currentPlans
         )
@@ -915,34 +915,35 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             let expectedPayment = try PlanningMonthContract.nextPaymentDate(
                 in: context.month, paymentDay: context.paymentDay, now: referenceDate
             )
+            let calculator = ExecutionProgressCalculator(modelContext: modelContext, exchangeRateService: exchangeRateService)
+            let credits: ExecutionProgressCalculator.PlanningMonthCredits?
             if let first = plan.schedule.first,
                PlanningMonthContract.storageLabel(for: expectedPayment) == context.month,
                PlanningMonthContract.storageLabel(for: referenceDate) == context.month {
-                let ids = Set(context.goalIDs)
-                let goals = try modelContext.fetch(FetchDescriptor<Goal>()).filter { ids.contains($0.id) }
-                let calculator = ExecutionProgressCalculator(
-                    modelContext: modelContext, exchangeRateService: exchangeRateService
-                )
-                let credits = try await calculator.contributionTotalsInGoalCurrency(
-                    for: goals, monthLabel: context.month, through: referenceDate
+                let snapshot = try await calculator.planningMonthCredits(
+                    for: validatedSource.goals, monthLabel: context.month, through: referenceDate
                 )
                 let rows = Dictionary(uniqueKeysWithValues: first.contributions.map { ($0.goalId, $0) })
-                guard goals.allSatisfy({ goal in
+                guard validatedSource.goals.allSatisfy({ goal in
                     let credit = MoneyQuantizer.normalize(
-                        ProtectedMonthlyBudget.decimal(max(0, credits[goal.id] ?? 0)), currency: goal.currency, mode: .halfUp
+                        ProtectedMonthlyBudget.decimal(max(0, snapshot.totals[goal.id] ?? 0)),
+                        currency: goal.currency, mode: .halfUp
                     )
                     return credit.doubleValue == (rows[goal.id]?.creditedInGoalCurrency ?? 0)
                 }) else {
                     throw budgetSourceDriftError()
                 }
+                credits = snapshot
+            } else {
+                credits = nil
             }
+            guard validateBeforeCommit() else { throw budgetSourceDriftError() }
             let commitDate = now()
             let commitMonth = PlanningMonthContract.storageLabel(for: commitDate)
             let commitPayment = try PlanningMonthContract.nextPaymentDate(
                 in: context.month, paymentDay: context.paymentDay, now: commitDate
             )
-            guard validateBeforeCommit(),
-                  currentPlans.allSatisfy({ $0.state == .draft && $0.monthLabel == context.month }),
+            guard currentPlans.allSatisfy({ $0.state == .draft && $0.monthLabel == context.month }),
                   context.month >= commitMonth,
                   commitMonth == PlanningMonthContract.storageLabel(for: referenceDate),
                   commitPayment == expectedPayment,
@@ -951,10 +952,17 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
                   (0..<rateSnapshotTTL).contains(commitDate.timeIntervalSince(snapshotTimestamp)),
                   (try? ProtectedPlanningContext.current(for: context.month, plans: currentPlans, in: modelContext)) == source,
                   BudgetSnapshotIdentity.protectedDraftInputSignature(plans: currentPlans) == sourceInputs,
-                  try budgetSourceFingerprint(currentPlans: currentPlans) == validatedSourceFingerprint,
+                  try budgetSourceFingerprint(currentPlans: currentPlans) == validatedSource.fingerprint,
                   try protectedSourceIsDurable(
-                      source, proposed: context, draftInputs: sourceInputs, fingerprint: validatedSourceFingerprint
-                  )
+                      source, proposed: context, draftInputs: sourceInputs, validation: validatedSource,
+                      credits: credits, at: commitDate
+                  ),
+                  try credits.map({
+                      try calculator.planningMonthCreditsAreCurrent(
+                          $0, for: validatedSource.goals, monthLabel: context.month, through: commitDate
+                      )
+                  }) ?? true,
+                  validatedSource.financialInputs.isCurrent(for: validatedSource.goals, using: exchangeRateService)
             else {
                 throw budgetSourceDriftError()
             }
@@ -1038,7 +1046,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
         let mutationSnapshots = plansToMutate.map(PlanningBudgetPlanMutationSnapshot.init)
 
         guard try budgetSourceFingerprint(currentPlans: currentPlans)
-            == validatedSourceFingerprint,
+            == validatedSource.fingerprint,
             try ordinaryBudgetSourceIsDurable(for: currentPlans.first?.monthLabel)
         else {
             throw budgetSourceDriftError()
@@ -1074,7 +1082,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
     private func validateBudgetSourceState(
         _ plan: BudgetCalculatorPlan,
         currentPlans: [MonthlyPlan]
-    ) async throws -> PlanningBudgetSourceFingerprint {
+    ) async throws -> ValidatedPlanningBudgetSource {
         guard let expectedSignature = plan.sourceStateSignature,
               !expectedSignature.isEmpty else {
             throw PersistenceMutationError.validationFailed(
@@ -1113,6 +1121,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
         }
 
         var remainingByGoal: [UUID: Double] = [:]
+        var financialInputs: [UUID: GoalFinancialInputEvidence] = [:]
         for goal in sourceGoals {
             let totalResult = await currentTotalResult(goal)
             guard totalResult.isComplete else {
@@ -1121,6 +1130,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
                 )
             }
             remainingByGoal[goal.id] = max(0, goal.targetAmount - totalResult.total)
+            financialInputs[goal.id] = totalResult.financialInputEvidence
         }
 
         guard try budgetSourceFingerprint(currentPlans: currentPlans)
@@ -1138,14 +1148,19 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
                 "Goals or balances changed after this budget preview was calculated. Refresh it before applying."
             )
         }
-        return sourceFingerprint
+        return ValidatedPlanningBudgetSource(
+            fingerprint: sourceFingerprint, goals: sourceGoals,
+            financialInputs: ProtectedDraftFinancialInputs(goals: financialInputs, rates: [])
+        )
     }
 
     private func protectedSourceIsDurable(
         _ source: ProtectedPlanningContext,
         proposed: ProtectedPlanningContext,
         draftInputs: String,
-        fingerprint: PlanningBudgetSourceFingerprint
+        validation: ValidatedPlanningBudgetSource,
+        credits: ExecutionProgressCalculator.PlanningMonthCredits?,
+        at date: Date
     ) throws -> Bool {
         let durable = ModelContext(modelContext.container)
         let month = source.month
@@ -1156,8 +1171,14 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
         let rows = try durable.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == month }))
             .filter { activeIDs.contains($0.goalId) }
         guard (try? ProtectedPlanningContext.current(for: month, plans: rows, in: durable)) == source,
-              BudgetSnapshotIdentity.protectedDraftInputSignature(plans: rows) == draftInputs else { return false }
-        return try budgetSourceFingerprint(currentPlans: rows, in: durable) == fingerprint
+              BudgetSnapshotIdentity.protectedDraftInputSignature(plans: rows) == draftInputs,
+              try budgetSourceFingerprint(currentPlans: rows, in: durable) == validation.fingerprint else { return false }
+        if let credits {
+            let calculator = ExecutionProgressCalculator(modelContext: durable, exchangeRateService: exchangeRateService)
+            guard try calculator.planningMonthCreditsAreCurrent(credits, for: activeGoals, monthLabel: month, through: date)
+            else { return false }
+        }
+        return validation.financialInputs.isCurrent(for: activeGoals, using: exchangeRateService)
     }
 
     private func ordinaryBudgetSourceIsDurable(for month: String?) throws -> Bool {
@@ -1272,6 +1293,12 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             ]
         )
     }
+}
+
+private struct ValidatedPlanningBudgetSource {
+    let fingerprint: PlanningBudgetSourceFingerprint
+    let goals: [Goal]
+    let financialInputs: ProtectedDraftFinancialInputs
 }
 
 private struct PlanningBudgetSourceFingerprint: Equatable {

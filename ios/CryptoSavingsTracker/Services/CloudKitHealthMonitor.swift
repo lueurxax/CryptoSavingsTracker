@@ -58,7 +58,9 @@ final class CloudKitHealthMonitor: ObservableObject {
     init(
         postSyncDeduplication: @escaping @MainActor () async throws -> Void = {
             let context = PersistenceController.shared.activeMainContext
-            try await DIContainer.shared.deduplicationService.runFullDeduplication(in: context)
+            try await DIContainer.shared.deduplicationService.runFullDeduplication(
+                in: context, trigger: .completedRemoteImport
+            )
         }
     ) {
         self.postSyncDeduplication = postSyncDeduplication

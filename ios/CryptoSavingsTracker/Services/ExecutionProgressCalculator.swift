@@ -35,6 +35,12 @@ final class ExecutionProgressCalculator {
         let assetDelta: Double
     }
 
+    struct PlanningMonthCredits {
+        let totals: [UUID: Double]
+        let events: [DerivedEvent]
+        let rates: [ExchangeRateSnapshotEvidence]
+    }
+
     private let modelContext: ModelContext
     private let exchangeRateService: ExchangeRateServiceProtocol
 
@@ -75,7 +81,20 @@ final class ExecutionProgressCalculator {
         for goals: [Goal], monthLabel: String, through end: Date
     ) async throws -> [UUID: Double] {
         let events = try planningMonthEvents(for: goals, monthLabel: monthLabel, end: end)
-        return try await contributionTotalsInGoalCurrency(for: events)
+        return try await convertedContributionTotals(for: events).totals
+    }
+
+    func planningMonthCredits(for goals: [Goal], monthLabel: String, through end: Date) async throws -> PlanningMonthCredits {
+        let events = try planningMonthEvents(for: goals, monthLabel: monthLabel, end: end)
+        let (totals, rates) = try await convertedContributionTotals(for: events, captureRateSnapshots: true)
+        return PlanningMonthCredits(totals: totals, events: events, rates: rates)
+    }
+
+    func planningMonthCreditsAreCurrent(
+        _ credits: PlanningMonthCredits, for goals: [Goal], monthLabel: String, through end: Date
+    ) throws -> Bool {
+        try planningMonthEvents(for: goals, monthLabel: monthLabel, end: end) == credits.events
+            && credits.rates.allSatisfy { exchangeRateService.rateSnapshotEvidence(from: $0.from, to: $0.to) == $0 }
     }
 
     func eventsBeforeStart(
@@ -300,7 +319,7 @@ final class ExecutionProgressCalculator {
 
     func contributionTotalsInGoalCurrency(for record: MonthlyExecutionRecord, end: Date) async throws -> [UUID: Double] {
         let events = try derivedEvents(for: record, end: end)
-        var totals = try await contributionTotalsInGoalCurrency(for: events)
+        var totals = try await convertedContributionTotals(for: events).totals
         for snapshot in record.snapshot?.goalSnapshots ?? [] {
             let savedEvents = snapshot.contributionsAtGoalDeparture ?? snapshot.preStartContributions ?? []
             for event in savedEvents {
@@ -310,8 +329,10 @@ final class ExecutionProgressCalculator {
         return totals
     }
 
-    private func contributionTotalsInGoalCurrency(for events: [DerivedEvent]) async throws -> [UUID: Double] {
-        guard !events.isEmpty else { return [:] }
+    private func convertedContributionTotals(
+        for events: [DerivedEvent], captureRateSnapshots: Bool = false
+    ) async throws -> (totals: [UUID: Double], rates: [ExchangeRateSnapshotEvidence]) {
+        guard !events.isEmpty else { return ([:], []) }
 
         // Net deltas per (goal, assetCurrency) in asset currency.
         var netByGoalByAssetCurrency: [UUID: [String: Double]] = [:]
@@ -325,6 +346,7 @@ final class ExecutionProgressCalculator {
         totals.reserveCapacity(netByGoalByAssetCurrency.count)
 
         var rateCache: [String: Double] = [:]
+        var snapshots: [String: ExchangeRateSnapshotEvidence] = [:]
 
         for (goalId, byAssetCurrency) in netByGoalByAssetCurrency {
             guard let goalCurrency = goalCurrencyByGoalId[goalId] else { continue }
@@ -334,12 +356,22 @@ final class ExecutionProgressCalculator {
                 guard abs(assetDelta) > contributionEpsilon(for: assetCurrency) else { continue }
                 let rate = try await conversionRate(from: assetCurrency, to: goalCurrency, cache: &rateCache)
                 total += assetDelta * rate
+                if captureRateSnapshots, assetCurrency.uppercased() != goalCurrency.uppercased() {
+                    let key = "\(assetCurrency.uppercased())->\(goalCurrency.uppercased())"
+                    if snapshots[key] == nil {
+                        guard let snapshot = exchangeRateService.rateSnapshotEvidence(from: assetCurrency, to: goalCurrency),
+                              snapshot.rate == rate.bitPattern else {
+                            throw CalculationError.exchangeRateUnavailable(from: assetCurrency, to: goalCurrency)
+                        }
+                        snapshots[key] = snapshot
+                    }
+                }
             }
 
             totals[goalId] = total
         }
 
-        return totals
+        return (totals, Array(snapshots.values))
     }
 
     func contributionSnapshots(
