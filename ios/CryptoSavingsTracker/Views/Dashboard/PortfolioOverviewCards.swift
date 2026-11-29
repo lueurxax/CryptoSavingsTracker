@@ -1,10 +1,17 @@
 import SwiftUI
 
 struct PortfolioSummaryCard: View {
-    let portfolioTotal: Double?
+    let portfolioTotal: DashboardDisplayAmount?
     let displayCurrency: String
     let goalCount: Int
     let isLoading: Bool
+    #if REVOLUT_SANDBOX
+    var bankCombinedIncomplete = false
+
+    var confirmedAmountLabel: String? {
+        portfolioTotal?.formatted(.currency(code: displayCurrency))
+    }
+    #endif
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -65,6 +72,9 @@ struct PortfolioSummaryCard: View {
     private var balance: some View {
         if let portfolioTotal {
             Text(portfolioTotal, format: .currency(code: displayCurrency))
+                #if REVOLUT_SANDBOX
+                .accessibilityLabel(Text(verbatim: confirmedAmountLabel ?? ""))
+                #endif
                 #if os(macOS)
                 .designSystemAmount(.title2.weight(.semibold))
                 #else
@@ -72,7 +82,12 @@ struct PortfolioSummaryCard: View {
                 #endif
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            Text(isLoading ? "Updating balances..." : "Balance unavailable")
+            #if REVOLUT_SANDBOX
+            let missing = bankCombinedIncomplete ? "Combined total in \(displayCurrency.uppercased()) is incomplete." : "Balance unavailable"
+            #else
+            let missing = "Balance unavailable"
+            #endif
+            Text(isLoading ? "Updating balances..." : missing)
                 .font(.headline)
                 .foregroundStyle(
                     isLoading ? DesignSystemColors.secondaryText(colorScheme) : DesignSystemColors.warning(colorScheme)
@@ -109,9 +124,13 @@ struct GoalOverviewRow: View {
 
     private var status: PortfolioGoalStatus {
         guard let snapshot else { return .updating }
-        guard snapshot.calculationResult.isComplete else { return .unavailable }
+        guard let currentTotal = snapshot.currentTotal else { return .unavailable }
+        #if REVOLUT_SANDBOX
+        if goal.allocatedAssets.isEmpty && snapshot.calculationResult.revolutFunding == nil { return .needsAsset }
+        #else
         if goal.allocatedAssets.isEmpty { return .needsAsset }
-        if snapshot.calculationResult.total <= 0 { return .needsContribution }
+        #endif
+        if currentTotal <= 0 { return .needsContribution }
         return goal.daysRemaining <= 14 ? .deadlineSoon : .tracking
     }
 
@@ -124,6 +143,9 @@ struct GoalOverviewRow: View {
         if let currentTotal = snapshot?.currentTotal {
             parts.append("\(currentTotal.formatted(.currency(code: goal.currency))) saved")
         }
+        #if REVOLUT_SANDBOX
+        if let partial = nativeOnlyLabel { parts += ["Combined balance incomplete", partial] }
+        #endif
         parts.append("Target \(target)")
         if let progress = snapshot?.progress, progress.isFinite {
             let percent = min(max(progress, 0), 1)
@@ -135,6 +157,13 @@ struct GoalOverviewRow: View {
         parts.append("Deadline \(goal.deadline.formatted(.dateTime.month().day().year()))")
         return parts.joined(separator: ", ")
     }
+
+    #if REVOLUT_SANDBOX
+    private var nativeOnlyLabel: String? {
+        guard let snapshot, snapshot.currentTotal == nil, let native = snapshot.calculationResult.revolutFunding else { return nil }
+        return "Revolut-funded \(native.label)"
+    }
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -180,7 +209,13 @@ struct GoalOverviewRow: View {
                         Text(currentTotal, format: .currency(code: goal.currency))
                             .designSystemAmount(.subheadline.weight(.semibold))
                     } else {
-                        Text(snapshot == nil ? "Updating balance..." : "Balance unavailable")
+                        #if REVOLUT_SANDBOX
+                        if let partial = nativeOnlyLabel { Text(verbatim: partial).monospacedDigit() }
+                        let missing = nativeOnlyLabel == nil ? "Balance unavailable" : "Combined balance incomplete"
+                        #else
+                        let missing = "Balance unavailable"
+                        #endif
+                        Text(snapshot == nil ? "Updating balance..." : missing)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(
                                 snapshot == nil

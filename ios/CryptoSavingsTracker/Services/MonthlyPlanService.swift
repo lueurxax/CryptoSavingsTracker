@@ -84,6 +84,9 @@ final class MonthlyPlanService {
                     guard let goal = activeGoals.first(where: { $0.id == plan.goalId }) else {
                         continue
                     }
+                    #if REVOLUT_SANDBOX
+                    if goal.revolutEnrollmentCurrency != nil { continue }
+                    #endif
                     let calculation = try await self.calculateRequirement(
                         for: goal,
                         in: monthLabel
@@ -98,6 +101,9 @@ final class MonthlyPlanService {
                 let missingGoals = activeGoals.filter { missingGoalIds.contains($0.id) }
                 var missingRequirements: [(goal: Goal, requirement: MonthlyRequirement)] = []
                 for goal in missingGoals {
+                    #if REVOLUT_SANDBOX
+                    if goal.revolutEnrollmentCurrency != nil { continue }
+                    #endif
                     let calculation = try await self.calculateRequirement(
                         for: goal,
                         in: monthLabel
@@ -250,6 +256,9 @@ final class MonthlyPlanService {
                 continue
             }
 
+            #if REVOLUT_SANDBOX
+            if goal.revolutEnrollmentCurrency != nil { continue }
+            #endif
             let calculation = try await calculateRequirement(for: goal, in: monthLabel)
             plansToCreate.append((goal, calculation.requirement))
             financialValidations.append((goal, calculation.financialInputEvidence))
@@ -290,6 +299,14 @@ final class MonthlyPlanService {
         requirement: MonthlyRequirement,
         financialInputEvidence: GoalFinancialInputEvidence?
     ) {
+        #if REVOLUT_SANDBOX
+        // Persisted planning requirements encode remaining balance and would
+        // disclose the private funded share in SwiftData/CloudKit. Preserve
+        // explicit or pre-cutover plans; private valuations travel separately.
+        if goal.revolutEnrollmentCurrency != nil {
+            throw PlanError.dataUnavailable("An enrolled goal uses its saved plan and the private month valuation.")
+        }
+        #endif
         // Goal total = ASSETS ONLY (crypto holdings at current prices)
         // This is the CORRECT calculation - contributions are NOT added
         let currentTotalResult = await goalCalculationService.getCurrentTotalResult(for: goal)
@@ -401,6 +418,9 @@ final class MonthlyPlanService {
 
     /// Update plan with new calculation while preserving user preferences
     func updatePlan(_ plan: MonthlyPlan, withGoal goal: Goal) async throws {
+        #if REVOLUT_SANDBOX
+        if goal.revolutEnrollmentCurrency != nil { return }
+        #endif
         let sourceFingerprint = MonthlyPlanFinancialSourceFingerprint(goals: [goal])
         let calculation = try await calculateRequirement(for: goal, in: plan.monthLabel)
         try sourceFingerprint.assertMatches(goals: [goal])

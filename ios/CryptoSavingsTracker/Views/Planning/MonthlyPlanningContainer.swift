@@ -44,6 +44,10 @@ private struct MonthlyPlanningContainerContent: View {
     @State private var showActionErrorAlert = false
     @State private var actionErrorMessage = ""
     @State private var showingCashPlan = false
+    #if REVOLUT_SANDBOX
+    @State private var showingRevolutMonth = false
+    @Query private var bankMarkers: [RevolutEnrollmentMarker]
+    #endif
     @State private var showingPlanHistory = false
     @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @State private var showingAddGoal = false
@@ -101,6 +105,12 @@ private struct MonthlyPlanningContainerContent: View {
         #endif
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
+                #if REVOLUT_SANDBOX
+                if !bankMarkers.isEmpty {
+                    Button { showingRevolutMonth = true } label: { Label("Revolut month", systemImage: "calendar") }
+                        .accessibilityIdentifier("revolut.month.open")
+                }
+                #endif
                 Button {
                     showingCashPlan = true
                 } label: {
@@ -118,6 +128,9 @@ private struct MonthlyPlanningContainerContent: View {
                 .platformTouchTarget()
             }
         }
+        #if REVOLUT_SANDBOX
+        .sheet(isPresented: $showingRevolutMonth) { RevolutPrivateMonthView() }
+        #endif
         .sheet(isPresented: $showingCashPlan) {
             CashSpendingSheet()
         }
@@ -524,7 +537,7 @@ private struct MonthlyPlanningContainerContent: View {
             // Transition plans and create the execution record in one save.
             let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
 
-            let record = try executionService.startTracking(
+            let record = try await executionService.startTrackingWithAuthority(
                 for: monthLabel,
                 from: plans,
                 goals: goals
@@ -565,7 +578,7 @@ private struct MonthlyPlanningContainerContent: View {
         do {
             // Undo record and plan transitions in one persistence operation.
             let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
-            try executionService.undoStartTracking(record)
+            try await executionService.undoStartTrackingWithAuthority(record)
             cycleState = .planning(
                 month: record.monthLabel,
                 source: .currentMonth
@@ -638,7 +651,7 @@ private struct MonthlyPlanningContainerContent: View {
 
         do {
             let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
-            try executionService.undoCompletion(record)
+            try await executionService.undoCompletionWithAuthority(record)
             cycleState = .executing(
                 month: record.monthLabel,
                 canFinish: true,

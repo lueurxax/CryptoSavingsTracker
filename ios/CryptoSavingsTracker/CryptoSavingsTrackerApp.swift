@@ -27,6 +27,9 @@ struct CryptoSavingsTrackerApp: App {
 
     private let bootstrapPlan: AppBootstrapPlan
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS) && REVOLUT_SANDBOX
+    @Environment(\.openWindow) private var openWindow
+    #endif
     @StateObject private var persistenceController: PersistenceController
     @State private var automationTask: Task<Void, Never>?
     #if canImport(UIKit)
@@ -422,20 +425,49 @@ struct CryptoSavingsTrackerApp: App {
     }
 #endif
 
-    var body: some Scene {
-        WindowGroup {
-            #if DEBUG
-            AppAppearanceHost {
-                UITestBootstrapView(plan: bootstrapPlan.testHarnessPlan) {
-                    rootContent
-                }
-            }
-            #else
-            AppAppearanceHost {
+    @ViewBuilder
+    private var workspace: some View {
+        #if DEBUG
+        AppAppearanceHost {
+            UITestBootstrapView(plan: bootstrapPlan.testHarnessPlan) {
                 rootContent
             }
-            #endif
         }
+        #if REVOLUT_SANDBOX
+        .task {
+            let context = persistenceController.activeMainContext
+            if ProcessInfo.processInfo.arguments.contains("UITEST_SEED_REVOLUT") {
+                OnboardingManager.shared.completeOnboarding()
+                do {
+                    try RevolutSandboxSeed.install(in: context)
+                } catch {
+                    AppLog.error("Sandbox fixture could not be installed", category: .ui)
+                }
+            }
+            await RevolutSandboxClient.shared.start(in: context)
+        }
+        #endif
+        #else
+        AppAppearanceHost {
+            rootContent
+        }
+        #endif
+    }
+
+    @SceneBuilder
+    private var workspaceScene: some Scene {
+        #if os(macOS) && REVOLUT_SANDBOX
+        WindowGroup("CST Revolut Sandbox", id: SandboxMacWorkspace.id) { workspace }
+        #else
+        WindowGroup { workspace }
+        #endif
+    }
+
+    var body: some Scene {
+        #if os(macOS) && REVOLUT_SANDBOX
+        let _ = SandboxMacWorkspace.shared.register(openWindow, for: bootstrapPlan)
+        #endif
+        workspaceScene
         .modelContainer(persistenceController.activeContainer)
         .onChange(of: scenePhase, initial: true) { _, phase in
             handleScenePhaseChange(phase)
@@ -443,10 +475,25 @@ struct CryptoSavingsTrackerApp: App {
         #if os(macOS)
         .windowResizability(.contentMinSize)
         .defaultSize(width: 1100, height: 700)
+        #if REVOLUT_SANDBOX
+        .defaultLaunchBehavior(.presented)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("New Window") { openWindow(id: SandboxMacWorkspace.id) }
+                    .keyboardShortcut("n", modifiers: .command)
+            }
+        }
+        #endif
         #endif
 
         #if os(macOS)
-        // Settings window
+        #if REVOLUT_SANDBOX
+        // A settings utility is not a second document type in the sandbox workspace.
+        Settings {
+            AppAppearanceHost { SettingsView() }
+        }
+        .modelContainer(persistenceController.activeContainer)
+        #else
         WindowGroup("Settings", id: "settings") {
             AppAppearanceHost {
                 SettingsView()
@@ -456,10 +503,14 @@ struct CryptoSavingsTrackerApp: App {
         .windowResizability(.contentSize)
         .defaultSize(width: 600, height: 400)
         #endif
+        #endif
     }
 
     @MainActor
     private func handleScenePhaseChange(_ phase: ScenePhase) {
+        #if REVOLUT_SANDBOX
+        RevolutSandboxClient.shared.sceneActive(phase == .active)
+        #endif
         guard bootstrapPlan.launchContext.runsProductionFeatures else { return }
         DIContainer.shared.familyShareAcceptanceCoordinator.handleScenePhaseChange(phase)
         guard phase == .active, automationTask == nil else { return }
@@ -730,3 +781,38 @@ private struct VisualProductionCaptureView: View {
         }
     }
 }
+
+#if os(macOS) && REVOLUT_SANDBOX
+/// macOS can deliver a reopen or GUI-test launch without an initial open-window event.
+/// Open the primary SwiftUI scene after AppKit has finished restoring windows.
+@MainActor
+private final class SandboxMacWorkspace: NSObject {
+    static let id = "sandbox-owner-workspace"
+    static let shared = SandboxMacWorkspace()
+    private var openWindow: OpenWindowAction?
+    private var requested = false
+
+    private override init() {
+        super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(finishedLaunching),
+                                               name: NSApplication.didFinishLaunchingNotification, object: nil)
+    }
+
+    func register(_ action: OpenWindowAction, for plan: AppBootstrapPlan) {
+        guard !requested, plan.rootShellPlan.destination != .headless else { return }
+        openWindow = action
+        if NSApp.isRunning { schedulePresentation() }
+    }
+
+    @objc private func finishedLaunching() { schedulePresentation() }
+
+    private func schedulePresentation() {
+        guard !requested, let openWindow else { return }
+        requested = true
+        DispatchQueue.main.async {
+            guard !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) else { return }
+            openWindow(id: Self.id)
+        }
+    }
+}
+#endif

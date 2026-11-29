@@ -10,20 +10,39 @@ import Combine
 import SwiftData
 import SwiftUI
 
+#if REVOLUT_SANDBOX
+typealias DashboardDisplayAmount = Decimal
+#else
+typealias DashboardDisplayAmount = Double
+#endif
+
 struct DashboardGoalSnapshot: Equatable {
     let calculationResult: GoalCurrentTotalResult
-    let currentTotal: Double?
+    let currentTotal: DashboardDisplayAmount?
     let progress: Double?
 
     init(calculationResult: GoalCurrentTotalResult, targetAmount: Double) {
         self.calculationResult = calculationResult
+        #if REVOLUT_SANDBOX
+        if let amount = calculationResult.exactFundedTotal {
+            currentTotal = amount
+            let target = CashFlowMath.decimal(targetAmount)
+            // Only the dimensionless progress indicator needs floating point.
+            progress = target > 0 ? NSDecimalNumber(decimal: min(amount / target, 1)).doubleValue : 0
+            return
+        }
+        #endif
         guard calculationResult.isComplete else {
             currentTotal = nil
             progress = nil
             return
         }
 
+        #if REVOLUT_SANDBOX
+        currentTotal = CashFlowMath.decimal(calculationResult.total)
+        #else
         currentTotal = calculationResult.total
+        #endif
         progress = targetAmount > 0 ? min(calculationResult.total / targetAmount, 1.0) : 0
     }
 }
@@ -76,7 +95,10 @@ struct DashboardRefreshRequestID: Hashable {
     let exchangeRateGeneration: UInt64
     let calendarDayStart: Date
     var cashFlowRevisionIDs: Set<UUID> = []
-    var nextBudgetPaymentDate: Date? = nil
+    var nextBudgetPaymentDate: Date?
+    #if REVOLUT_SANDBOX
+    var bankScope: RevolutPresentationScope?
+    #endif
 }
 
 struct DashboardGoalRefreshFingerprint: Hashable {
@@ -180,7 +202,7 @@ enum DashboardPortfolioTotalCalculator {
         let targetCurrency = displayCurrency.uppercased()
         var convertedTotal = 0.0
 
-        for entry in entries {
+        for entry in entries where entry.amount != 0 {
             let sourceCurrency = entry.currency.uppercased()
             if sourceCurrency == targetCurrency {
                 convertedTotal += entry.amount
@@ -322,6 +344,9 @@ private struct DashboardSummarySnapshot {
     let goalSnapshots: [UUID: DashboardGoalSnapshot]
     let portfolioTotal: Double?
     let trendState: DashboardTrendState
+    #if REVOLUT_SANDBOX
+    var excludedAssets: Set<UUID> = []
+    #endif
 }
 
 private struct DashboardBudgetForecastSnapshot {
@@ -331,6 +356,13 @@ private struct DashboardBudgetForecastSnapshot {
 
 struct DashboardView: View {
     @Query(sort: \Goal.deadline) private var goals: [Goal]
+    #if REVOLUT_SANDBOX
+    @Query private var bankMarkers: [RevolutEnrollmentMarker]
+    @Query private var allAssets: [Asset]
+    @ObservedObject private var bankClient = RevolutSandboxClient.shared
+    @State private var bankDelivery = 0
+    private var bankScope: RevolutPresentationScope { RevolutPresentationScope.current(bankMarkers) }
+    #endif
     @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @Environment(\.scenePhase) private var scenePhase
@@ -346,7 +378,7 @@ struct DashboardView: View {
     private var calendarDayStart: Date { Calendar.current.startOfDay(for: referenceDate) }
 
     private var activeGoals: [Goal] {
-        goals
+        return goals
             .filter { $0.lifecycleStatus == .active }
             .sorted { lhs, rhs in
                 if lhs.deadline == rhs.deadline {
@@ -369,13 +401,20 @@ struct DashboardView: View {
             paymentDay: planningSettings.paymentDay,
             now: referenceDate
         )
-        return DashboardRefreshRequestID(
+        let refresh = DashboardRefreshRequestID(
             portfolioFingerprint: portfolioRefreshFingerprint,
             exchangeRateGeneration: exchangeRateGeneration,
             calendarDayStart: calendarDayStart,
             cashFlowRevisionIDs: Set(cashFlowRevisions.map(\.revisionID)),
             nextBudgetPaymentDate: nextPaymentDate
         )
+        #if REVOLUT_SANDBOX
+        var request = refresh
+        request.bankScope = bankScope
+        return request
+        #else
+        return refresh
+        #endif
     }
 
     private func activeAssets(for goals: [Goal]) -> [Asset] {
@@ -383,7 +422,10 @@ struct DashboardView: View {
         return goals
             .flatMap(\.allocatedAssets)
             .filter { asset in
-                seenIDs.insert(asset.id).inserted
+                #if REVOLUT_SANDBOX
+                if bankScope.assetIDs.contains(asset.id) { return false }
+                #endif
+                return seenIDs.insert(asset.id).inserted
             }
     }
 
@@ -415,7 +457,18 @@ struct DashboardView: View {
         let requestID = refreshRequestID
         ScrollView {
             LazyVStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
+                #if REVOLUT_SANDBOX
+                let _ = (bankDelivery, bankClient.online)
+                if !bankScope.assetIDs.isEmpty {
+                    RevolutOwnerPortfolio(displayCurrency: displayCurrency)
+                        .designSystemCard(.groupedFields)
+                }
+                TimelineView(.periodic(from: .now, by: 1)) { tick in
+                    dashboardContent(goals: activeGoals, requestID: requestID, at: tick.date)
+                }
+                #else
                 dashboardContent(goals: activeGoals, requestID: requestID)
+                #endif
             }
             .frame(maxWidth: 1_120)
             .padding(DesignSystemLayout.contentInset)
@@ -428,6 +481,9 @@ struct DashboardView: View {
 #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mvpRootDashboard")
+        #if REVOLUT_SANDBOX
+        .onReceive(NotificationCenter.default.publisher(for: RevolutBoundary.changed)) { _ in bankDelivery &+= 1 }
+        #endif
         .task(id: requestID) {
             await loadSnapshots()
         }
@@ -453,21 +509,41 @@ struct DashboardView: View {
     }
 
     @ViewBuilder
-    private func dashboardContent(goals: [Goal], requestID: DashboardRefreshRequestID) -> some View {
-        if goals.isEmpty {
+    private func dashboardContent(
+        goals: [Goal], requestID: DashboardRefreshRequestID, at date: Date = .now
+    ) -> some View {
+        #if REVOLUT_SANDBOX
+        let empty = goals.isEmpty && bankScope.assetIDs.isEmpty
+        #else
+        let empty = goals.isEmpty
+        #endif
+        if empty {
             DashboardEmptyState()
             DashboardCashSpendingCard()
             DashboardMonthlyContributionHistorySection(preferredCurrency: displayCurrency)
         } else {
             let assets = activeAssets(for: goals)
             let visibleSummary = compatibleSummary(for: goals)
+            #if REVOLUT_SANDBOX
+            let scope = bankScope
+            let goalSnapshots = displaySnapshots(for: goals, ordinary: visibleSummary?.goalSnapshots ?? [:], scope: scope, now: date)
+            let holdings = Dictionary(allAssets.filter { scope.assetIDs.contains($0.id) }.map {
+                ($0.id, ($0.currency, RevolutBoundary.projection(for: $0, now: date)?.balance))
+            }, uniquingKeysWith: { first, _ in first })
+            let portfolio = scope.portfolio(ordinary: visibleSummary?.portfolioTotal, currency: displayCurrency, holdings: holdings)
+            let overview = PortfolioSummaryCard(portfolioTotal: portfolio, displayCurrency: displayCurrency,
+                                                goalCount: goals.count, isLoading: isLoadingSnapshots,
+                                                bankCombinedIncomplete: !scope.assetIDs.isEmpty || scope.catalogUnavailable)
+            #else
             let goalSnapshots = summary?.goalSnapshots ?? [:]
+            let portfolio = visibleSummary?.portfolioTotal
             let overview = PortfolioSummaryCard(
-                portfolioTotal: visibleSummary?.portfolioTotal,
+                portfolioTotal: portfolio,
                 displayCurrency: displayCurrency,
                 goalCount: goals.count,
                 isLoading: isLoadingSnapshots
             )
+            #endif
             let quickActions = DashboardActionStrip(primaryAction: primaryAction(for: goals, assets: assets))
             dashboardColumns(overview, quickActions)
             DashboardCashSpendingCard()
@@ -521,8 +597,25 @@ struct DashboardView: View {
         #endif
     }
 
+    #if REVOLUT_SANDBOX
+    private func displaySnapshots(for goals: [Goal], ordinary: [UUID: DashboardGoalSnapshot],
+                                  scope: RevolutPresentationScope, now: Date) -> [UUID: DashboardGoalSnapshot] {
+        var results = ordinary
+        for goal in goals where scope.mayIncludeBank(goalID: goal.id, currency: goal.currency) {
+            guard let base = ordinary[goal.id] else { continue }
+            let share = RevolutBoundary.share(for: goal, now: now)
+            let qualified = base.calculationResult.includingRevolut(share, currency: goal.currency)
+            results[goal.id] = DashboardGoalSnapshot(calculationResult: qualified, targetAmount: goal.targetAmount)
+        }
+        return results
+    }
+    #endif
+
     private func compatibleSummary(for goals: [Goal]) -> DashboardSummarySnapshot? {
-        #if os(macOS)
+        #if REVOLUT_SANDBOX
+        guard summary?.excludedAssets == bankScope.assetIDs else { return nil }
+        #endif
+        #if os(macOS) || REVOLUT_SANDBOX
         guard let summary,
               summary.displayCurrency == displayCurrency.uppercased(),
               Set(summary.goalSnapshots.keys) == Set(goals.map(\.id)) else {
@@ -564,6 +657,9 @@ struct DashboardView: View {
         let generation = refreshGenerationGuard.begin()
         let requestID = refreshRequestID
         let refreshedGoals = activeGoals
+        #if REVOLUT_SANDBOX
+        let protectedAssets = bankScope.assetIDs
+        #endif
         let refreshedDisplayCurrency = displayCurrency
         let refreshedCalendarDayStart = calendarDayStart
         let refreshedReferenceDate = referenceDate
@@ -586,7 +682,13 @@ struct DashboardView: View {
         var updatedSnapshots: [UUID: DashboardGoalSnapshot] = [:]
         for goal in refreshedGoals {
             guard !Task.isCancelled else { return }
+            #if REVOLUT_SANDBOX
+            let container = DIContainer.shared
+            let result = await GoalBalanceCalculator(tatumService: container.tatumService, exchangeRateService: container.exchangeRateService)
+                .calculateCurrentTotal(for: goal, excludingAssets: protectedAssets, includeBankShare: false).currentTotalResult
+            #else
             let result = await GoalCalculationService.getCurrentTotalResult(for: goal)
+            #endif
             updatedSnapshots[goal.id] = DashboardGoalSnapshot(
                 calculationResult: result,
                 targetAmount: goal.targetAmount
@@ -629,16 +731,29 @@ struct DashboardView: View {
                 portfolioTotal: updatedPortfolioTotal,
                 trendState: updatedTrendState
             )
+            #if REVOLUT_SANDBOX
+            summary?.excludedAssets = protectedAssets
+            #endif
             isLoadingSnapshots = false
         }
         guard didUpdateSummary, !refreshedGoals.isEmpty else { return }
 
+        #if REVOLUT_SANDBOX
+        if let scope = requestID.bankScope, refreshedGoals.contains(where: {
+            scope.mayIncludeBank(goalID: $0.id, currency: $0.currency)
+        }) {
+            // The forecast's legacy inputs cannot establish a current balance for these goals.
+            budgetForecast = DashboardBudgetForecastSnapshot(requestID: requestID, state: .unavailable)
+            return
+        }
+        #endif
         let forecastGoals = refreshedGoals.map { goal in
-            MinimumMonthlyBudgetForecast.GoalBalance(
+            let result = updatedSnapshots[goal.id]?.calculationResult
+            return MinimumMonthlyBudgetForecast.GoalBalance(
                 deadline: goal.deadline,
                 currency: goal.currency,
                 targetAmount: goal.targetAmount,
-                currentTotal: updatedSnapshots[goal.id]?.currentTotal
+                currentTotal: result.flatMap { $0.isComplete ? $0.total : nil }
             )
         }
         let forecastState: DashboardMinimumBudgetCard.State

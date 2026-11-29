@@ -11,9 +11,15 @@ struct GoalBalanceCalculation: Sendable {
     let total: Double
     let hasConversionError: Bool
     let financialInputEvidence: GoalFinancialInputEvidence
+    #if REVOLUT_SANDBOX
+    var ownerResult: GoalCurrentTotalResult?
+    #endif
 
     var currentTotalResult: GoalCurrentTotalResult {
-        GoalCurrentTotalResult(
+        #if REVOLUT_SANDBOX
+        if let ownerResult { return ownerResult }
+        #endif
+        return GoalCurrentTotalResult(
             total: total,
             error: hasConversionError ? UserFacingError(
                 title: "Balances Not Refreshed",
@@ -64,10 +70,13 @@ struct GoalBalanceCalculator {
     /// Each allocation's balance refresh and currency conversion are independent of the
     /// others, so they are fetched concurrently via a `TaskGroup` rather than sequentially,
     /// which matters when a goal has many asset allocations.
-    func calculateCurrentTotal(for goal: Goal) async -> GoalBalanceCalculation {
+    func calculateCurrentTotal(for goal: Goal, excludingAssets: Set<UUID> = [], includeBankShare: Bool = true) async -> GoalBalanceCalculation {
         let goalID = goal.id
         let goalCurrency = goal.currency
-        let snapshots: [AllocationSnapshot] = goal.allocationBreakdown.map { allocation in
+        let snapshots: [AllocationSnapshot] = goal.allocationBreakdown.compactMap { allocation in
+            #if REVOLUT_SANDBOX
+            if excludingAssets.contains(allocation.asset.id) || allocation.asset.revolutEnrollmentCurrency != nil { return nil }
+            #endif
             let asset = allocation.asset
             let existingID = goal.allocations?.first { $0.asset?.id == asset.id }?.id
             return AllocationSnapshot(
@@ -106,11 +115,19 @@ struct GoalBalanceCalculator {
             assetBalances: contributions.map(\.balanceEvidence),
             exchangeRates: contributions.compactMap(\.exchangeRateEvidence)
         )
-        return GoalBalanceCalculation(
+        let ordinary = GoalBalanceCalculation(
             total: contributions.reduce(0) { $0 + $1.total },
             hasConversionError: contributions.contains { $0.hasConversionError },
             financialInputEvidence: evidence
         )
+        #if REVOLUT_SANDBOX
+        if includeBankShare, goal.revolutEnrollmentCurrency != nil {
+            let qualified = ordinary.currentTotalResult.includingRevolut(RevolutBoundary.share(for: goal), currency: goalCurrency)
+            return GoalBalanceCalculation(total: qualified.total, hasConversionError: !qualified.isComplete,
+                                          financialInputEvidence: evidence, ownerResult: qualified)
+        }
+        #endif
+        return ordinary
     }
 
     static func projectedID(goalID: UUID, assetID: UUID) -> UUID {

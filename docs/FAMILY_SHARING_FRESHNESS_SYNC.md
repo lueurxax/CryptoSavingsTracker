@@ -125,6 +125,8 @@ The coordinator starts mutation observation, foreground rate refresh, rate-drift
 
 Freshness metadata is additive on top of the shared projection payload and the invitee cache model.
 
+For a goal funded by a linked sandbox holding, the owner filters bank-derived progress during staging, publication and retry. [Revolut disclosure rules](REVOLUT_BALANCE_SANDBOX.md#access-private-data-and-rollback)
+
 Primary model definitions:
 
 - [`FamilyShareProjectionPayload`](../ios/CryptoSavingsTracker/Models/FamilySharing/FamilySharingSupport.swift)

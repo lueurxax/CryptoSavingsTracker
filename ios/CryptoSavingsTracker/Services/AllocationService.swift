@@ -49,6 +49,12 @@ struct AllocationService {
     ///   - newAllocations: List of goals and their fixed amount allocations
     @MainActor
     func updateAllocations(for asset: Asset, newAllocations: [(goal: Goal, amount: Double)]) throws {
+        #if REVOLUT_SANDBOX
+        let goalIDs = Set((asset.allocations ?? []).compactMap { $0.goal?.id } + newAllocations.map { $0.goal.id })
+        try RevolutBoundary.check(in: modelContext, assetIDs: [asset.id], goalIDs: goalIDs)
+        try RevolutSandboxClient.shared.authorizeLifecycle(action: "allocation", assetIDs: [asset.id], goalIDs: goalIDs,
+            openingEdit: RevolutOpeningEdit.replacement(for: asset, goals: newAllocations))
+        #endif
         try validateAllocations(newAllocations, for: asset)
         let deletionCandidates = allocationsRemovedByUpdate(
             from: asset,
@@ -207,6 +213,9 @@ struct AllocationService {
     ///   - amount: The fixed amount to allocate
     @MainActor
     func setAllocation(for asset: Asset, to goal: Goal, amount: Double) throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("allocation", in: modelContext, assetIDs: [asset.id], goalIDs: [goal.id])
+        #endif
         guard amount >= 0 else {
             throw AllocationError.negativeAmount(amount)
         }
@@ -275,6 +284,9 @@ struct AllocationService {
     ///   - goal: The goal to remove allocation from
     @MainActor
     func removeAllocation(for asset: Asset, from goal: Goal) throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("allocation", in: modelContext, assetIDs: [asset.id], goalIDs: [goal.id])
+        #endif
         let others = (asset.allocations ?? []).compactMap { allocation -> (goal: Goal, amount: Double)? in
             guard let otherGoal = allocation.goal, otherGoal.id != goal.id else { return nil }
             return (otherGoal, allocation.amountValue)
@@ -411,6 +423,10 @@ struct AllocationService {
     /// Remove all allocations for an asset (useful when deleting an asset)
     @MainActor
     func removeAllAllocations(for asset: Asset) throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("allocation", in: modelContext, assetIDs: [asset.id],
+                                      goalIDs: Set((asset.allocations ?? []).compactMap { $0.goal?.id }))
+        #endif
         let state = CashFlowLedger.projected(in: modelContext)
         guard !state.hasProjectedAllocations(for: asset.id) else { throw AllocationError.cashFlowManaged }
         if state.references(assetID: asset.id) { try validateAllocations([], for: asset) }
@@ -444,6 +460,9 @@ struct AllocationService {
     /// Remove all allocations for a goal (useful when deleting a goal)
     @MainActor
     func removeAllAllocations(for goal: Goal) throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("allocation", in: modelContext, assetIDs: Set(goal.allocatedAssets.map(\.id)), goalIDs: [goal.id])
+        #endif
         let state = CashFlowLedger.projected(in: modelContext)
         guard !state.goalHasUnsettledCashFlow(goal.id), state.touchedAllocationAssets(for: goal.id).isEmpty,
               !state.protections.contains(where: { $0.goalID == goal.id })

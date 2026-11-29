@@ -25,6 +25,12 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a pairing QR code from your Mac for Local Bridge Sync.</string>
+	<key>RevolutSandboxHost</key>
+	<string>$(REVOLUT_SANDBOX_HOST)</string>
+	<key>RevolutSandboxPort</key>
+	<string>$(REVOLUT_SANDBOX_PORT)</string>
+	<key>RevolutSandboxCloudSync</key>
+	<string>$(REVOLUT_SANDBOX_CLOUD_SYNC)</string>
 	<key>TatumEnvironment</key>
 	<string>$(TATUM_ENVIRONMENT)</string>
 	<key>UIBackgroundModes</key>

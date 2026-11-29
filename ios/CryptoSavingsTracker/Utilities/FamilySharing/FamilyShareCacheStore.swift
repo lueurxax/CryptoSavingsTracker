@@ -147,6 +147,16 @@ final class FamilyShareNamespaceRegistry {
         self.maximumOpenStores = max(1, maximumOpenStores)
     }
 
+    #if REVOLUT_SANDBOX
+    private var project: (FamilyShareProjectionPayload) -> FamilyShareProjectionPayload = { RevolutBoundary.familyPayload($0) }
+
+    convenience init(factory: FamilyShareNamespaceStoreFactory,
+                     project: @escaping (FamilyShareProjectionPayload) -> FamilyShareProjectionPayload) {
+        self.init(factory: factory)
+        self.project = project
+    }
+    #endif
+
     func store(for namespaceID: FamilyShareNamespaceID) throws -> FamilyShareNamespaceStore {
         if let existing = stores[namespaceID] {
             existing.touch()
@@ -164,6 +174,9 @@ final class FamilyShareNamespaceRegistry {
     }
 
     func seed(_ seededState: FamilyShareSeededNamespaceState) throws {
+        #if REVOLUT_SANDBOX
+        let seededState = RevolutBoundary.familyState(seededState, project: project)
+        #endif
         let namespaceID = seededState.ownerState.namespaceID
         let store = try store(for: namespaceID)
         let context = store.mainContext
@@ -386,12 +399,17 @@ final class FamilyShareNamespaceRegistry {
             primaryActionCopy: root.lifecycleStateRawValue == FamilyShareOwnerLifecycleState.notShared.rawValue ? "Share with Family" : "Manage Participants"
         )
 
-        return FamilyShareSeededNamespaceState(
+        let seed = FamilyShareSeededNamespaceState(
             ownerDisplayName: ownerIdentity.displayName,
             ownerState: ownerState,
             inviteeState: inviteeState,
             projectionPayload: projectionPayload
         )
+        #if REVOLUT_SANDBOX
+        return RevolutBoundary.familyState(seed, project: project)
+        #else
+        return seed
+        #endif
     }
 
     func snapshot(for namespaceID: FamilyShareNamespaceID) throws -> FamilyShareInviteeViewState? {

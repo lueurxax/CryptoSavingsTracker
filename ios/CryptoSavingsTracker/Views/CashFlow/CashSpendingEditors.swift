@@ -59,7 +59,7 @@ struct CashSpendingSettingsSheet: View {
     @State private var base: CashFlowRevision?
 
     private var availableCurrencies: [String] {
-        var codes = Set(assets.filter(\.isManualFiatCash).map { $0.currency.uppercased() })
+        var codes = Set(assets.filter(\.isOrdinaryCashFlowFiat).map { $0.currency.uppercased() })
         if let existingCode = base?.planSettings?.currency { codes.insert(existingCode) }
         return codes.sorted()
     }
@@ -145,7 +145,7 @@ struct CashOnHandSheet: View {
     @State private var operationID = UUID()
 
     private var cash: [Asset] {
-        assets.filter(\.isManualFiatCash).sorted { CashFlowText.asset($0) < CashFlowText.asset($1) }
+        assets.filter(\.isOrdinaryCashFlowFiat).sorted { CashFlowText.asset($0) < CashFlowText.asset($1) }
     }
     private var asset: Asset? { cash.first { $0.id == assetID } }
 
@@ -319,7 +319,7 @@ struct CashPaymentProtectionSheet: View {
     }
 
     private func save() {
-        guard let currency, asset.currency == currency, asset.isManualFiatCash else {
+        guard let currency, asset.currency == currency, asset.isOrdinaryCashFlowFiat else {
             error = "The cash asset changed. Reopen the payment to review it."
             return
         }

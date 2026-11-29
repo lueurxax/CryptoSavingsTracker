@@ -14,6 +14,8 @@ The current public release scope is focused on the Apple app experience: create 
 
 The Apple release build uses explicit runtime boundaries for trust-sensitive capabilities. Experimental sync surfaces remain limited to internal-debug mode until they pass the required release gates.
 
+The internal **RevolutSandbox** scheme lets two Apple clients allocate a simulated EUR or GBP holding to savings goals. [Revolut balance sandbox](./docs/REVOLUT_BALANCE_SANDBOX.md)
+
 ## Repository Layout
 
 ```text

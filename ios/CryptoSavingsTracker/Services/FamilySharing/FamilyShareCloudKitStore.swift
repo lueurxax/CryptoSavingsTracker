@@ -168,9 +168,13 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
 
         let database = container.privateCloudDatabase
         try await ensureZoneExists(for: payload.namespaceID, in: database)
+        let existingGoalIDs = try await existingGoalRecordIDs(namespaceID: payload.namespaceID, in: database)
+        #if REVOLUT_SANDBOX
+        _ = try await RevolutBoundary.refreshDisclosure()
+        let payload = RevolutBoundary.familyPayload(payload)
+        #endif
         let rootRecord = rootRecord(for: payload)
         let goalRecords = payload.goals.map { goalRecord(for: $0, rootRecordID: rootRecord.recordID) }
-        let existingGoalIDs = try await existingGoalRecordIDs(namespaceID: payload.namespaceID, in: database)
         let desiredGoalIDs = Set(goalRecords.map(\.recordID))
         let recordIDsToDelete = Array(existingGoalIDs.subtracting(desiredGoalIDs))
 
@@ -207,6 +211,22 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
         let rootID = Self.rootRecordID(for: request.namespaceID)
         let rootRecord = try await fetchRecord(recordID: rootID, in: database)
 
+        #if REVOLUT_SANDBOX
+        let shareID = Self.shareRecordID(for: request.namespaceID)
+        let existing = try await recordIfPresent(withID: shareID, in: database) as? CKShare
+        let children = try await fetchGoalRecords(rootRecord: rootRecord, namespaceID: request.namespaceID, in: database)
+        _ = try await RevolutBoundary.refreshDisclosure()
+        // Replace the root and every old child in the same atomic change as the share.
+        // A cached share can expose the existing subtree just as a new share can.
+        let change = try sandboxShareRecords(root: rootRecord, children: children, namespace: request.namespaceID) {
+            RevolutBoundary.familyPayload($0)
+        }
+        let share = existing ?? CKShare(rootRecord: rootRecord, shareID: shareID)
+        share[CKShare.SystemFieldKey.title] = "Shared goals" as CKRecordValue
+        rootRecord[Field.shareRecordName] = shareID.recordName as CKRecordValue
+        try await modify(recordsToSave: change.save + [share], recordIDsToDelete: change.delete, in: database)
+        return (share, { preparedContainer })
+        #else
         if let shareRecordName = rootRecord[Field.shareRecordName] as? String {
             let shareID = CKRecord.ID(recordName: shareRecordName, zoneID: Self.zoneID(for: request.namespaceID))
             if let existingShare = try? await fetchRecord(recordID: shareID, in: database) as? CKShare {
@@ -225,7 +245,25 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
         try await syncRootParticipantMetrics(rootRecord: rootRecord, share: share, in: database)
         telemetry.track(.sharePrepared, payload: ["namespace": request.namespaceID.namespaceKey, "mode": "new"])
         return (share, { preparedContainer })
+        #endif
     }
+
+    #if REVOLUT_SANDBOX
+    /// Rebuild from the approved fields. Clear legacy keys on an existing record while
+    /// retaining its CloudKit identity, parent and change tag for the atomic share write.
+    func sandboxShareRecords(root: CKRecord, children: [CKRecord], namespace: FamilyShareNamespaceID,
+                             project: (FamilyShareProjectionPayload) -> FamilyShareProjectionPayload) throws
+        -> (save: [CKRecord], delete: [CKRecord.ID]) {
+        let payload = try projectionPayload(from: root, goals: children, namespaceID: namespace)
+        let clean = project(payload)
+        let generated = rootRecord(for: clean)
+        for key in root.allKeys() { root[key] = nil }
+        for key in generated.allKeys() { root[key] = generated[key] }
+        let safeChildren = clean.goals.map { goalRecord(for: $0, rootRecordID: root.recordID) }
+        let keep = Set(safeChildren.map(\.recordID))
+        return ([root] + safeChildren, children.map(\.recordID).filter { !keep.contains($0) })
+    }
+    #endif
 
     func acceptInvitation(metadata: CKShare.Metadata) async throws -> FamilyShareInvitationMetadataSnapshot {
 
@@ -388,7 +426,12 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
         let namespaceID = try namespaceID(from: rootRecord)
         await rootLocatorStore.save(recordID: rootRecord.recordID, for: namespaceID)
         let goals = try await fetchGoalRecords(rootRecord: rootRecord, namespaceID: namespaceID, in: database)
-        let payload = try projectionPayload(from: rootRecord, goals: goals, namespaceID: namespaceID)
+        let decoded = try projectionPayload(from: rootRecord, goals: goals, namespaceID: namespaceID)
+        #if REVOLUT_SANDBOX
+        let payload = RevolutBoundary.familyPayload(decoded)
+        #else
+        let payload = decoded
+        #endif
         let lifecycleState = payload.goals.isEmpty
             ? .emptySharedDataset
             : (FamilyShareLifecycleState(rawValue: payload.freshnessStateRawValue) ?? .active)
@@ -431,7 +474,7 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
         let ownerDisplayName = rootRecord[Field.ownerDisplayName] as? String ?? FamilyShareOwnerIdentityResolver.inviteeFallbackOwnerLabel
         let freshnessStateRawValue = rootRecord[Field.freshnessState] as? String ?? FamilyShareLifecycleState.active.rawValue
         let lifecycleState = FamilyShareLifecycleState(rawValue: freshnessStateRawValue) ?? .active
-        let goalPayloads = try goals.map { record in
+        func decodeGoal(_ record: CKRecord) throws -> FamilyShareProjectedGoalPayload {
             FamilyShareProjectedGoalPayload(
                 id: record.recordID.recordName,
                 namespaceID: namespaceID,
@@ -453,7 +496,14 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
                 sortIndex: Int(record[Field.sortIndex] as? Int64 ?? 0)
             )
         }
-        .sorted(by: { $0.sortIndex < $1.sortIndex })
+        #if REVOLUT_SANDBOX
+        // A malformed legacy child also belongs to the deletion set. It cannot
+        // prevent clean, verified siblings from replacing a previously shared root.
+        let rows = goals.compactMap { try? decodeGoal($0) }
+        #else
+        let rows = try goals.map(decodeGoal)
+        #endif
+        let goalPayloads = rows.sorted { $0.sortIndex < $1.sortIndex }
 
         return FamilyShareProjectionPayload(
             namespaceID: namespaceID,
@@ -507,6 +557,9 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
     }
 
     private func existingGoalRecordIDs(namespaceID: FamilyShareNamespaceID, in database: CKDatabase) async throws -> Set<CKRecord.ID> {
+        #if REVOLUT_SANDBOX
+        return Set(try await sandboxZoneGoals(zone: Self.zoneID(for: namespaceID), in: database).map(\.recordID))
+        #else
         let query = CKQuery(recordType: RecordType.goal, predicate: NSPredicate(format: "%K == %@", Field.namespaceKey, namespaceID.namespaceKey))
         let results: [(CKRecord.ID, Result<CKRecord, Error>)]
         do {
@@ -529,9 +582,13 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
                 return nil
             }
         })
+        #endif
     }
 
     private func fetchGoalRecords(rootRecord: CKRecord, namespaceID: FamilyShareNamespaceID, in database: CKDatabase) async throws -> [CKRecord] {
+        #if REVOLUT_SANDBOX
+        return try await sandboxZoneGoals(zone: rootRecord.recordID.zoneID, in: database)
+        #else
         let query = CKQuery(
             recordType: RecordType.goal,
             predicate: NSPredicate(format: "%K == %@", Field.namespaceKey, namespaceID.namespaceKey)
@@ -557,9 +614,25 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
                 return nil
             }
         }
+        #endif
     }
 
-    private func rootRecord(for payload: FamilyShareProjectionPayload) -> CKRecord {
+    #if REVOLUT_SANDBOX
+    private func sandboxZoneGoals(zone: CKRecordZone.ID, in database: CKDatabase) async throws -> [CKRecord] {
+        // Each share owns its own zone. Include orphaned legacy children, follow all pages
+        // and reject a partial per-record result rather than treating it as an empty zone.
+        let query = CKQuery(recordType: RecordType.goal, predicate: NSPredicate(value: true))
+        var page = try await database.records(matching: query, inZoneWith: zone)
+        var goals = try page.matchResults.map { try $0.1.get() }
+        while let cursor = page.queryCursor {
+            page = try await database.records(continuingMatchFrom: cursor)
+            goals.append(contentsOf: try page.matchResults.map { try $0.1.get() })
+        }
+        return goals
+    }
+    #endif
+
+    func rootRecord(for payload: FamilyShareProjectionPayload) -> CKRecord {
         let record = CKRecord(recordType: RecordType.root, recordID: Self.rootRecordID(for: payload.namespaceID))
         record[Field.namespaceKey] = payload.namespaceID.namespaceKey as CKRecordValue
         record[Field.ownerID] = payload.namespaceID.ownerID as CKRecordValue
@@ -586,7 +659,7 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
         return record
     }
 
-    private func goalRecord(for payload: FamilyShareProjectedGoalPayload, rootRecordID: CKRecord.ID) -> CKRecord {
+    func goalRecord(for payload: FamilyShareProjectedGoalPayload, rootRecordID: CKRecord.ID) -> CKRecord {
         let record = CKRecord(recordType: RecordType.goal, recordID: Self.goalRecordID(for: payload.namespaceID, goalID: payload.goalID))
         record.setParent(rootRecordID)
         record[Field.rootReference] = CKRecord.Reference(recordID: rootRecordID, action: .none)
@@ -786,7 +859,18 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
         rootRecord[Field.lifecycleState] = lifecycleState as CKRecordValue
         rootRecord[Field.shareRecordName] = share.recordID.recordName as CKRecordValue
 
+        #if REVOLUT_SANDBOX
+        let namespace = try namespaceID(from: rootRecord)
+        let children = try await fetchGoalRecords(rootRecord: rootRecord, namespaceID: namespace, in: database)
+        _ = try await RevolutBoundary.refreshDisclosure()
+        let change = try sandboxShareRecords(root: rootRecord, children: children, namespace: namespace) {
+            RevolutBoundary.familyPayload($0)
+        }
+        rootRecord[Field.shareRecordName] = share.recordID.recordName as CKRecordValue
+        try await modify(recordsToSave: change.save, recordIDsToDelete: change.delete, in: database)
+        #else
         try await modify(recordsToSave: [rootRecord], recordIDsToDelete: [], in: database)
+        #endif
     }
 
     private static func ownerShareSnapshot(

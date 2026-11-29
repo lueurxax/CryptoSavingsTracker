@@ -106,6 +106,47 @@ struct TransactionHistoryView: View {
         return transactions
     }
     
+    @ViewBuilder
+    private var headerBalance: some View {
+        #if REVOLUT_SANDBOX
+        if asset.revolutEnrollmentCurrency != nil {
+            TimelineView(.periodic(from: .now, by: 1)) { tick in
+                if let projection = RevolutBoundary.projection(for: asset, now: tick.date) {
+                    Text(RevolutWireMoney(projection.balance, projection.currency).label)
+                        .designSystemAmount(.title2.bold())
+                } else {
+                    unknownBalance
+                }
+            }
+        } else {
+            ordinaryBalance
+        }
+        #else
+        ordinaryBalance
+        #endif
+    }
+
+    @ViewBuilder
+    private var ordinaryBalance: some View {
+        if trackedBalanceIsKnown {
+            Text("\(formatAmount(totalBalance)) \(asset.currency)")
+                .designSystemAmount(.title2.bold())
+        } else {
+            unknownBalance
+        }
+    }
+
+    private var unknownBalance: some View {
+        Group {
+            Text("Balance unknown")
+                .font(.headline)
+                .foregroundStyle(DesignSystemColors.warning(colorScheme))
+            Text(asset.currency)
+                .font(.subheadline)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+        }
+    }
+
     private var totalBalance: Double { asset.isCrypto ? asset.currentAmount : asset.manualBalance }
     private var trackedBalanceIsKnown: Bool {
         guard let chain = asset.chainId, !chain.isEmpty, let address = asset.address, !address.isEmpty else {
@@ -199,17 +240,7 @@ struct TransactionHistoryView: View {
                     .font(.subheadline)
                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
-                if trackedBalanceIsKnown {
-                    Text("\(formatAmount(totalBalance)) \(asset.currency)")
-                        .designSystemAmount(.title2.bold())
-                } else {
-                    Text("Balance unknown")
-                        .font(.headline)
-                        .foregroundStyle(DesignSystemColors.warning(colorScheme))
-                    Text(asset.currency)
-                        .font(.subheadline)
-                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
-                }
+                headerBalance
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("transactionHistoryBalance")
@@ -345,17 +376,19 @@ struct TransactionHistoryView: View {
     }
     
     private func deleteTransaction(_ transaction: Transaction) {
-        var retryState = mutationRetryState
-        _ = retryState.perform(.delete(transaction)) {
-            try executeMutation(.delete(transaction))
+        Task { @MainActor in
+            var retryState = mutationRetryState
+            _ = await retryState.performAdmitted(.delete(transaction)) {
+                try executeMutation(.delete(transaction))
+            }
+            mutationRetryState = retryState
         }
-        mutationRetryState = retryState
     }
 
     private func retryFailedMutation() {
         Task { @MainActor in
             var retryState = mutationRetryState
-            _ = await retryState.retryAfterDismissal { action in
+            _ = await retryState.retryAdmittedAfterDismissal { action in
                 try executeMutation(action)
             }
             mutationRetryState = retryState
