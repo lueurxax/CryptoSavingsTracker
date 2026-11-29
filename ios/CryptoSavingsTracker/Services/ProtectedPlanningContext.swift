@@ -2,9 +2,20 @@ import Foundation
 import SwiftData
 
 enum ProtectedMonthlyMinimumAvailability {
-    /// A store that an older App Store build can write cannot safely activate the mode.
+    private static let appCloudKitContainer = "iCloud.xax.CryptoSavingsTracker"
+
     static func canEnable(in context: ModelContext) -> Bool {
-        context.container.configurations.allSatisfy { $0.isStoredInMemoryOnly && $0.cloudKitContainerIdentifier == nil }
+        canEnable(configurations: context.container.configurations)
+    }
+
+    static func canEnable(configurations: Set<ModelConfiguration>) -> Bool {
+        !configurations.isEmpty && configurations.allSatisfy { configuration in
+            guard configuration.allowsSave else { return false }
+            if configuration.isStoredInMemoryOnly {
+                return configuration.cloudKitContainerIdentifier == nil
+            }
+            return configuration.cloudKitContainerIdentifier == appCloudKitContainer
+        }
     }
 }
 
@@ -213,6 +224,30 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
         return month < next ? head : nil
     }
 
+    /// The first protected edit can leave an expired ordinary draft in place.
+    static func canRoutePastExpiredOrdinaryDraft(
+        for month: String, goals: [Goal], at date: Date, paymentDay: Int, in context: ModelContext
+    ) throws -> Bool {
+        let goalIDs = Set(goals.map(\.id))
+        let protectedGoalIDs = Set(goals.filter(\.protectsMonthlyMinimum).map(\.id))
+        guard month == PlanningMonthContract.storageLabel(for: date),
+              goals.count == goalIDs.count, !protectedGoalIDs.isEmpty else { return false }
+        let nextMonth = try PlanningMonthContract.earliestProtectedDraftMonth(now: date, paymentDay: paymentDay)
+        guard nextMonth > month else { return false }
+
+        if let head = try record(for: month, in: context) {
+            guard head.isEvidenceFreeDraft, head.protectedDraftContextData == nil,
+                  head.goalIds.count == goalIDs.count, Set(head.goalIds) == goalIDs else { return false }
+        }
+        let rows = try context.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == month }))
+        let activeRows = rows.filter { goalIDs.contains($0.goalId) }
+        guard activeRows.count == goalIDs.count, Set(activeRows.map(\.goalId)) == goalIDs,
+              rows.allSatisfy(Self.isOrdinaryDraftPlan) else { return false }
+
+        return try nextDraftForRouting(for: nextMonth, goalIDs: goalIDs,
+                                       protectedGoalIDs: protectedGoalIDs, in: context) != nil
+    }
+
     /// An expired conflict supplies calendar routing only. The verified next draft owns its budget and payment day.
     static func routePastExpiredConflict(
         for month: String, at date: Date, goalIDs: Set<UUID>, protectedGoalIDs: Set<UUID>, in context: ModelContext
@@ -228,17 +263,26 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
               }) else { return nil }
         let nextMonth = try PlanningMonthContract.earliestProtectedDraftMonth(now: date, paymentDay: last.paymentDay)
         guard nextMonth > month else { return nil }
-        let nextRows = try context.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == nextMonth }))
+        guard let upcoming = try nextDraftForRouting(for: nextMonth, goalIDs: goalIDs,
+                                                     protectedGoalIDs: protectedGoalIDs, in: context) else { return nil }
+        return ExpiredConflictRoute(lastExpiredDraft: last, nextMonth: nextMonth,
+                                    nextDraft: upcoming.protectedDraft, nextOrdinaryHeadID: upcoming.ordinaryHeadID)
+    }
+
+    // An empty next month is valid. Any delivered draft evidence must be complete before routing past the current month.
+    private static func nextDraftForRouting(
+        for month: String, goalIDs: Set<UUID>, protectedGoalIDs: Set<UUID>, in context: ModelContext
+    ) throws -> (protectedDraft: Self?, ordinaryHeadID: UUID?)? {
+        let nextRows = try context.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == month }))
         do {
-            let nextHead = try record(for: nextMonth, in: context)
+            let nextHead = try record(for: month, in: context)
             if nextHead == nil && nextRows.isEmpty {
-                return ExpiredConflictRoute(lastExpiredDraft: last, nextMonth: nextMonth,
-                                            nextDraft: nil, nextOrdinaryHeadID: nil)
+                return (nil, nil)
             }
             guard let nextHead, nextHead.isEvidenceFreeDraft,
                   nextRows.allSatisfy({ $0.stateRawValue == MonthlyPlan.PlanState.draft.rawValue }) else { return nil }
             let plans = nextRows.filter { goalIDs.contains($0.goalId) }
-            let next = try current(for: nextMonth, plans: plans, in: context)
+            let next = try current(for: month, plans: plans, in: context)
             if let next {
                 guard next.revisionID != nil, Set(next.goalIDs) == goalIDs,
                       Set(next.protectedGoalIDs ?? []) == protectedGoalIDs else { return nil }
@@ -249,8 +293,7 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
                       plans.count == goalIDs.count, Set(plans.map(\.goalId)) == goalIDs,
                       plans.allSatisfy(Self.isOrdinaryDraftPlan) else { return nil }
             }
-            return ExpiredConflictRoute(lastExpiredDraft: last, nextMonth: nextMonth,
-                                        nextDraft: next, nextOrdinaryHeadID: next == nil ? nextHead.id : nil)
+            return (next, next == nil ? nextHead.id : nil)
         } catch is MonthlyPlanningError {
             return nil
         } catch is DraftError {

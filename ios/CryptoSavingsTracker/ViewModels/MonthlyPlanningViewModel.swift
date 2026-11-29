@@ -1539,10 +1539,13 @@ final class MonthlyPlanningViewModel: ObservableObject {
                 throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing. Refresh the complete plan.")
             }
             input.protectedPaymentDay = context.paymentDay
-        } else if plans.isEmpty {
-            input.protectedPaymentDay = settings.paymentDay
         } else {
-            throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing. Refresh the complete plan.")
+            guard try plans.isEmpty || ProtectedPlanningContext.canRoutePastExpiredOrdinaryDraft(
+                for: currentMonth, goals: goals, at: referenceDate, paymentDay: settings.paymentDay, in: modelContext
+            ) else {
+                throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing. Refresh the complete plan.")
+            }
+            input.protectedPaymentDay = settings.paymentDay
         }
         let resolved = resolver.resolve(input)
         if case .planning(let resolvedMonth, _) = resolved, resolvedMonth != currentMonth {

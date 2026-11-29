@@ -23,7 +23,7 @@ The goal editor can reserve a monthly minimum based on the remaining balance and
 
 The month's draft record declares its revision, budget, payment day and complete goal set. Draft rows carry that same revision. Preview and Start wait for the complete revision, and Apply checks that the saved revision and manual inputs still match the preview. Budget and membership edits save the draft record and its rows together. A complete earlier draft can be upgraded on write.
 
-The goal flag and shared draft fields are additive SwiftData changes. A Local Bridge snapshot containing these fields or frozen minimums uses schema v3. Unaffected datasets keep the v2 format. The goal editor only enables this mode in in-memory stores while compatibility with older CloudKit writers remains unresolved. An older installed app can start a shared draft without validating protected minimums. A production rollout therefore requires a write compatibility mechanism and verification on mixed iPhone and Mac builds.
+The goal flag and shared draft fields are additive SwiftData changes. A Local Bridge snapshot containing these fields or frozen minimums uses schema v3. Unaffected datasets keep the v2 format. In the app’s private CloudKit store, open **Edit Goal** and turn on **Reserve a monthly minimum** for an active goal. The setting starts off for each goal. Update all iPhones and Macs that share the store before using it.
 
 ### Cash planning on iOS and macOS
 

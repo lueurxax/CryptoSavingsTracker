@@ -471,6 +471,11 @@ struct DashboardView: View {
             $0.monthLabel == month && $0.state == .draft && goalIDs.contains($0.goalId)
         }
         let context = try ProtectedPlanningContext.current(for: month, plans: plans, in: modelContext)
+        if context == nil, try ProtectedPlanningContext.canRoutePastExpiredOrdinaryDraft(
+            for: month, goals: goals, at: date, paymentDay: planningSettings.paymentDay, in: modelContext
+        ) {
+            return nil
+        }
         guard context.map({ $0.matches(goals: goals) }) ?? (plans.isEmpty || !goals.contains(where: \.protectsMonthlyMinimum))
         else {
             throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing.")

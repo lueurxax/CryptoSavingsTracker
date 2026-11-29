@@ -8,6 +8,26 @@ import XCTest
 final class ProtectedDraftMembershipTests: XCTestCase {
     private let month = "2027-01"
 
+    func testProtectedMinimumIsAvailableInTheAppsWritableCloudKitStore() {
+        let cloud = ModelConfiguration("cloud-primary", cloudKitDatabase: .private("iCloud.xax.CryptoSavingsTracker"))
+
+        XCTAssertEqual(cloud.cloudKitContainerIdentifier, "iCloud.xax.CryptoSavingsTracker")
+        XCTAssertTrue(ProtectedMonthlyMinimumAvailability.canEnable(configurations: [cloud]))
+    }
+
+    func testProtectedMinimumStaysUnavailableInUnsupportedStores() {
+        let local = ModelConfiguration("local-primary", cloudKitDatabase: .none)
+        let readOnly = ModelConfiguration("read-only", allowsSave: false,
+                                          cloudKitDatabase: .private("iCloud.xax.CryptoSavingsTracker"))
+        let otherCloud = ModelConfiguration("other-cloud", cloudKitDatabase: .private("iCloud.example.OtherApp"))
+        let inMemory = ModelConfiguration("test", isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+
+        XCTAssertFalse(ProtectedMonthlyMinimumAvailability.canEnable(configurations: [local]))
+        XCTAssertFalse(ProtectedMonthlyMinimumAvailability.canEnable(configurations: [readOnly]))
+        XCTAssertFalse(ProtectedMonthlyMinimumAvailability.canEnable(configurations: [otherCloud]))
+        XCTAssertTrue(ProtectedMonthlyMinimumAvailability.canEnable(configurations: [inMemory]))
+    }
+
     func testCreatingProtectedDraftPersistsHeadAndAllRowsTogether() async throws {
         let container = try TestContainer.create()
         let context = container.mainContext
