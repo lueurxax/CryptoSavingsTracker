@@ -272,11 +272,18 @@ struct CommitDock: View {
     private var styledCollapsedButton: some View {
         #if os(iOS)
         if #available(iOS 26.0, *), usesFloatingGlass {
+            let tint = DesignSystemColors.amberGlassTint.opacity(colorScheme == .dark ? 0.64 : 0.58)
             collapsedButton(labelColor: DesignSystemColors.onPrimary)
                 .font(DesignSystemTypography.action)
-                .buttonStyle(.glass(.regular.tint(DesignSystemColors.amber.opacity(0.68))))
+                .buttonStyle(.glass(.regular.tint(tint)))
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
+                .overlay {
+                    Capsule()
+                        .strokeBorder(floatingGlassRim, lineWidth: 1.25)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
                 .platformTouchTarget()
         } else {
             collapsedButton().buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
@@ -284,6 +291,20 @@ struct CommitDock: View {
         #else
         collapsedButton().buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
         #endif
+    }
+
+    private var floatingGlassRim: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: DesignSystemColors.amberHighlight, location: 0),
+                .init(color: DesignSystemColors.amberHighlight.opacity(0.70), location: 0.26),
+                .init(color: DesignSystemColors.amberPressed.opacity(0.52), location: 0.58),
+                .init(color: DesignSystemColors.amberHighlight.opacity(0.92), location: 0.91),
+                .init(color: DesignSystemColors.amberHighlight.opacity(0.56), location: 1)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
     }
 
     private func collapsedButton(labelColor: Color? = nil) -> some View {
