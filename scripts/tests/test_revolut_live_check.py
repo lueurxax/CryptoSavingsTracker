@@ -106,6 +106,33 @@ class QualificationTests(unittest.TestCase):
         self.assertNotIn("2222", json.dumps(summary))
         self.assertEqual(self.api.calls[-1][0], "DELETE")
 
+    def test_lists_personal_account_types_and_reads_only_selected_savings_account(self):
+        self.api.add_account(SECOND_ACCOUNT_ID, cash_account_type="SVGS", currency="EUR")
+        account_types = ("CARD", "CASH", "LOAN", "OTHR")
+        for index, account_type in enumerate(account_types):
+            self.api.add_account(f"00000000-0000-4000-8000-{index:012x}", cash_account_type=account_type)
+        self.api.add_account("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", cash_account_type="SVGS", usage="ORGA")
+        self.api.add_account("ffffffff-ffff-4fff-8fff-ffffffffffff", cash_account_type="SVGS", currency="GBP")
+        self.api.session["accounts"].append(dict(ACCOUNT, uid=None, cash_account_type="SVGS",
+                                                 identification_hash="closed-account-hash"))
+
+        def choose(labels):
+            self.assertEqual(labels, [
+                "Current account / EUR (multi-currency)",
+                "Savings account / EUR",
+                "Card account / EUR (multi-currency)",
+                "Cash account / EUR (multi-currency)",
+                "Loan account / EUR (multi-currency)",
+                "Other account / EUR (multi-currency)",
+            ])
+            return 1
+
+        summary = self.run_check(currency="EUR", choose_account=choose)
+        self.assertEqual([path for _, path, _ in self.api.calls if path.endswith("/balances")],
+                         [f"/accounts/{SECOND_ACCOUNT_ID}/balances"])
+        self.assertEqual(summary["available_balance"], "observed")
+        self.assertEqual(summary["funding"], "unverified")
+
     def test_cancelling_account_choice_closes_without_reading(self):
         with self.assertRaisesRegex(check.ProbeError, "account_selection_cancelled") as failure:
             self.run_check(choose_account=lambda labels: None)

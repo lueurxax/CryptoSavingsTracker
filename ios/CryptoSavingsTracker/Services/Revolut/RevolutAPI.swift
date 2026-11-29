@@ -278,7 +278,7 @@ struct RevolutAPI {
     private static func verifiedAccounts(issued: [IssuedAccount], current: CurrentSession,
                                          currency: String) throws -> [RevolutAccount] {
         var accounts: [RevolutAccount] = []
-        for account in issued where account.usage == "PRIV" && account.cashAccountType == "CACC"
+        for account in issued where account.usage == "PRIV" && !account.cashAccountType.isEmpty
             && (account.currency == currency || account.currency == "XXX") {
             // Blocked and closed resources may omit their accessible account UID.
             guard let id = account.uid else { continue }
@@ -523,14 +523,14 @@ private struct IssuedAccount: Decodable {
     let identificationHash: String?
     let currency: String
     let usage: String?
-    let cashAccountType: String
+    private let reportedAccountType: String
     let accountID: AccountID?
     let product: String?
 
     enum CodingKeys: String, CodingKey {
         case uid, currency, usage, product
         case identificationHash = "identification_hash"
-        case cashAccountType = "cash_account_type"
+        case reportedAccountType = "cash_account_type"
         case accountID = "account_id"
     }
 
@@ -541,8 +541,21 @@ private struct IssuedAccount: Decodable {
         struct OtherID: Decodable { let identification: String }
     }
 
+    var cashAccountType: String { reportedAccountType.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var typeLabel: String {
+        switch cashAccountType {
+        case "CACC": "Current account"
+        case "SVGS": "Savings account"
+        case "CARD": "Card account"
+        case "CASH": "Cash account"
+        case "LOAN": "Loan account"
+        default: "Other account"
+        }
+    }
+
     func label(for requestedCurrency: String) -> String {
-        var parts: [String] = []
+        var parts = [typeLabel]
         if let number = accountID?.iban ?? accountID?.other?.identification {
             let suffix = String(number.filter { !$0.isWhitespace }.suffix(4))
             if suffix.range(of: #"\A[A-Za-z0-9]{4}\z"#, options: .regularExpression) != nil {

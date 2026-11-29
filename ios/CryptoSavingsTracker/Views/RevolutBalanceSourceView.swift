@@ -133,7 +133,7 @@ struct RevolutBalanceSourceView: View {
     @ViewBuilder
     private var cloudBalanceAndDeviceChoice: some View {
         if let snapshot = flow.cloudBalance {
-            Section("From iCloud") {
+            Section {
                 LabeledContent("Updates From", value: snapshot.sourceLabel)
                 if let minorUnits = snapshot.minorUnits, let observedAt = snapshot.observedAt, scenePhase == .active {
                     balanceDetails(minorUnits: minorUnits, observedAt: observedAt)
@@ -143,6 +143,10 @@ struct RevolutBalanceSourceView: View {
                 }
                 Button("Refresh From iCloud") { Task { await flow.reloadCloud() } }
                     .accessibilityIdentifier("revolut.connection.refreshCloud")
+            } header: {
+                Text("From iCloud")
+            } footer: {
+                Text("The reported balance is for reference.")
             }
         }
 
@@ -225,7 +229,7 @@ struct RevolutBalanceSourceView: View {
 
     @ViewBuilder
     private func balanceDetails(minorUnits: Int64, observedAt: Date) -> some View {
-        LabeledContent("Last Available EUR Balance") {
+        LabeledContent("Last Reported EUR Balance") {
             Text(RevolutAssetLink.displayAmount(minorUnits: minorUnits), format: .currency(code: "EUR"))
                 .monospacedDigit()
         }

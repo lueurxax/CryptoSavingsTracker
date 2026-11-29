@@ -228,7 +228,14 @@ def verify_consent(issued, current, now, requested_expiry):
 
 def account_label(account, currency):
     account_id = account.get("account_id")
-    details = []
+    account_types = {
+        "CACC": "Current account",
+        "SVGS": "Savings account",
+        "CARD": "Card account",
+        "CASH": "Cash account",
+        "LOAN": "Loan account",
+    }
+    details = [account_types.get(account["cash_account_type"].strip(), "Other account")]
     if isinstance(account_id, dict):
         other = account_id.get("other")
         number = account_id.get("iban") or (other.get("identification") if isinstance(other, dict) else None)
@@ -259,8 +266,9 @@ def selected_account(issued, current, currency, choose_account):
 
     candidates = []
     for account in accounts:
+        account_type = account.get("cash_account_type")
         if (account.get("currency") not in (currency, "XXX") or account.get("usage") != "PRIV"
-                or account.get("cash_account_type") != "CACC" or account.get("uid") is None):
+                or not isinstance(account_type, str) or not account_type.strip() or account.get("uid") is None):
             continue
         uid = identifier(account["uid"], "account_identifier_unverified")
         primary_hash = account.get("identification_hash")
@@ -274,7 +282,7 @@ def selected_account(issued, current, currency, choose_account):
         candidates.append((uid, account))
 
     if not candidates:
-        raise ProbeError("no_eligible_current_account_for_currency")
+        raise ProbeError("no_eligible_account_for_currency")
     if choose_account is None:
         if len(candidates) != 1:
             raise ProbeError("account_selection_required")

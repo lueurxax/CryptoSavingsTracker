@@ -36,6 +36,7 @@ final class RevolutAPITests: XCTestCase {
     func testSelectsOnlyVerifiedAccountsAndReadsOneExactEuroBalance() async throws {
         let stub = Stub()
         stub.redirects = [Stub.loopbackRedirect]
+        stub.secondAccountType = "SVGS"
         let pending = try await stub.api.beginAuthorization()
         let consent = try await stub.api.authorize(callback: stub.callback(for: pending), pending: pending, currency: "EUR")
 
@@ -44,6 +45,7 @@ final class RevolutAPITests: XCTestCase {
         XCTAssertEqual(consent.accounts.map(\.id), [Stub.firstID, Stub.secondID])
         XCTAssertEqual(consent.accounts.map(\.currency), ["EUR", "EUR"])
         let second = try XCTUnwrap(consent.accounts.last)
+        XCTAssertTrue(second.label.contains("Savings account"))
         XCTAssertTrue(second.label.contains("2222"))
         XCTAssertFalse(second.label.contains("LOCAL00002222"))
 
@@ -54,6 +56,31 @@ final class RevolutAPITests: XCTestCase {
         XCTAssertEqual(reads.map { $0.url?.path }, ["/accounts/\(Stub.secondID.uuidString.lowercased())/balances"])
         XCTAssertNotNil(reads.first?.value(forHTTPHeaderField: "Psu-User-Agent"))
         XCTAssertNil(reads.first?.value(forHTTPHeaderField: "Psu-Ip-Address"))
+    }
+
+    func testListsEveryPersonalAccountTypeUsingAReadableLabel() async throws {
+        let cases = [("CACC", "Current account"), ("SVGS", "Savings account"), ("CARD", "Card account"),
+                     ("CASH", "Cash account"), ("LOAN", "Loan account"), ("OTHR", "Other account"),
+                     ("FUTURE", "Other account")]
+        for (type, label) in cases {
+            let stub = Stub()
+            stub.secondAccountType = type
+            let pending = try await stub.api.beginAuthorization()
+            let consent = try await stub.api.authorize(callback: stub.callback(for: pending), pending: pending, currency: "EUR")
+            XCTAssertEqual(consent.accounts.map(\.id), [Stub.firstID, Stub.secondID], type)
+            XCTAssertTrue(consent.accounts.last?.label.hasPrefix(label) == true, type)
+        }
+    }
+
+    func testDoesNotOfferBusinessAccountsOrAccountsWithoutAType() async throws {
+        for (usage, type) in [("ORGA", "SVGS"), ("PRIV", " ")] {
+            let stub = Stub()
+            stub.secondAccountUsage = usage
+            stub.secondAccountType = type
+            let pending = try await stub.api.beginAuthorization()
+            let consent = try await stub.api.authorize(callback: stub.callback(for: pending), pending: pending, currency: "EUR")
+            XCTAssertEqual(consent.accounts.map(\.id), [Stub.firstID])
+        }
     }
 
     func testWiderConsentOrConflictingAccountClosesIssuedSessionBeforeAnyBalanceRead() async throws {
@@ -174,6 +201,8 @@ private final class Stub {
     var currentTransactionsFlag: Any?
     var balances = [amount("GBP", "999", "ITAV"), amount("EUR", "652.3700", "ITAV")]
     var closeBody: [String: Any] = ["message": "OK"]
+    var secondAccountType = "CACC"
+    var secondAccountUsage = "PRIV"
 
     var api: RevolutAPI {
         RevolutAPI(appID: Self.appID, sign: { _ in Data([1, 2, 3]) }, now: { Self.now }, send: send)
@@ -224,7 +253,9 @@ private final class Stub {
                     "access": ["valid_until": expiry, "balances": true, "transactions": widenScope],
                     "accounts": [
                         account(Self.firstID, identity: "primary-one", currency: "EUR", number: ["iban": "CY00123400001111"]),
-                        account(Self.secondID, identity: "primary-two", currency: "XXX", number: ["other": ["identification": "LOCAL00002222"]]),
+                        account(Self.secondID, identity: "primary-two", currency: "XXX",
+                                number: ["other": ["identification": "LOCAL00002222"]],
+                                type: secondAccountType, usage: secondAccountUsage),
                         account(Self.otherID, identity: "primary-other", currency: "GBP", number: [:])
                     ]]
         case ("GET", sessionPath):
@@ -250,8 +281,9 @@ private final class Stub {
         ["uid": uid.uuidString.lowercased(), "identification_hash": identity]
     }
 
-    private func account(_ uid: UUID, identity: String, currency: String, number: [String: Any]) -> [String: Any] {
+    private func account(_ uid: UUID, identity: String, currency: String, number: [String: Any],
+                         type: String = "CACC", usage: String = "PRIV") -> [String: Any] {
         ["uid": uid.uuidString.lowercased(), "identification_hash": identity, "currency": currency,
-         "usage": "PRIV", "cash_account_type": "CACC", "account_id": number]
+         "usage": usage, "cash_account_type": type, "account_id": number]
     }
 }
