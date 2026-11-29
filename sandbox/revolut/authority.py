@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .ledger import (add_event, authenticate, check_goals, current_asset, current_projection, describe, detach,
                      enroll, enrolled, erase_readings, first_enrollments, funding_fact, guard_record, hold_match, key_versions,
-                     ledger, make_asset, ordering_floor, queue_cleanup, reference_tag, session_ended, writer)
+                     ledger, make_asset, ordering_floor, queue_cleanup, reference_tag, session_ended, writer, writer_recovered)
 from .money import CURRENCIES, DomainError, identifier, iso, money, project, split, tagged, units
 from .provider import ProviderError
 from . import opening
@@ -29,6 +29,7 @@ MUTATIONS = {"reserveOpening", "preview", "renew", "activate", "save", "confirm"
 COMMON_FIELDS = {"op", "assetID", "currency", "epoch", "operationID", "psuHeaders"}
 FIELDS = {
     "state": set(), "recover": {"afterCursor", "throughCursor", "pageSize", "receiptsOnly"},
+    "acknowledgeRecovery": {"throughCursor", "recoveryToken"},
     "refresh": {"sessionGeneration"}, "cleanup": {"sessionGeneration"},
     "openingInventory": set(), "reserveOpening": set(),
     "preview": {"country"}, "renew": {"country", "sessionGeneration"},
@@ -108,6 +109,10 @@ class Authority:
         op = m["op"]
         with self.store.transaction() as s:
             authenticate(s, device_id)
+            if s.get("writer") and s.get("recoveryRequired") != s["writer"] and not writer_recovered(s):
+                # Previously a read alone could have cleared this device's recovery gate.
+                s["recoveryRequired"] = s["writer"]
+                s.pop("writerRecoveryProgress", None)
             self._expire(s, ledger(s))
         if op not in FIELDS or set(m) - COMMON_FIELDS - FIELDS[op]:
             raise DomainError("unsupported_in_pilot")
@@ -115,6 +120,10 @@ class Authority:
             with self.store.transaction() as state:
                 writer(state, device_id, m)
                 return opening.read(ledger(state), m.get("assetID"))
+        if op == "acknowledgeRecovery":
+            with self.store.transaction() as s:
+                writer(s, device_id, m, enabled=False, recovery=False)
+                return self._acknowledge_recovery(s, ledger(s), m)
         if op in {"state", "recover", "month", "monthProgress", "report"}:
             if op == "recover" and not m.get("afterCursor"):
                 self.retry_cleanup()
@@ -249,7 +258,10 @@ class Authority:
                           recoveryRequired=s.get("recoveryRequired") == device, cursor=len(db["journal"]), **enrolled(db))
             if result["recoveryRequired"]:
                 progress = s.get("writerRecoveryProgress", {})
-                result["recoveryAfterCursor"] = progress.get("cursor", 0) if progress.get("epoch") == s["epoch"] else 0
+                matches = progress.get("epoch") == s["epoch"] and progress.get("device") == device
+                result["recoveryAfterCursor"] = progress.get("cursor", 0) if matches else 0
+            elif role == "writer" and writer_recovered(s):
+                result["acknowledgedRecoveryCursor"] = s["writerRecoveryProgress"]["tokenHead"]
             result["latestAssetID"] = db.get("latestAsset")
             result["goalFirstEnrollmentAt"] = first_enrollments(db)
             result["pairedDevices"] = [{"deviceID": d, "role": "writer" if s.get("writer") == d else "viewer"}
@@ -270,6 +282,8 @@ class Authority:
         if (type(after) is not int or type(through) is not int or not 0 <= after <= through <= head
                 or type(limit) is not int or not 1 <= limit <= RECOVERY_PAGE_SIZE or type(compact) is not bool):
             raise DomainError("invalid_cursor")
+        if "epoch" in m and (type(m["epoch"]) is not int or m["epoch"] != s["epoch"]):
+            raise DomainError("epoch_conflict")
         cursor, used = after, 0
         rows = []
         for index in range(after, min(through, after + limit)):
@@ -291,20 +305,36 @@ class Authority:
                 used += size
             cursor = index + 1
 
-        if key is None and s.get("writer") == device and s.get("recoveryRequired") == device:
+        reply = dict(status="recovered", epoch=s["epoch"], cursor=cursor, throughCursor=through,
+                     hasMore=cursor < through, journal=rows)
+        if (key is None and compact and m.get("epoch") == s["epoch"]
+                and s.get("writer") == device and s.get("recoveryRequired") == device):
             progress = s.get("writerRecoveryProgress", {})
-            if progress.get("epoch") != s["epoch"]:
-                progress = {"epoch": s["epoch"], "cursor": 0}
+            if progress.get("epoch") != s["epoch"] or progress.get("device") != device:
+                progress = {"epoch": s["epoch"], "device": device, "cursor": 0}
             if after <= progress["cursor"]:
                 progress["cursor"] = max(progress["cursor"], cursor)
+                if cursor == through == head and progress["cursor"] == head:
+                    if progress.get("tokenHead") != head:
+                        progress.update(tokenHead=head, token=str(uuid4()))
+                    reply["recoveryToken"] = progress["token"]
                 s["writerRecoveryProgress"] = progress
-                single_legacy_read = after == 0 and "pageSize" not in m and not compact and cursor == head
-                # The paged client acknowledges the last page after persisting its receipts.
-                if progress["cursor"] == head and (after == head or single_legacy_read):
-                    s["recoveryRequired"] = None
-                    s.pop("writerRecoveryProgress", None)
-        return dict(status="recovered", epoch=s["epoch"], cursor=cursor, throughCursor=through,
-                    hasMore=cursor < through, journal=rows)
+        return reply
+
+    @staticmethod
+    def _acknowledge_recovery(s, db, m):
+        progress = s.get("writerRecoveryProgress", {})
+        head, token = m.get("throughCursor"), m.get("recoveryToken")
+        if (type(head) is not int or not isinstance(token, str) or progress.get("epoch") != s["epoch"]
+                or progress.get("device") != s["writer"]
+                or progress.get("tokenHead") != head or progress.get("cursor") != head or progress.get("token") != token):
+            raise DomainError("recovery_unconfirmed")
+        if not progress.get("acknowledged"):
+            if s.get("recoveryRequired") != s["writer"] or len(db["journal"]) != head:
+                raise DomainError("recovery_unconfirmed")
+            s["recoveryRequired"] = None
+            progress["acknowledged"] = True
+        return dict(status="recoveryAcknowledged", epoch=s["epoch"], cursor=head)
 
     def _report(self, state, db, base):
         if not isinstance(base, str) or not re.fullmatch("[A-Z]{3}", base):
@@ -532,8 +562,10 @@ class Authority:
                 rejected = self._ordering_error(db, a, identity, row)
                 if rejected:
                     raise DomainError(rejected)
-                if not ordering_floor(db, a) and row["observedAt"] < att["expiresAt"] - ATTEMPT_SECONDS:
-                    raise DomainError("superseded_read")
+            # An explicit disconnect can legitimately erase all matching and ordering data.
+            # Reconnecting an existing asset then needs bank evidence dated to this consent attempt.
+            if not ordering_floor(db, a) and row["observedAt"] < att["expiresAt"] - ATTEMPT_SECONDS:
+                raise DomainError("superseded_read")
             if targets != a["targets"]:
                 raise DomainError("split_conflict")
             if a["holds"]:

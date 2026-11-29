@@ -20,6 +20,12 @@ def authenticate(state, device):
         raise DomainError("unpaired")
 
 
+def writer_recovered(state):
+    proof = state.get("writerRecoveryProgress", {})
+    return (not state.get("recoveryRequired") and proof.get("acknowledged") is True
+            and proof.get("epoch") == state["epoch"] and proof.get("device") == state.get("writer"))
+
+
 def writer(state, device, msg, *, enabled=True, recovery=True):
     authenticate(state, device)
     if device != state.get("writer"):
@@ -28,7 +34,7 @@ def writer(state, device, msg, *, enabled=True, recovery=True):
         raise DomainError("epoch_conflict")
     if enabled and not state.get("enabled"):
         raise DomainError("pilot_disabled")
-    if recovery and state.get("recoveryRequired") == device:
+    if recovery and not writer_recovered(state):
         raise DomainError("recovery_required")
 
 

@@ -115,6 +115,28 @@ final class RevolutSandboxClientTests: XCTestCase {
         XCTAssertEqual(cache.receipts, [one.revolutKey: 1, two.revolutKey: 2, three.revolutKey: 3])
     }
 
+    func testWriterAckRequiresThePersistedTerminalTokenForExactlyThisEpochAndHead() throws {
+        for head in [0, 1] {
+            let epoch = 7, token = UUID().uuidString.lowercased()
+            let entries: [RevolutJournalPage.Entry] = head == 0 ? [] : [.init(cursor: 1, receiptID: UUID())]
+            var page = RevolutJournalPage(status: "recovered", epoch: epoch, cursor: head, throughCursor: head,
+                                          hasMore: false, journal: entries)
+            var cache = RevolutReplica()
+            try cache.applyJournal(page, after: 0, through: head, epoch: epoch, forWriterRecovery: true)
+            XCTAssertThrowsError(try cache.acknowledgeRecovery(epoch: epoch, through: head))
+            page.recoveryToken = token
+            try cache.applyJournal(page, after: 0, through: head, epoch: epoch, forWriterRecovery: true)
+            let restored = try JSONDecoder().decode(RevolutReplica.self, from: JSONEncoder().encode(cache))
+            let ack = try restored.acknowledgeRecovery(epoch: epoch, through: head)
+            XCTAssertEqual(ack.op, "acknowledgeRecovery")
+            XCTAssertEqual(ack.epoch, epoch)
+            XCTAssertEqual(ack.throughCursor, head)
+            XCTAssertEqual(ack.recoveryToken, token)
+            XCTAssertThrowsError(try restored.acknowledgeRecovery(epoch: epoch+2, through: head))
+            XCTAssertThrowsError(try restored.acknowledgeRecovery(epoch: epoch, through: head+1))
+        }
+    }
+
     func testRestartDecryptsOneImmutablePendingRequestAndCursorBoundToDevice() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

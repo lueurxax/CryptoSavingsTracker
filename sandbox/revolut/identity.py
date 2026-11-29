@@ -5,7 +5,7 @@ import secrets
 import time
 from uuid import UUID
 
-from .ledger import feature_changed
+from .ledger import feature_changed, writer_recovered
 
 
 class AccessError(Exception):
@@ -85,6 +85,7 @@ def transfer(state, target):
         state["writer"] = target
         state["epoch"] += 1
         state["recoveryRequired"] = target
+        state.pop("writerRecoveryProgress", None)
     return state["epoch"]
 
 
@@ -102,6 +103,8 @@ def handoff(store, actor, body):
             return previous["result"]
         if state["writer"] != actor or state["epoch"] != body.get("epoch"):
             raise AccessError("stale_writer", 409)
+        if not writer_recovered(state):
+            raise AccessError("recovery_required", 409)
         result = {"status": "committed", "epoch": transfer(state, target)}
         state["adminReceipts"][op] = {"payload": payload, "result": result}
         return result
@@ -117,6 +120,7 @@ def revoke_device(store, device_id):
         if state["writer"] == device_id:
             state["writer"] = None
             state["recoveryRequired"] = None
+            state.pop("writerRecoveryProgress", None)
             state["epoch"] += 1
         state["pairing"].clear()
 

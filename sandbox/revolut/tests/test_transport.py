@@ -105,6 +105,17 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(status, 200, result)
         return result
 
+    def recover_empty_writer(self, device):
+        token, epoch = device["token"], device["epoch"]
+        status, page = self.post("/v1/command", {"op": "recover", "epoch": epoch, "afterCursor": 0,
+                                 "throughCursor": 0, "receiptsOnly": True}, token)
+        self.assertEqual(status, 200, page)
+        self.assertTrue(self.post("/v1/command", {"op": "state"}, token)[1]["recoveryRequired"])
+        ack = {"op": "acknowledgeRecovery", "epoch": epoch, "throughCursor": 0, "recoveryToken": page["recoveryToken"]}
+        status, result = self.post("/v1/command", ack, token)
+        self.assertEqual((status, result["status"]), (200, "recoveryAcknowledged"))
+        return ack
+
     def test_tls_handshake_runs_with_a_deadline_in_the_request_worker(self):
         observations = []
         context = self.server.tls_context
@@ -124,6 +135,8 @@ class HTTPTests(unittest.TestCase):
         writer, viewer = self.paired("writer"), self.paired("viewer")
         msg = {"op": "handoff", "targetDeviceID": viewer["deviceID"], "operationID": new_id(), "epoch": writer["epoch"]}
         self.assertEqual(self.post("/v1/command", msg, viewer["token"])[0], 409)
+        self.assertEqual(self.post("/v1/command", msg, writer["token"]), (409, {"error": "recovery_required"}))
+        self.recover_empty_writer(writer)
         status, transfer = self.post("/v1/command", msg, writer["token"])
         self.assertEqual(status, 200)
         self.assertEqual(transfer["epoch"], writer["epoch"] + 1)
@@ -133,6 +146,28 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.post("/v1/command", {"op": "state"}, viewer["token"])[1]["role"], "writer")
         identity.revoke_device(self.store, writer["deviceID"])
         self.assertEqual(self.post("/v1/command", msg, writer["token"])[0], 401)
+
+    def test_earlier_ack_does_not_release_same_installation_after_an_authenticated_round_trip(self):
+        phone, mac = self.paired("writer"), self.paired("viewer")
+        old_ack = self.recover_empty_writer(phone)
+        def handoff(source, target):
+            cmd = {"op": "handoff", "targetDeviceID": target["deviceID"], "epoch": source["epoch"],
+                   "operationID": new_id()}
+            status, reply = self.post("/v1/command", cmd, source["token"])
+            self.assertEqual(status, 200, reply)
+            target["epoch"] = reply["epoch"]
+        handoff(phone, mac)
+        self.recover_empty_writer(mac)
+        handoff(mac, phone)
+        token = phone["token"]
+        self.assertEqual(self.post("/v1/command", old_ack, token), (409, {"error": "epoch_conflict"}))
+        status, legacy = self.post("/v1/command", {"op": "recover", "afterCursor": 0}, token)
+        self.assertEqual(status, 200)
+        self.assertNotIn("recoveryToken", legacy)
+        write = {"op": "reserveOpening", "currency": "GBP", "operationID": new_id(), "epoch": phone["epoch"]}
+        self.assertEqual(self.post("/v1/command", write, token), (409, {"error": "recovery_required"}))
+        self.recover_empty_writer(phone)
+        self.assertEqual(self.post("/v1/command", write, token)[1]["status"], "reserved")
 
     def test_minimum_protocol_and_credentials_checked_before_dispatch(self):
         for token, version, expected in [(None, "0", 426), (None, "1", 401), ("unknown", "1", 401)]:
@@ -146,7 +181,7 @@ class HTTPTests(unittest.TestCase):
 
     def test_replacement_writer_must_recover_existing_ledger_before_modifying_it(self):
         original = self.paired("writer")
-        self.post("/v1/command", {"op": "recover", "afterCursor": 0}, original["token"])
+        self.recover_empty_writer(original)
         identity.revoke_device(self.store, original["deviceID"])
         new = self.paired("writer")
         command = {"op": "preview", "assetID": new_id(), "country": "CY", "currency": "EUR",
@@ -154,11 +189,13 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.post("/v1/command", command, new["token"]), (409, {"error": "recovery_required"}))
         self.assertTrue(self.post("/v1/command", {"op": "state"}, new["token"])[1]["recoveryRequired"])
         self.assertEqual(self.post("/v1/command", {"op": "recover", "afterCursor": 0}, new["token"])[0], 200)
+        self.assertEqual(self.post("/v1/command", command, new["token"]), (409, {"error": "recovery_required"}))
+        self.recover_empty_writer(new)
         self.assertFalse(self.post("/v1/command", {"op": "state"}, new["token"])[1]["recoveryRequired"])
 
     def test_both_devices_read_gbp_drawdown_and_provider_key_failure_keeps_pairing(self):
         writer, viewer = self.paired("writer"), self.paired("viewer")
-        self.post("/v1/command", {"op": "recover", "afterCursor": 0}, writer["token"])
+        self.recover_empty_writer(writer)
         status, reserved = self.post("/v1/command", {"op": "reserveOpening", "currency": "GBP",
             "epoch": writer["epoch"], "operationID": new_id()}, writer["token"])
         self.assertEqual(status, 200, reserved)

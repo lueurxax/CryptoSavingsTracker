@@ -14,6 +14,7 @@ nonisolated struct RevolutQueuedCommand: Codable, Sendable {
 nonisolated struct RevolutReplica: Codable, Sendable {
     struct WriterRecovery: Codable, Sendable {
         let epoch, cursor: Int
+        var token: String?
     }
     var assets: [String: RevolutWireAsset] = [:]
     var queue: [RevolutQueuedCommand] = []
@@ -77,6 +78,7 @@ nonisolated struct RevolutReplica: Codable, Sendable {
               after >= 0, after <= confirmedCursor, after <= page.cursor, page.cursor <= page.throughCursor,
               through == nil || page.throughCursor == through,
               page.hasMore == (page.cursor < page.throughCursor), !page.hasMore || page.cursor > after,
+              page.recoveryToken.map({ !$0.isEmpty && !page.hasMore }) ?? true,
               page.journal.count == page.cursor - after, page.journal.count <= 128 else {
             throw RevolutClientError.invalidResponse
         }
@@ -91,7 +93,13 @@ nonisolated struct RevolutReplica: Codable, Sendable {
         }
         receipts.merge(additions) { original, _ in original }
         confirmedCursor = max(confirmedCursor, page.cursor)
-        if forWriterRecovery { writerRecovery = .init(epoch: epoch, cursor: page.cursor) }
+        if forWriterRecovery { writerRecovery = .init(epoch: epoch, cursor: page.cursor, token: page.recoveryToken) }
+    }
+
+    func acknowledgeRecovery(epoch: Int, through head: Int) throws -> RevolutCommand {
+        guard let checkpoint = writerRecovery, checkpoint.epoch == epoch, checkpoint.cursor == head,
+              confirmedCursor >= head, let token = checkpoint.token else { throw RevolutClientError.outdated }
+        return RevolutCommand(op: "acknowledgeRecovery", epoch: epoch, throughCursor: head, recoveryToken: token)
     }
 }
 

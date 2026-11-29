@@ -24,6 +24,13 @@ def new_id():
     return str(uuid4())
 
 
+def recover_empty_ledger(authority, device, epoch):
+    page = authority.command(device, dict(op="recover", epoch=epoch, throughCursor=0, afterCursor=0,
+                                          receiptsOnly=True))
+    return authority.command(device, dict(op="acknowledgeRecovery", epoch=epoch, throughCursor=0,
+                                          recoveryToken=page["recoveryToken"]))
+
+
 class MemoryStore:
     def __init__(self):
         self.lock = threading.RLock()
@@ -47,6 +54,7 @@ class Contract(unittest.TestCase):
         self.now = dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc).timestamp()
         self.bank = FakeProvider(clock=lambda: self.now, store=self.store)
         self.auth = Authority(self.store, self.bank, clock=lambda: self.now)
+        recover_empty_ledger(self.auth, "phone", 1)
 
     def restart(self):
         self.bank = FakeProvider(clock=lambda: self.now, store=self.store)
@@ -135,7 +143,7 @@ class Contract(unittest.TestCase):
         with self.store.transaction() as s:
             s.update(writer="mac", epoch=2, recoveryRequired="mac")
         def page(after, **fields):
-            return self.run_as("mac", "recover", afterCursor=after, pageSize=2, receiptsOnly=True, **fields)
+            return self.run_as("mac", "recover", epoch=2, afterCursor=after, pageSize=2, receiptsOnly=True, **fields)
         page(3)
         self.assertTrue(self.run_as("mac", "state")["recoveryRequired"])
         first = page(0)
@@ -152,12 +160,75 @@ class Contract(unittest.TestCase):
         self.restart()
         self.assertEqual(page(4, throughCursor=5), last)
         self.assertEqual(page(5, throughCursor=5)["journal"], [])
+        self.assertTrue(self.run_as("mac", "state")["recoveryRequired"])
+        ack = dict(op="acknowledgeRecovery", epoch=2, throughCursor=5, recoveryToken=last["recoveryToken"])
+        self.assertEqual(self.auth.command("mac", ack)["status"], "recoveryAcknowledged")
         self.assertFalse(self.run_as("mac", "state")["recoveryRequired"])
         self.auth.command("mac", self.save({TRAVEL: 500}))
-        self.assertEqual(page(4, throughCursor=5), last)
+        self.assertEqual(self.auth.command("mac", ack)["cursor"], 5)
+        self.assertEqual(page(4, throughCursor=5)["journal"], last["journal"])
         self.assertEqual(page(5)["cursor"], 6)
         for invalid in [0, -1, 129, True]:
             self.err("invalid_cursor", self.run_as, "mac", "recover", pageSize=invalid)
+
+    def test_only_an_explicit_ack_of_the_current_writer_epoch_and_head_releases_writes(self):
+        from sandbox.revolut.identity import transfer
+        for head in (0, 1):
+            with self.subTest(head=head):
+                self.setUp()
+                if head:
+                    self.bind()
+                with self.store.transaction() as state:
+                    old_epoch = transfer(state, "mac")
+                def gate():
+                    return self.run_as("mac", "state")["recoveryRequired"]
+                def read(epoch):
+                    return self.run_as("mac", "recover", epoch=epoch, receiptsOnly=True, pageSize=2,
+                                       afterCursor=0, throughCursor=head)
+                for legacy in ({}, {"afterCursor": head}, {"afterCursor": 0, "throughCursor": head}):
+                    self.assertNotIn("recoveryToken", self.run_as("mac", "recover", **legacy))
+                    self.assertTrue(gate())
+                old = read(old_epoch)
+                self.assertTrue(gate())
+                self.assertEqual(read(old_epoch), old)
+                self.err("recovery_required", self.auth.command, "mac", self.req("reserveOpening"))
+                old_ack = dict(op="acknowledgeRecovery", epoch=old_epoch, throughCursor=head,
+                               recoveryToken=old["recoveryToken"])
+                with self.store.transaction() as state:
+                    transfer(state, "phone")
+                    new_epoch = transfer(state, "mac")
+                self.restart()
+                self.err("epoch_conflict", read, old_epoch)
+                self.err("epoch_conflict", self.auth.command, "mac", old_ack)
+                self.assertTrue(gate())
+                self.assertEqual(self.run_as("mac", "state")["recoveryAfterCursor"], 0)
+                self.err("recovery_unconfirmed", self.auth.command, "mac", dict(old_ack, epoch=new_epoch))
+                new = read(new_epoch)
+                self.assertNotEqual(new["recoveryToken"], old["recoveryToken"])
+                self.assertTrue(gate())
+                ack = dict(old_ack, epoch=new_epoch, recoveryToken=new["recoveryToken"])
+                self.err("recovery_unconfirmed", self.auth.command, "mac", dict(ack, throughCursor=head+1))
+                self.err("writer_required", self.auth.command, "phone", ack)
+                accepted = self.auth.command("mac", ack)
+                self.restart()
+                self.assertEqual(self.auth.command("mac", ack), accepted)
+                self.assertFalse(gate())
+                self.assertEqual(self.run_as("mac", "state")["acknowledgedRecoveryCursor"], head)
+                self.assertEqual(self.run_as("mac", "reserveOpening", epoch=new_epoch, currency=self.currency,
+                                             operationID=new_id())["status"], "reserved")
+
+    def test_pre_acknowledgment_store_requires_a_new_handshake_without_losing_the_existing_split(self):
+        self.bind({TRAVEL: 3500})
+        with self.store.transaction() as state:
+            state.pop("writerRecoveryProgress")
+            state["recoveryRequired"] = None
+        self.restart()
+        self.run_as("phone", "recover")
+        self.assertTrue(self.run_as("phone", "state")["recoveryRequired"])
+        self.err("recovery_required", self.auth.command, "phone", self.save({TRAVEL: 5000}))
+        proof = self.run_as("phone", "recover", epoch=1, receiptsOnly=True, throughCursor=1)
+        self.run_as("phone", "acknowledgeRecovery", epoch=1, throughCursor=1, recoveryToken=proof["recoveryToken"])
+        self.assertEqual(self.state()["assignments"], self.amounts({TRAVEL:3500}))
 
     def test_detailed_and_receipt_recovery_stay_below_the_native_response_limit(self):
         self.bind()
@@ -727,6 +798,31 @@ class Contract(unittest.TestCase):
         self.assertEqual(result["projection"]["free"], self.money(40000))
         self.assertEqual([e["kind"] for e in self.journal()], ["activated"])
 
+    def test_reconnect_without_retained_identity_requires_evidence_from_the_new_attempt(self):
+        self.bind(value=40000)
+        self.reading(40000, ref=12)
+        self.refresh()
+        as_of = self.now
+        self.auth.command("phone", self.req("disconnect", sessionGeneration=self.state()["sessionGeneration"]))
+        self.restart()
+        detached = self.store.data["revolut"]["assets"][ASSET]
+        self.assertNotIn("protectedMatch", detached)
+        self.assertNotIn("ordering", detached)
+        before = self.journal()
+        self.now += 60
+        self.bank.configure(rotateUID=True)
+        self.bank.set_balances(self.currency, [
+            dict(self.money(65000), basis="ITAV", ownFunds=True, observedAt=as_of - 3600, reference=11)
+        ])
+        self.err("superseded_read", self.auth.command, "phone", self.activation(self.preview()))
+        self.assertNotIn("projection", self.state("mac"))
+        with self.assertRaises(DomainError):
+            self.auth.command("phone", self.save({TRAVEL: 60000}))
+        self.assertEqual(self.journal(), before)
+        self.reading(41000, ref=13)
+        self.auth.command("phone", self.activation(self.preview()))
+        self.assertEqual(self.state("mac")["projection"]["free"], self.money(41000))
+
     def test_renewal_keeps_the_order_of_evidence_privately_bound_to_the_same_holding(self):
         for age, ref, expected in [(3600, 11, "superseded_read"), (3600, 13, "superseded_read"),
                                     (0, 11, "superseded_read"), (0, 12, "funding_unknown")]:
@@ -994,7 +1090,7 @@ class Contract(unittest.TestCase):
             credential = identity.pair(store, identity.invite(store, "writer"), device)
             bank = FakeProvider(clock=lambda: self.now, store=store)
             authority = Authority(store, bank, clock=lambda: self.now)
-            authority.command(device, {"op": "recover"})
+            recover_empty_ledger(authority, device, credential["epoch"])
             request = dict(op="preview", operationID=new_id(), epoch=credential["epoch"], assetID=ASSET,
                            currency=self.currency)
             exchange = bank.exchange

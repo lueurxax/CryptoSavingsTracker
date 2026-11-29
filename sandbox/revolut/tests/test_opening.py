@@ -51,8 +51,7 @@ class OpeningInventoryTests(unittest.TestCase):
             state.update(writer="mac", epoch=2, recoveryRequired="mac")
         self.f.err("writer_required", self.f.run_as, "phone", "openingInventory", assetID=self.asset, epoch=1)
         self.f.err("recovery_required", self.f.run_as, "mac", "openingInventory", assetID=self.asset, epoch=2)
-        with self.f.store.transaction() as state:
-            state.pop("recoveryRequired")
+        fixtures.recover_empty_ledger(self.f.auth, "mac", 2)
         self.assertEqual(self.f.run_as("mac", "openingInventory", epoch=2, assetID=self.asset)["status"], "pending")
 
     def test_known_new_uuid_begins_empty_and_only_matching_complete_edits_advance_it(self):

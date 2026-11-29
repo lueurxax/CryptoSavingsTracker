@@ -171,6 +171,7 @@ final class RevolutSandboxClient: ObservableObject {
             guard order >= appliedSequence else { return }
             guard state.status == "state", ["writer","viewer"].contains(state.role),
                   state.epoch >= epoch, state.cursor >= replica.confirmedCursor,
+                  state.role != "writer" || state.recoveryRequired || state.hasRecoveredWriter,
                   assetID == nil || state.asset == nil || state.asset?.assetID == assetID else {
                 throw RevolutClientError.invalidResponse
             }
@@ -211,7 +212,8 @@ final class RevolutSandboxClient: ObservableObject {
                     }
                     resume = min(checkpoint ?? 0, acknowledged)
                 } else if unfinished { resume = checkpoint }
-                try await recoverJournal(through: state.cursor, writerStart: resume)
+                try await recoverJournal(through: state.cursor, writerStart: resume,
+                                         acknowledgmentRequired: state.recoveryRequired)
                 guard order == appliedSequence, epoch == state.epoch else { return }
                 recentlyRecoveredEpoch = state.epoch
                 await synchronize(assetID: assetID)
@@ -374,20 +376,32 @@ final class RevolutSandboxClient: ObservableObject {
         previews = previews.filter { ($0.value.expiresAt ?? 0) > now }
     }
 
-    private func recoverJournal(through head: Int? = nil, writerStart: Int? = nil) async throws {
+    private func recoverJournal(through head: Int? = nil, writerStart: Int? = nil,
+                                acknowledgmentRequired: Bool = false) async throws {
         let generation = trustGeneration, expectedEpoch = epoch
         var after = writerStart ?? replica.confirmedCursor
         var through = head
         repeat {
             try Task.checkCancellation()
-            let command = RevolutCommand(op: "recover", throughCursor: through, afterCursor: after,
+            let command = RevolutCommand(op: "recover", epoch: expectedEpoch, throughCursor: through, afterCursor: after,
                                          pageSize: 128, receiptsOnly: true)
             let bytes = try await post(RevolutTransport.encode(command))
             let page = try JSONDecoder().decode(RevolutJournalPage.self, from: bytes)
             guard generation == trustGeneration, expectedEpoch == epoch, foreground else { throw RevolutClientError.outdated }
             try store { try $0.applyJournal(page, after: after, through: through, epoch: expectedEpoch,
                                             forWriterRecovery: writerStart != nil) }
-            if !page.hasMore && (writerStart == nil || after == page.cursor) { return }
+            if !page.hasMore {
+                if acknowledgmentRequired {
+                    // Build the acknowledgment only from the replica that survived the atomic write above.
+                    let ack = try replica.acknowledgeRecovery(epoch: expectedEpoch, through: page.throughCursor)
+                    let bytes = try await post(RevolutTransport.encode(ack))
+                    let result = try JSONDecoder().decode(RevolutWireResult.self, from: bytes)
+                    guard generation == trustGeneration, expectedEpoch == epoch, foreground,
+                          result.status == "recoveryAcknowledged", result.epoch == expectedEpoch,
+                          result.cursor == page.throughCursor else { throw RevolutClientError.outdated }
+                }
+                return
+            }
             through = page.throughCursor
             after = page.cursor
         } while true
@@ -799,8 +813,8 @@ extension RevolutSandboxClient {
     private func verifyCurrentWriter(for command: RevolutCommand) async throws -> RevolutWireState {
         let stateBytes = try await post(RevolutTransport.encode(RevolutCommand(op: "state")))
         let current = try JSONDecoder().decode(RevolutWireState.self, from: stateBytes)
-        guard current.status == "state", current.role == "writer", current.epoch == command.epoch,
-              !current.recoveryRequired, online, role == "writer", verifiedEpoch == command.epoch, foreground else {
+        guard current.status == "state", current.hasRecoveredWriter, current.epoch == command.epoch,
+              online, role == "writer", verifiedEpoch == command.epoch, foreground else {
             offline(RevolutClientError.restricted)
             throw RevolutClientError.restricted
         }

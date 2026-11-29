@@ -138,12 +138,17 @@ nonisolated struct RevolutWireState: Codable, Sendable {
     let flagRevision: Int?
     let enabled, recoveryRequired: Bool
     var recoveryAfterCursor: Int? = nil
+    var acknowledgedRecoveryCursor: Int? = nil
     let pairedDevices: [RevolutWireDevice]
     let pendingCleanups: [RevolutWireCleanup]?
     let enrolledAssetIDs, enrolledGoalIDs: [UUID]
     var goalFirstEnrollmentAt: [String: TimeInterval]? = nil
     let latestAssetID: UUID?
     let asset: RevolutWireAsset?
+
+    var hasRecoveredWriter: Bool {
+        role == "writer" && !recoveryRequired && acknowledgedRecoveryCursor.map { $0 >= 0 && $0 <= cursor } == true
+    }
 }
 
 nonisolated struct RevolutWireChoice: Codable, Identifiable, Sendable {
@@ -189,6 +194,7 @@ nonisolated struct RevolutJournalPage: Decodable, Sendable {
     let epoch, cursor, throughCursor: Int
     let hasMore: Bool
     let journal: [Entry]
+    var recoveryToken: String? = nil
 }
 
 nonisolated struct RevolutCommand: Codable, Sendable {
@@ -210,6 +216,7 @@ nonisolated struct RevolutCommand: Codable, Sendable {
     var throughCursor, afterCursor: Int?
     var pageSize: Int?
     var receiptsOnly: Bool?
+    var recoveryToken: String?
     // Local admission intent. Its handler uses authenticated state and frozen-month reads.
     var closedPeriodUndo: RevolutClosedPeriodUndo?
 
