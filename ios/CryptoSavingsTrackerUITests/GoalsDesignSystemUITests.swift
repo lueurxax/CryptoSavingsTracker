@@ -50,6 +50,75 @@ final class GoalsDesignSystemUITests: XCTestCase {
         verifyGoalsSummaryAndSelection(appearance: "dark")
     }
 
+    #if os(macOS)
+    @MainActor
+    func testEditGoalSheetActions() {
+        verifyEditGoalSheetActions(appearance: "dark")
+    }
+
+    @MainActor
+    func testEditGoalSheetActionsInLightAppearance() {
+        verifyEditGoalSheetActions(appearance: "light")
+    }
+
+    @MainActor
+    private func verifyEditGoalSheetActions(appearance: String) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA", "UITEST_SEED_CASH_FLOW", "UITEST_UI_FLOW", "UITEST_START_ON_GOALS",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-ApplePersistenceIgnoreState", "YES",
+            "-mvp.settings.appearance", appearance
+        ]
+        app.launch()
+        let window = app.openMainTestWindow()
+        element("goalRow-Holiday", in: window).click()
+
+        let name = app.textFields["Goal name"].firstMatch
+        let save = app.buttons["Save"].firstMatch
+        let cancel = app.buttons["Cancel"].firstMatch
+        let clearIcon = app.buttons["Clear"].firstMatch
+        let edit = window.buttons["Edit"].firstMatch
+
+        func openEditor() {
+            app.activate()
+            XCTAssertTrue(edit.waitForExistence(timeout: 8))
+            edit.click()
+            XCTAssertTrue(name.waitForExistence(timeout: 8))
+            XCTAssertTrue(save.isHittable)
+            XCTAssertTrue(cancel.isHittable)
+        }
+
+        func removeGoalIcon() {
+            XCTAssertTrue(clearIcon.waitForExistence(timeout: 8))
+            clearIcon.click()
+            XCTAssertTrue(clearIcon.waitForNonExistence(timeout: 8))
+        }
+
+        openEditor()
+        attachScreenshot(of: window, named: "Edit Goal actions (\(appearance))")
+        removeGoalIcon()
+        app.typeKey(.escape, modifierFlags: [])
+        let discard = app.buttons["Discard Changes"].firstMatch
+        let discardIsVisible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            discard.exists && discard.isHittable && !discard.frame.isEmpty
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [discardIsVisible], timeout: 8), .completed)
+        discard.click()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 8))
+
+        openEditor()
+        removeGoalIcon()
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(name.waitForNonExistence(timeout: 8))
+
+        openEditor()
+        XCTAssertFalse(clearIcon.exists)
+        cancel.click()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 8))
+    }
+    #endif
+
     @MainActor
     private func verifyGoalsSummaryAndSelection(appearance: String) {
         continueAfterFailure = false

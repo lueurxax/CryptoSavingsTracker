@@ -66,14 +66,6 @@ struct EditGoalView: View {
 #endif
     }
     
-    private var saveButtonPlacement: ToolbarItemPlacement {
-#if os(iOS)
-        .navigationBarTrailing
-#else
-        .primaryAction
-#endif
-    }
-
     private var goalNameBinding: Binding<String> {
         Binding(
             get: { viewModel.goal.name },
@@ -348,55 +340,27 @@ extension EditGoalView {
                 .navigationBarTitleDisplayMode(.inline)
 #endif
                 .navigationBarBackButtonHidden(true)
+#if os(macOS)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    DesignSystemSheetActions {
+                        cancelButton
+                    } primary: {
+                        saveButton
+                    }
+                }
+#else
                 .toolbar {
-                ToolbarItem(placement: cancelButtonPlacement) {
-                    Button("Cancel") {
-                        if viewModel.isDirty {
-                            DIContainer.shared.navigationTelemetryTracker.cancelled(
-                                journeyID: NavigationJourney.goalCreateEdit,
-                                isDirty: true,
-                                cancelStage: "toolbar_cancel"
-                            )
-                            showingDiscardConfirmation = true
-                            return
-                        }
-                        if viewModel.isDirty {
-                            viewModel.cancel()
-                        }
-                        DIContainer.shared.navigationTelemetryTracker.cancelled(
-                            journeyID: NavigationJourney.goalCreateEdit,
-                            isDirty: viewModel.isDirty,
-                            cancelStage: "toolbar_cancel"
-                        )
-                        dismiss()
+                    ToolbarItem(placement: cancelButtonPlacement) {
+                        cancelButton
                     }
-                }
-
 #if !os(iOS)
-                ToolbarItem(placement: saveButtonPlacement) {
-                    Button("Save") {
-                        Task {
-                            do {
-                                try await viewModel.save()
-                                DIContainer.shared.navigationTelemetryTracker.flowCompleted(
-                                    journeyID: NavigationJourney.goalCreateEdit,
-                                    result: "saved"
-                                )
-                                dismiss()
-                            } catch {
-                                DIContainer.shared.navigationTelemetryTracker.recoveryCompleted(
-                                    journeyID: NavigationJourney.goalCreateEdit,
-                                    recoveryPath: "save_error",
-                                    success: false
-                                )
-                            }
-                        }
+                    ToolbarItem(placement: .primaryAction) {
+                        saveButton
+                            .fontWeight(viewModel.canSave ? .semibold : .regular)
                     }
-                    .disabled(!viewModel.canSave)
-                    .fontWeight(viewModel.canSave ? .semibold : .regular)
-                }
 #endif
                 }
+#endif
 #if os(iOS)
                 .safeAreaInset(edge: .bottom) {
                     GoalFormBottomActionBar(
@@ -482,6 +446,46 @@ extension EditGoalView {
             }
         }
     }
+
+    private var cancelButton: some View {
+        Button("Cancel") {
+            let isDirty = viewModel.isDirty
+            DIContainer.shared.navigationTelemetryTracker.cancelled(
+                journeyID: NavigationJourney.goalCreateEdit,
+                isDirty: isDirty,
+                cancelStage: "toolbar_cancel"
+            )
+            if isDirty {
+                showingDiscardConfirmation = true
+            } else {
+                dismiss()
+            }
+        }
+    }
+
+    #if !os(iOS)
+    private var saveButton: some View {
+        Button("Save") {
+            Task {
+                do {
+                    try await viewModel.save()
+                    DIContainer.shared.navigationTelemetryTracker.flowCompleted(
+                        journeyID: NavigationJourney.goalCreateEdit,
+                        result: "saved"
+                    )
+                    dismiss()
+                } catch {
+                    DIContainer.shared.navigationTelemetryTracker.recoveryCompleted(
+                        journeyID: NavigationJourney.goalCreateEdit,
+                        recoveryPath: "save_error",
+                        success: false
+                    )
+                }
+            }
+        }
+        .disabled(!viewModel.canSave)
+    }
+    #endif
 }
 
 extension EditGoalView {

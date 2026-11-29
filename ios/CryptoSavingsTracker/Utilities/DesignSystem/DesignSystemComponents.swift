@@ -5,6 +5,36 @@ enum DesignSystemLayout {
     static let sheetCornerRadius: CGFloat = 24
 }
 
+#if os(macOS)
+struct DesignSystemSheetActions<Cancel: View, Primary: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    @ViewBuilder var cancel: () -> Cancel
+    @ViewBuilder var primary: () -> Primary
+
+    var body: some View {
+        HStack(spacing: DesignSystemSpacing.row) {
+            Spacer()
+            cancel()
+                .designSystemSecondaryButton()
+                .keyboardShortcut(.cancelAction)
+            primary()
+                .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(DesignSystemLayout.contentInset)
+        .background(DesignSystemColors.card(colorScheme))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(DesignSystemColors.surfaceStroke(colorScheme))
+                .frame(height: 1)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+    }
+}
+#endif
+
 struct DesignSystemPrimaryButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
