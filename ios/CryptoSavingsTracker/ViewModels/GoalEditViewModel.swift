@@ -160,6 +160,20 @@ class GoalEditViewModel: ObservableObject {
         }
         do {
             let goalID = goal.id
+            let historicalID: UUID? = goalID
+            var allocationHistory = FetchDescriptor<AllocationHistory>(predicate: #Predicate { $0.goalId == historicalID })
+            allocationHistory.fetchLimit = 1
+            if try !modelContext.fetch(allocationHistory).isEmpty {
+                return "Currency cannot change because this goal has previous contribution or allocation history."
+            }
+            let legacyHistory = FetchDescriptor<AllocationHistory>(predicate: #Predicate { $0.goalId == nil })
+            if try modelContext.fetch(legacyHistory).contains(where: { $0.goal?.id == goalID }) {
+                return "Currency cannot change because this goal has previous contribution or allocation history."
+            }
+            let cashFlowHistory = try modelContext.fetch(FetchDescriptor<CashFlowRevisionRecord>())
+            if try cashFlowHistory.contains(where: { try $0.decode().affectedGoalIDs.contains(goalID) }) {
+                return "Currency cannot change because this goal has previous contribution or allocation history."
+            }
             var plans = FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.goalId == goalID })
             plans.fetchLimit = 1
             if try !modelContext.fetch(plans).isEmpty {

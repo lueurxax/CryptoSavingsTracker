@@ -95,4 +95,23 @@ struct GoalEditInputTests {
         #expect(goal.targetAmount == 2500)
         #expect(editor.canSave)
     }
+
+    @Test("A goal with withdrawn contributions retains its currency lock")
+    func withdrawnContributionHistoryStillLocksCurrency() throws {
+        let container = try TestContainer.create()
+        let context = ModelContext(container)
+        let goal = Goal(name: "Trip", currency: "GBP", targetAmount: 2400,
+                        deadline: Date().addingTimeInterval(86_400 * 30))
+        let asset = Asset(currency: "GBP")
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(AllocationHistory(asset: asset, goal: goal, amount: 0))
+        try context.save()
+
+        let editor = GoalEditViewModel(goal: goal, modelContext: context)
+        #expect(goal.allocatedAssets.isEmpty)
+        #expect(editor.currencyLockReason?.contains("allocation history") == true)
+        editor.selectCurrency("EUR")
+        #expect(editor.selectedCurrency == "GBP")
+    }
 }
