@@ -44,14 +44,22 @@ final class Asset {
     var isManuallyTracked: Bool { (address ?? "").isEmpty && (chainId ?? "").isEmpty }
 
     var storedManualBalance: Double {
-        (transactions ?? [])
-            .filter { $0.source == .manual }
-            .reduce(0) { $0 + $1.amount }
+        Self.storedManualBalance(in: transactions ?? [])
     }
 
     var manualBalance: Double {
         guard !isRevolutBacked else { return 0 }
-        return storedManualBalance + NSDecimalNumber(decimal: cashFlowState.balanceDelta(for: id)).doubleValue
+        return manualBalance(using: transactions ?? [], cashFlow: cashFlowState)
+    }
+
+    func manualBalance(using transactions: [Transaction], cashFlow: CashFlowLedgerState) -> Double {
+        guard !isRevolutBacked else { return 0 }
+        return Self.storedManualBalance(in: transactions)
+            + NSDecimalNumber(decimal: cashFlow.balanceDelta(for: id)).doubleValue
+    }
+
+    private static func storedManualBalance(in transactions: [Transaction]) -> Double {
+        transactions.lazy.filter { $0.source == .manual }.reduce(0) { $0 + $1.amount }
     }
 
     private var cashFlowState: CashFlowLedgerState { CashFlowLedger.projected(in: modelContext) }

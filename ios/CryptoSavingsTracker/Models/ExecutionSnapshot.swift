@@ -83,6 +83,18 @@ struct ExecutionGoalSnapshot: Codable, Sendable, Identifiable, Equatable {
     let flexState: String           // protected/flexible/skipped
     let isSkipped: Bool
     let isProtected: Bool
+    var protectedMonthlyMinimum: Double? = nil
+    var preStartContributions: [CompletedExecutionContributionSnapshot]? = nil
+    var contributionsAtGoalDeparture: [CompletedExecutionContributionSnapshot]? = nil
+
+    func isMinimumFulfilled(by contributed: Double) -> Bool? {
+        guard let protectedMonthlyMinimum else { return nil }
+        guard contributed.isFinite, protectedMonthlyMinimum.isFinite else { return false }
+        return MoneyQuantizer.compare(
+            MoneyQuantizer.normalize(Decimal(contributed), currency: currency, mode: .halfUp),
+            MoneyQuantizer.normalize(Decimal(protectedMonthlyMinimum), currency: currency, mode: .halfUp)
+        ) != .orderedAscending
+    }
 
     /// Human-readable flex state
     var flexStateDescription: String {
@@ -114,7 +126,11 @@ extension ExecutionSnapshot {
 
     /// Factory method to create properly initialized snapshot for SwiftData
     /// This ensures all properties are set before insertion into ModelContext
-    static func create(from plans: [MonthlyPlan], goals: [Goal]) throws -> ExecutionSnapshot {
+    static func create(
+        from plans: [MonthlyPlan],
+        goals: [Goal],
+        preStartContributions: [UUID: [CompletedExecutionContributionSnapshot]]? = nil
+    ) throws -> ExecutionSnapshot {
 
         let id = UUID()
         let capturedAt = Date()
@@ -136,7 +152,9 @@ extension ExecutionSnapshot {
                 currency: plan.currency,
                 flexState: plan.flexStateRawValue,
                 isSkipped: plan.isSkipped,
-                isProtected: plan.isProtected
+                isProtected: plan.isProtected,
+                protectedMonthlyMinimum: plan.protectedMonthlyMinimum,
+                preStartContributions: preStartContributions.map { $0[plan.goalId, default: []] }
             )
             return snapshot
         }

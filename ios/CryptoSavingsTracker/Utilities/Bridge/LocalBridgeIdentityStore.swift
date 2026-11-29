@@ -15,6 +15,12 @@ protocol BridgePackageSigning {
     func verify(signature: String, payload: Data, publicKeyRepresentation: String) throws
 }
 
+protocol BridgeIdentityProviding {
+    func localBridgeIdentity(displayName: String) throws -> TrustedBridgeDevice
+    func makeBootstrapToken(displayName: String) throws -> BridgeBootstrapToken
+    func trustedDevice(from token: BridgeBootstrapToken) throws -> TrustedBridgeDevice
+}
+
 enum LocalBridgeIdentityStoreError: LocalizedError {
     case missingKey(String)
     case invalidPublicKey
@@ -38,7 +44,7 @@ enum LocalBridgeIdentityStoreError: LocalizedError {
     }
 }
 
-final class LocalBridgeIdentityStore: BridgePackageSigning {
+final class LocalBridgeIdentityStore: BridgePackageSigning, BridgeIdentityProviding {
     private let service = "com.cryptosavingstracker.bridge.identity"
     private let algorithm = "P256.Signing.ECDSA.SHA256"
     private let localSigningKeyIDStorageKey = "LocalBridge.PrimarySigningKeyID"

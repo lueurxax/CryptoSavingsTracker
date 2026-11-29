@@ -55,7 +55,7 @@ final class LocalBridgeArtifactStore {
         try ensureDirectoryExists(exportsDirectoryURL)
 
         let fileURL = exportsDirectoryURL.appendingPathComponent(snapshotFileName(for: snapshot) + ".json")
-        try snapshot.canonicalEncodingData().write(to: fileURL, options: .atomic)
+        try LocalBridgeFile.write(snapshot.canonicalEncodingData(), to: fileURL)
         return try snapshotArtifact(for: snapshot, at: fileURL)
     }
 
@@ -67,13 +67,13 @@ final class LocalBridgeArtifactStore {
             }
         }
 
-        let data = try Data(contentsOf: externalURL)
+        let data = try LocalBridgeFile.read(from: externalURL)
         let package = try decodePackage(from: data)
 
         try ensureDirectoryExists(importsDirectoryURL)
 
         let fileURL = importsDirectoryURL.appendingPathComponent(importPackageFileName(for: package) + ".json")
-        try package.canonicalEncodingData().write(to: fileURL, options: .atomic)
+        try LocalBridgeFile.write(package.canonicalEncodingData(), to: fileURL)
         return (try importArtifact(for: package, at: fileURL), package)
     }
 
@@ -84,13 +84,13 @@ final class LocalBridgeArtifactStore {
         try ensureDirectoryExists(importsDirectoryURL)
 
         let fileURL = importsDirectoryURL.appendingPathComponent(importPackageFileName(for: package) + ".json")
-        try package.canonicalEncodingData().write(to: fileURL, options: .atomic)
+        try LocalBridgeFile.write(package.canonicalEncodingData(), to: fileURL)
         return try importArtifact(for: package, at: fileURL, sourceDeviceName: sourceDeviceName)
     }
 
     func latestSnapshotArtifact() -> LocalBridgeSnapshotArtifact? {
         latestArtifact(in: exportsDirectoryURL) { url in
-            let data = try Data(contentsOf: url)
+            let data = try LocalBridgeFile.read(from: url)
             let snapshot = try decodeSnapshot(from: data)
             return try snapshotArtifact(for: snapshot, at: url)
         }
@@ -98,7 +98,7 @@ final class LocalBridgeArtifactStore {
 
     func latestImportPackageArtifact() -> (artifact: LocalBridgeImportPackageArtifact, package: SignedImportPackage)? {
         latestArtifact(in: importsDirectoryURL) { url in
-            let data = try Data(contentsOf: url)
+            let data = try LocalBridgeFile.read(from: url)
             let package = try decodePackage(from: data)
             return (try importArtifact(for: package, at: url), package)
         }
@@ -117,7 +117,7 @@ final class LocalBridgeArtifactStore {
 
         var removed = 0
         for url in urls {
-            guard let data = try? Data(contentsOf: url),
+            guard let data = try? LocalBridgeFile.read(from: url),
                   let package = try? decodePackage(from: data) else {
                 continue
             }
@@ -180,8 +180,7 @@ final class LocalBridgeArtifactStore {
     }
 
     private func decodeSnapshot(from data: Data) throws -> SnapshotEnvelope {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let decoder = bridgeCanonicalFileDecoder()
         do {
             return try decoder.decode(SnapshotEnvelope.self, from: bridgeNormalizedCanonicalDecodingData(data))
         } catch {
@@ -190,8 +189,7 @@ final class LocalBridgeArtifactStore {
     }
 
     private func decodePackage(from data: Data) throws -> SignedImportPackage {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let decoder = bridgeCanonicalFileDecoder()
         do {
             return try decoder.decode(SignedImportPackage.self, from: bridgeNormalizedCanonicalDecodingData(data))
         } catch {

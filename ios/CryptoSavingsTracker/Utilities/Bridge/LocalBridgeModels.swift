@@ -205,6 +205,8 @@ enum BridgeObservabilityRedactor {
 }
 
 struct BridgeCapabilityManifest: Codable, Equatable, Sendable {
+    static let protectedPlanningSchemaVersion = 3
+
     let bridgeProtocolVersion: Int
     let minimumSupportedCanonicalEncodingVersion: String
     let maximumSupportedCanonicalEncodingVersion: String
@@ -220,8 +222,8 @@ struct BridgeCapabilityManifest: Codable, Equatable, Sendable {
             minimumSupportedCanonicalEncodingVersion: "bridge-snapshot-v2",
             maximumSupportedCanonicalEncodingVersion: "bridge-snapshot-v2",
             minimumSupportedSnapshotSchemaVersion: 1,
-            maximumSupportedSnapshotSchemaVersion: 2,
-            appModelSchemaVersion: "cloudkit-model-v2",
+            maximumSupportedSnapshotSchemaVersion: Self.protectedPlanningSchemaVersion,
+            appModelSchemaVersion: "cloudkit-model-v3",
             appBuild: build
         )
     }
@@ -368,6 +370,7 @@ struct BridgeGoalSnapshot: Codable, Equatable, Sendable {
     let goalDescription: String?
     let link: String?
     let completionSnapshotData: Data?
+    let protectsMonthlyMinimum: Bool?
 
     init(
         id: UUID,
@@ -381,7 +384,8 @@ struct BridgeGoalSnapshot: Codable, Equatable, Sendable {
         emoji: String?,
         goalDescription: String?,
         link: String?,
-        completionSnapshotData: Data? = nil
+        completionSnapshotData: Data? = nil,
+        protectsMonthlyMinimum: Bool? = nil
     ) {
         self.id = id
         self.recordState = recordState
@@ -395,6 +399,7 @@ struct BridgeGoalSnapshot: Codable, Equatable, Sendable {
         self.goalDescription = goalDescription
         self.link = link
         self.completionSnapshotData = completionSnapshotData
+        self.protectsMonthlyMinimum = protectsMonthlyMinimum
     }
 }
 
@@ -597,6 +602,16 @@ struct BridgeMonthlyPlanSnapshot: Codable, Equatable, Sendable {
     let isSkipped: Bool
     let createdDate: Date
     let lastModifiedDate: Date
+    let protectedMonthlyMinimum: Double?
+    let protectedMonthContribution: Double?
+    let isBudgetCalculatedZero: Bool?
+    let protectedPlanningContextData: Data?
+    let budgetSuggestedAmount: Double?
+
+    var hasProtectedPlanningMetadata: Bool {
+        protectedMonthlyMinimum != nil || protectedMonthContribution != nil || isBudgetCalculatedZero != nil
+            || protectedPlanningContextData != nil || budgetSuggestedAmount != nil
+    }
 
     init(
         id: UUID,
@@ -615,7 +630,12 @@ struct BridgeMonthlyPlanSnapshot: Codable, Equatable, Sendable {
         isProtected: Bool,
         isSkipped: Bool,
         createdDate: Date,
-        lastModifiedDate: Date
+        lastModifiedDate: Date,
+        protectedMonthlyMinimum: Double? = nil,
+        protectedMonthContribution: Double? = nil,
+        isBudgetCalculatedZero: Bool? = nil,
+        protectedPlanningContextData: Data? = nil,
+        budgetSuggestedAmount: Double? = nil
     ) {
         self.id = id
         self.recordState = recordState
@@ -634,6 +654,11 @@ struct BridgeMonthlyPlanSnapshot: Codable, Equatable, Sendable {
         self.isSkipped = isSkipped
         self.createdDate = createdDate
         self.lastModifiedDate = lastModifiedDate
+        self.protectedMonthlyMinimum = protectedMonthlyMinimum
+        self.protectedMonthContribution = protectedMonthContribution
+        self.isBudgetCalculatedZero = isBudgetCalculatedZero
+        self.protectedPlanningContextData = protectedPlanningContextData
+        self.budgetSuggestedAmount = budgetSuggestedAmount
     }
 }
 
@@ -651,6 +676,7 @@ struct BridgeMonthlyExecutionRecordSnapshot: Codable, Equatable, Sendable {
     let completedExecutionId: UUID?
     let planIds: [UUID]
     let completionEventIds: [UUID]
+    let protectedDraftContextData: Data?
 
     init(
         id: UUID,
@@ -665,7 +691,8 @@ struct BridgeMonthlyExecutionRecordSnapshot: Codable, Equatable, Sendable {
         snapshotId: UUID?,
         completedExecutionId: UUID?,
         planIds: [UUID],
-        completionEventIds: [UUID]
+        completionEventIds: [UUID],
+        protectedDraftContextData: Data? = nil
     ) {
         self.id = id
         self.recordState = recordState
@@ -680,6 +707,7 @@ struct BridgeMonthlyExecutionRecordSnapshot: Codable, Equatable, Sendable {
         self.completedExecutionId = completedExecutionId
         self.planIds = planIds
         self.completionEventIds = completionEventIds
+        self.protectedDraftContextData = protectedDraftContextData
     }
 }
 
@@ -804,6 +832,219 @@ struct SnapshotEnvelope: Codable, Equatable, Sendable {
     let completedExecutions: [BridgeCompletedExecutionSnapshot]
     let executionSnapshots: [BridgeExecutionSnapshotPayload]
     let completionEvents: [BridgeCompletionEventSnapshot]
+
+    var hasProtectedPlanningMetadata: Bool {
+        Self.hasProtectedPlanningMetadata(
+            goals: goals,
+            monthlyPlans: monthlyPlans,
+            monthlyExecutionRecords: monthlyExecutionRecords,
+            completedExecutions: completedExecutions,
+            executionSnapshots: executionSnapshots
+        )
+    }
+
+    var schemaShapeIssues: [String] {
+        let version = manifest.snapshotSchemaVersion
+        var issues = duplicateRecordIDIssues
+        if version < 2, goals.contains(where: { $0.completionSnapshotData != nil }) {
+            issues.append("Snapshot schema v1 cannot contain a goal completion snapshot payload.")
+        }
+        if version < BridgeCapabilityManifest.protectedPlanningSchemaVersion, hasProtectedPlanningMetadata {
+            issues.append("Snapshot schema v\(version) cannot contain protected monthly planning data.")
+        }
+        if version >= BridgeCapabilityManifest.protectedPlanningSchemaVersion {
+            issues.append(contentsOf: protectedDraftIssues)
+            issues.append(contentsOf: Self.protectedDraftCurrencyIssues(plans: monthlyPlans, goals: goals))
+            issues.append(contentsOf: protectedHistoryIssues)
+        }
+        issues.append(contentsOf: duplicateFrozenGoalIDIssues)
+        return issues
+    }
+
+    var duplicateRecordIDIssues: [String] {
+        var issues = duplicateIDIssues(for: goals, entityName: "Goal", id: \.id)
+        issues.append(contentsOf: duplicateIDIssues(for: assets, entityName: "Asset", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: transactions, entityName: "Transaction", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: assetAllocations, entityName: "AssetAllocation", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: allocationHistories, entityName: "AllocationHistory", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: monthlyPlans, entityName: "MonthlyPlan", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(
+            for: monthlyExecutionRecords, entityName: "MonthlyExecutionRecord", id: \.id
+        ))
+        issues.append(contentsOf: duplicateIDIssues(for: completedExecutions, entityName: "CompletedExecution", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: executionSnapshots, entityName: "ExecutionSnapshot", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: completionEvents, entityName: "CompletionEvent", id: \.eventId))
+        return issues
+    }
+
+    private var duplicateFrozenGoalIDIssues: [String] {
+        var issues: [String] = []
+        for snapshot in executionSnapshots where snapshot.recordState == .active {
+            issues.append(contentsOf: duplicateIDIssues(
+                for: snapshot.goalSnapshots, entityName: "ExecutionSnapshot \(snapshot.id)",
+                id: \.goalId, idName: "frozen goal ID"
+            ))
+        }
+        for snapshot in completedExecutions where snapshot.recordState == .active {
+            issues.append(contentsOf: duplicateIDIssues(
+                for: snapshot.goalSnapshots, entityName: "CompletedExecution \(snapshot.id)",
+                id: \.goalId, idName: "frozen goal ID"
+            ))
+        }
+        return issues
+    }
+
+    private func duplicateIDIssues<Element>(
+        for elements: [Element],
+        entityName: String,
+        id: KeyPath<Element, UUID>,
+        idName: String = "ID"
+    ) -> [String] {
+        var seen = Set<UUID>()
+        var duplicates = Set<UUID>()
+        for element in elements {
+            let value = element[keyPath: id]
+            if !seen.insert(value).inserted { duplicates.insert(value) }
+        }
+        return duplicates.map(\.uuidString).sorted().map { "\(entityName) contains duplicate \(idName) \($0)." }
+    }
+
+    static func protectedDraftCurrencyIssues(
+        plans: [BridgeMonthlyPlanSnapshot],
+        goals: [BridgeGoalSnapshot]
+    ) -> [String] {
+        let currencies = Dictionary(
+            goals.lazy.filter { $0.recordState == .active }.map { ($0.id, $0.currency.uppercased()) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return plans.compactMap { row in
+            guard row.recordState == .active, row.stateRawValue == MonthlyPlan.PlanState.draft.rawValue,
+                  row.hasProtectedPlanningMetadata, let currency = currencies[row.goalId],
+                  row.currency.uppercased() != currency else { return nil }
+            return "MonthlyPlan \(row.id) does not match its goal's currency."
+        }
+    }
+
+    private var protectedDraftIssues: [String] {
+        let activeGoals = goals.filter {
+            $0.recordState == .active && $0.lifecycleStatusRawValue == GoalLifecycleStatus.active.rawValue
+        }
+        let activeGoalIDs = Set(activeGoals.map(\.id))
+        let protectedGoalIDs = Set(activeGoals.filter { $0.protectsMonthlyMinimum == true }.map(\.id))
+        let plans = monthlyPlans.filter { $0.recordState == .active }
+        let heads = monthlyExecutionRecords.filter { $0.recordState == .active && $0.protectedDraftContextData != nil }
+        var issues: [String] = []
+        var decodedRows: [UUID: ProtectedPlanningContext] = [:]
+        for row in plans where row.hasProtectedPlanningMetadata {
+            let amounts = [row.protectedMonthlyMinimum, row.protectedMonthContribution, row.budgetSuggestedAmount]
+            if amounts.compactMap({ $0 }).contains(where: { !$0.isFinite || $0 < 0 }) {
+                issues.append("MonthlyPlan \(row.id) contains invalid protected planning amounts.")
+            }
+            if let data = row.protectedPlanningContextData {
+                guard let settings = try? ProtectedPlanningContext.decode(data),
+                      settings.month == row.monthLabel, settings.goalIDs.contains(row.goalId) else {
+                    issues.append("MonthlyPlan \(row.id) has invalid protected draft settings.")
+                    continue
+                }
+                decodedRows[row.id] = settings
+            }
+        }
+
+        var draftHeads: [String: ProtectedPlanningContext] = [:]
+        for record in heads {
+            guard let data = record.protectedDraftContextData,
+                  let settings = try? ProtectedPlanningContext.decode(data),
+                  settings.month == record.monthLabel, settings.revisionID != nil else {
+                issues.append("MonthlyExecutionRecord \(record.id) does not declare a valid protected draft revision.")
+                continue
+            }
+            if record.statusRawValue == MonthlyExecutionRecord.ExecutionStatus.draft.rawValue {
+                if draftHeads.updateValue(settings, forKey: record.monthLabel) != nil {
+                    issues.append("Month \(record.monthLabel) declares multiple protected draft revisions.")
+                }
+            }
+        }
+
+        let exportMonth = PlanningMonthContract.storageLabel(for: manifest.exportedAt)
+        let drafts = Dictionary(grouping: plans.filter { $0.stateRawValue == MonthlyPlan.PlanState.draft.rawValue },
+                                by: \.monthLabel)
+        let months = Set(drafts.keys).union(draftHeads.keys)
+        for month in months.sorted() {
+            let monthRows = drafts[month, default: []]
+            let revision = draftHeads[month] ?? monthRows.lazy.compactMap { decodedRows[$0.id] }.first
+            let firstLiveMonth = revision.flatMap {
+                try? PlanningMonthContract.earliestProtectedDraftMonth(now: manifest.exportedAt, paymentDay: $0.paymentDay)
+            } ?? exportMonth
+            let isLive = month >= firstLiveMonth
+            let declaredGoalIDs = Set(revision?.goalIDs ?? [])
+            let relevantGoalIDs = isLive ? activeGoalIDs : declaredGoalIDs
+            let rows = monthRows.filter { relevantGoalIDs.contains($0.goalId) || $0.hasProtectedPlanningMetadata }
+            let replicas = rows.compactMap { decodedRows[$0.id] }
+            if draftHeads[month] == nil && !rows.contains(where: \.hasProtectedPlanningMetadata) { continue }
+            let cohort = Set(rows.map(\.goalId))
+            guard let revision,
+                  draftHeads[month] != nil || revision.revisionID == nil,
+                  replicas.count == rows.count,
+                  rows.count == cohort.count, cohort == declaredGoalIDs,
+                  !isLive || cohort.isSubset(of: activeGoalIDs),
+                  replicas.allSatisfy({ $0 == revision }) else {
+                issues.append("Month \(month) does not have a complete protected draft revision.")
+                continue
+            }
+            if isLive, let protected = revision.protectedGoalIDs,
+               Set(protected) != protectedGoalIDs.intersection(cohort) {
+                issues.append("Month \(month) does not match its protected draft goal settings.")
+            }
+        }
+        return issues
+    }
+
+    private var protectedHistoryIssues: [String] {
+        let activeSnapshots = executionSnapshots.filter { $0.recordState == .active }
+        let rows = activeSnapshots.flatMap(\.goalSnapshots)
+            + completedExecutions.filter { $0.recordState == .active }.flatMap(\.goalSnapshots)
+        var issues = rows.filter { row in
+            let contributions = (row.preStartContributions ?? []) + (row.contributionsAtGoalDeparture ?? [])
+            return (row.protectedMonthlyMinimum.map { !$0.isFinite || $0 < 0 } ?? false)
+                || contributions.contains {
+                    $0.goalId != row.goalId || $0.goalCurrency.uppercased() != row.currency.uppercased()
+                        || !$0.amountInGoalCurrency.isFinite || !$0.assetAmount.isFinite
+                        || !$0.exchangeRateUsed.isFinite || $0.exchangeRateUsed <= 0
+                }
+        }.map { "Frozen goal \($0.goalId) contains invalid protected planning contributions." }
+
+        let starts = Dictionary(monthlyExecutionRecords.compactMap { record -> (UUID, Date)? in
+            let status = MonthlyExecutionRecord.ExecutionStatus(rawValue: record.statusRawValue)
+            let canReopen = status == .closed && record.canUndoUntil.map { $0 > manifest.exportedAt } == true
+            guard record.recordState == .active, status == .executing || canReopen,
+                  let snapshotID = record.snapshotId, let startedAt = record.startedAt else { return nil }
+            return (snapshotID, startedAt)
+        }, uniquingKeysWith: { earliest, candidate in min(earliest, candidate) })
+        for snapshot in activeSnapshots {
+            guard let startedAt = starts[snapshot.id] else { continue }
+            let hasAmbiguousCutoff = snapshot.goalSnapshots.contains { row in
+                row.preStartContributions?.contains { $0.timestamp >= startedAt } ?? false
+            }
+            if hasAmbiguousCutoff {
+                issues.append("ExecutionSnapshot \(snapshot.id) cannot separate its saved contributions from Start.")
+            }
+        }
+        return issues
+    }
+
+    static func hasProtectedPlanningMetadata(
+        goals: [BridgeGoalSnapshot],
+        monthlyPlans: [BridgeMonthlyPlanSnapshot],
+        monthlyExecutionRecords: [BridgeMonthlyExecutionRecordSnapshot],
+        completedExecutions: [BridgeCompletedExecutionSnapshot],
+        executionSnapshots: [BridgeExecutionSnapshotPayload]
+    ) -> Bool {
+        goals.contains { $0.protectsMonthlyMinimum != nil }
+            || monthlyPlans.contains(where: \.hasProtectedPlanningMetadata)
+            || monthlyExecutionRecords.contains { $0.protectedDraftContextData != nil }
+            || completedExecutions.contains { $0.goalSnapshots.contains(where: \.hasProtectedPlanningMetadata) }
+            || executionSnapshots.contains { $0.goalSnapshots.contains(where: \.hasProtectedPlanningMetadata) }
+    }
 
     init(
         manifest: SnapshotManifest,
@@ -1033,6 +1274,12 @@ struct SnapshotEnvelope: Codable, Equatable, Sendable {
                 return $0.eventId.uuidString < $1.eventId.uuidString
             }
         )
+    }
+}
+
+private extension ExecutionGoalSnapshot {
+    var hasProtectedPlanningMetadata: Bool {
+        protectedMonthlyMinimum != nil || preStartContributions != nil || contributionsAtGoalDeparture != nil
     }
 }
 

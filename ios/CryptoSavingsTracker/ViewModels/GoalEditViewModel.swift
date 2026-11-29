@@ -17,6 +17,7 @@ class GoalEditViewModel: ObservableObject {
     @Published private(set) var targetAmountDraft: String
     @Published private(set) var selectedCurrency: String
     @Published private(set) var currencyLockReason: String?
+    @Published private(set) var protectsMonthlyMinimum: Bool
     @Published var isDirty: Bool = false
     @Published var validationErrors: [String] = []
     @Published var fieldErrors: [GoalValidationField: String] = [:]
@@ -28,6 +29,7 @@ class GoalEditViewModel: ObservableObject {
     private let modelContext: ModelContext
     private let moneyLocale: Locale
     private let originalAmountDraft: String
+    private let originalMonthlyMinimumProtection: Bool
     private let originalSnapshot: GoalSnapshot
     private let goalMutationService: GoalMutationServiceProtocol
     private var cancellables = Set<AnyCancellable>()
@@ -43,6 +45,10 @@ class GoalEditViewModel: ObservableObject {
     
     var canSave: Bool {
         !hasValidationErrors && !isSaving
+    }
+
+    var canEnableMonthlyMinimumProtection: Bool {
+        ProtectedMonthlyMinimumAvailability.canEnable(in: modelContext)
     }
 
     var firstInvalidField: GoalValidationField? {
@@ -76,6 +82,8 @@ class GoalEditViewModel: ObservableObject {
         self.originalAmountDraft = initialAmount
         self.targetAmountDraft = initialAmount
         self.selectedCurrency = goal.currency
+        self.originalMonthlyMinimumProtection = goal.protectsMonthlyMinimum
+        self.protectsMonthlyMinimum = goal.protectsMonthlyMinimum
         self.originalSnapshot = goal.createSnapshot()
         self.goalMutationService = goalMutationService
             ?? DIContainer.shared.makeGoalMutationService(modelContext: modelContext)
@@ -108,6 +116,7 @@ class GoalEditViewModel: ObservableObject {
         isDirty = goal.hasChanges(from: originalSnapshot)
             || targetAmountDraft != originalAmountDraft
             || selectedCurrency != originalSnapshot.currency
+            || protectsMonthlyMinimum != originalMonthlyMinimumProtection
         showingImpactPreview = isDirty && hasSignificantChanges
         
         if isDirty != wasDeep {
@@ -139,6 +148,11 @@ class GoalEditViewModel: ObservableObject {
         updateAmountFromDraft()
         updateDirtyState()
         validate()
+    }
+
+    func setProtectsMonthlyMinimum(_ enabled: Bool) {
+        protectsMonthlyMinimum = enabled
+        updateDirtyState()
     }
 
     private var parsedAmount: MoneyInputParseResult {
@@ -231,6 +245,10 @@ class GoalEditViewModel: ObservableObject {
                 return
             }
 
+            if protectsMonthlyMinimum, !goal.protectsMonthlyMinimum, !canEnableMonthlyMinimumProtection {
+                throw GoalEditError.cannotSave("Monthly minimums are unavailable for this store.")
+            }
+
             #if DEBUG
             if UITestFlags.consumeSimulatedGoalSaveFailureIfNeeded() {
                 throw GoalEditError.cannotSave("Simulated UI test save failure")
@@ -253,11 +271,26 @@ class GoalEditViewModel: ObservableObject {
                 }
                 goal.currency = selectedCurrency
             }
+            let previousMonthlyMinimumProtection = goal.protectsMonthlyMinimum
+            if protectsMonthlyMinimum != originalMonthlyMinimumProtection {
+                goal.protectsMonthlyMinimum = protectsMonthlyMinimum
+            }
+            let monthlyMinimumChanged = goal.protectsMonthlyMinimum != previousMonthlyMinimumProtection
             do {
                 try await goalMutationService.saveGoal(goal)
             } catch {
                 goal.currency = previousCurrency
+                if monthlyMinimumChanged {
+                    goal.protectsMonthlyMinimum = previousMonthlyMinimumProtection
+                }
                 throw error
+            }
+            if monthlyMinimumChanged {
+                NotificationCenter.default.post(
+                    name: .monthlyPlanningGoalUpdated,
+                    object: goal,
+                    userInfo: ["goalIds": [goal.id]]
+                )
             }
 
             // Verify data was saved by re-reading from context
@@ -275,6 +308,7 @@ class GoalEditViewModel: ObservableObject {
         goal.targetAmount = originalSnapshot.targetAmount
         targetAmountDraft = originalAmountDraft
         selectedCurrency = originalSnapshot.currency
+        protectsMonthlyMinimum = originalMonthlyMinimumProtection
         goal.deadline = originalSnapshot.deadline
         goal.startDate = originalSnapshot.startDate
         goal.reminderFrequency = originalSnapshot.reminderFrequency

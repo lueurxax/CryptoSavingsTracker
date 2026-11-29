@@ -234,7 +234,12 @@ struct MonthlyExecutionView: View {
             if viewModel.activeGoals.isEmpty {
                 // Show different messages based on whether there were any goals to begin with
                 if let snapshot = viewModel.snapshot, snapshot.goalCount > 0 {
-                    Text("All goals funded! 🎉")
+                    let hadDepartures = snapshot.goalSnapshots.contains { $0.contributionsAtGoalDeparture != nil }
+                    let hasFrozenPlan = snapshot.goalSnapshots.contains { $0.preStartContributions != nil }
+                    let message: LocalizedStringKey = hadDepartures
+                        ? "No remaining goals in this month's plan. Finish the month to save its history."
+                        : (hasFrozenPlan ? "No contributions remaining for this month." : "All goals funded! 🎉")
+                    Text(message)
                         .font(.subheadline)
                         .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .frame(maxWidth: .infinity, alignment: .center)
@@ -300,8 +305,13 @@ struct MonthlyExecutionView: View {
                         HStack {
                             Image(systemName: "checkmark.circle.fill")
                                 .foregroundStyle(DesignSystemColors.success(colorScheme))
-                            Text("Completed This Month (\(viewModel.completedGoals.count))")
+                            if viewModel.completedGoals.contains(where: { $0.contributionsAtGoalDeparture != nil }) {
+                                Text("Goals No Longer Active This Month (\(viewModel.completedGoals.count))")
+                                    .font(.headline)
+                            } else {
+                                Text("Completed This Month (\(viewModel.completedGoals.count))")
                                 .font(.headline)
+                            }
                             Spacer()
                             Image(systemName: showCompletedSection ? "chevron.up" : "chevron.down")
                                 .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
@@ -316,7 +326,7 @@ struct MonthlyExecutionView: View {
                             GoalProgressCard(
                                 goalSnapshot: goalSnapshot,
                                 contributed: viewModel.contributedTotals[goalSnapshot.goalId] ?? 0,
-                                isFulfilled: true,
+                                isFulfilled: viewModel.isFulfilled(goalSnapshot.goalId),
                                 isClosedForGoal: true,
                                 progressAvailable: viewModel.isProgressAvailable,
                                 remainingDisplayAmount: viewModel.remainingDisplayAmount(for: goalSnapshot),
@@ -575,7 +585,11 @@ struct GoalProgressCard: View {
 
                 Spacer()
 
-                if isFulfilled && progressAvailable {
+                if goalSnapshot.plannedAmount == 0 && goalSnapshot.preStartContributions != nil {
+                    Text("No contribution planned")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                } else if isFulfilled && progressAvailable {
                     Label("Funded", systemImage: "checkmark.circle.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(DesignSystemColors.success(colorScheme))
@@ -608,6 +622,16 @@ struct GoalProgressCard: View {
                 )
                 .designSystemAmount(.caption.weight(.semibold))
                 .accessibilityIdentifier("executionGoalAmounts-\(goalSnapshot.goalName)")
+
+                if let minimum = goalSnapshot.protectedMonthlyMinimum,
+                   let minimumMet = goalSnapshot.isMinimumFulfilled(by: contributed) {
+                    let amount = formatCurrency(minimum, currency: goalSnapshot.currency)
+                    Text(minimumMet ? "Minimum met · \(amount)" : "Monthly minimum · \(amount)")
+                        .font(.caption)
+                        .foregroundStyle(minimumMet
+                            ? DesignSystemColors.success(colorScheme)
+                            : DesignSystemColors.secondaryText(colorScheme))
+                }
 
                 if let remainingDisplayAmount, remainingDisplayAmount > 0 {
                     Text("Remaining to close: \(formatCurrency(remainingDisplayAmount, currency: displayCurrency))")

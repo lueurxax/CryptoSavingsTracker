@@ -30,7 +30,7 @@ final class LocalBridgeTransientWorkspaceStore {
         try ensureDirectoryExists(workspaceDirectoryURL)
         let id = workspaceID ?? UUID()
         let fileURL = workspaceDirectoryURL.appendingPathComponent("bridge-workspace-\(id.uuidString).json")
-        try snapshot.canonicalEncodingData().write(to: fileURL, options: .atomic)
+        try LocalBridgeFile.write(snapshot.canonicalEncodingData(), to: fileURL)
         return LocalBridgeTransientWorkspaceArtifact(
             workspaceID: id,
             createdAt: createdAt ?? Date(),
@@ -40,9 +40,8 @@ final class LocalBridgeTransientWorkspaceStore {
 
     func load() throws -> (artifact: LocalBridgeTransientWorkspaceArtifact, snapshot: SnapshotEnvelope) {
         let latestURL = try latestWorkspaceURL()
-        let data = try Data(contentsOf: latestURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let data = try LocalBridgeFile.read(from: latestURL)
+        let decoder = bridgeCanonicalFileDecoder()
         guard let snapshot = try? decoder.decode(SnapshotEnvelope.self, from: bridgeNormalizedCanonicalDecodingData(data)) else {
             throw LocalBridgeTransientWorkspaceStoreError.invalidWorkspace
         }

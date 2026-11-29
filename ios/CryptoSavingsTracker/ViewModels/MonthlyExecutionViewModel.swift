@@ -82,7 +82,7 @@ final class MonthlyExecutionViewModel: ObservableObject {
     var displayGoalSnapshots: [ExecutionGoalSnapshot] {
         guard let record = executionRecord else { return [] }
 
-        if isClosed {
+        if isClosed || hasFrozenProtectedPlan {
             return snapshot?.goalSnapshots ?? []
         }
 
@@ -116,14 +116,19 @@ final class MonthlyExecutionViewModel: ObservableObject {
     var activeGoals: [ExecutionGoalSnapshot] {
         displayGoalSnapshots.filter { snapshot in
             !(fulfillmentStatus[snapshot.goalId] ?? false) && !snapshot.isSkipped
+                && snapshot.contributionsAtGoalDeparture == nil
         }
     }
 
     /// Completed (fulfilled) goals
     var completedGoals: [ExecutionGoalSnapshot] {
         displayGoalSnapshots.filter { snapshot in
-            fulfillmentStatus[snapshot.goalId] ?? false
+            (fulfillmentStatus[snapshot.goalId] ?? false) || snapshot.contributionsAtGoalDeparture != nil
         }
+    }
+
+    private var hasFrozenProtectedPlan: Bool {
+        snapshot?.goalSnapshots.contains { $0.preStartContributions != nil } ?? false
     }
 
     /// User-friendly status display
@@ -229,7 +234,9 @@ final class MonthlyExecutionViewModel: ObservableObject {
             guard monthLabels.count == 1, let monthLabel = monthLabels.first else {
                 throw ExecutionTrackingService.ExecutionError.invalidState
             }
-            let record = try executionService.startTracking(for: monthLabel, from: plans, goals: goals)
+            let record = try await executionService.startValidatedTracking(
+                for: monthLabel, from: plans, goals: goals
+            )
 
             executionRecord = record
             snapshot = record.snapshot
@@ -377,8 +384,7 @@ final class MonthlyExecutionViewModel: ObservableObject {
         do {
             let totals = contributedTotals
 
-            if record.status == .closed {
-                // Closed months: rely on the frozen baseline snapshot
+            if record.status == .closed || hasFrozenProtectedPlan {
                 guard let snapshot = record.snapshot else {
                     markProgressUnavailable(ExecutionTrackingService.ExecutionError.invalidState)
                     return false
@@ -390,6 +396,7 @@ final class MonthlyExecutionViewModel: ObservableObject {
                 for goalSnapshot in snapshot.goalSnapshots {
                     let contributed = totals[goalSnapshot.goalId] ?? 0
                     status[goalSnapshot.goalId] = contributed >= goalSnapshot.plannedAmount
+                        && (!hasFrozenProtectedPlan || !goalSnapshot.isSkipped)
                 }
                 fulfillmentStatus = status
 
@@ -627,7 +634,8 @@ final class MonthlyExecutionViewModel: ObservableObject {
         }
 
         let snapshots = displayGoalSnapshots.filter { snapshot in
-            !snapshot.isSkipped && remainingToClose(for: snapshot) > 0.01
+            !snapshot.isSkipped && snapshot.contributionsAtGoalDeparture == nil
+                && remainingToClose(for: snapshot) > (snapshot.preStartContributions == nil ? 0.01 : 0)
         }
         guard !snapshots.isEmpty else {
             currentFocusGoal = nil
@@ -695,7 +703,7 @@ extension MonthlyExecutionViewModel {
 
     /// Planned amount source based on execution state
     private func plannedAmount(for goalId: UUID) -> Double {
-        if isClosed {
+        if isClosed || hasFrozenProtectedPlan {
             return snapshot?.snapshot(for: goalId)?.plannedAmount ?? 0
         }
         return livePlansByGoal[goalId]?.effectiveAmount ?? snapshot?.snapshot(for: goalId)?.plannedAmount ?? 0
@@ -708,7 +716,7 @@ extension MonthlyExecutionViewModel {
 
     /// Count of goals for display (live for active, snapshot for closed)
     var displayGoalCount: Int {
-        if isClosed {
+        if isClosed || hasFrozenProtectedPlan {
             return snapshot?.activeGoalCount ?? 0
         }
         guard executionRecord != nil else { return 0 }
@@ -731,6 +739,10 @@ extension MonthlyExecutionViewModel {
 
     /// Determine undo state (keeps banner alive even if older records lacked canUndoUntil)
     private func undoState(for record: MonthlyExecutionRecord) -> (Bool, Date?) {
+        if record.status == .executing,
+           record.snapshot?.goalSnapshots.contains(where: { $0.contributionsAtGoalDeparture != nil }) == true {
+            return (false, nil)
+        }
         if record.canUndo {
             return (true, record.canUndoUntil)
         }

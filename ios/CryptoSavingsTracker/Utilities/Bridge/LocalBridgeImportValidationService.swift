@@ -36,6 +36,10 @@ final class LocalBridgeImportValidationService {
         from snapshotEnvelope: SnapshotEnvelope,
         trustedDevice: TrustedBridgeDevice?
     ) throws -> SignedImportPackage {
+        let shapeIssues = snapshotEnvelope.schemaShapeIssues
+        guard shapeIssues.isEmpty else {
+            throw LocalBridgeSnapshotExportError.invalidAuthoritativeDataset(shapeIssues)
+        }
         let baseDatasetFingerprint = snapshotEnvelope.manifest.baseDatasetFingerprint
         let editedSnapshot = try snapshotEnvelope.withComputedFingerprint()
         let signingKeyID = trustedDevice?.signingKeyID ?? trustedDevice?.id.uuidString ?? "unpaired-placeholder"
@@ -121,25 +125,31 @@ final class LocalBridgeImportValidationService {
             incomingSchema > capabilityManifest.maximumSupportedSnapshotSchemaVersion {
             blockingIssues.append("Snapshot schema v\(incomingSchema) is outside the supported range \(capabilityManifest.minimumSupportedSnapshotSchemaVersion)-\(capabilityManifest.maximumSupportedSnapshotSchemaVersion).")
         }
-        if incomingSchema == 1,
-           package.snapshotEnvelope.goals.contains(where: { $0.completionSnapshotData != nil }) {
-            blockingIssues.append("Snapshot schema v1 cannot contain a goal completion snapshot payload.")
+        let incoming = package.snapshotEnvelope
+        var shapeIssues = incoming.schemaShapeIssues + currentSnapshot.duplicateRecordIDIssues
+        if shapeIssues.isEmpty, incomingSchema >= BridgeCapabilityManifest.protectedPlanningSchemaVersion {
+            shapeIssues.append(contentsOf: SnapshotEnvelope.protectedDraftCurrencyIssues(
+                plans: overlaid(currentSnapshot.monthlyPlans, with: incoming.monthlyPlans, id: \.id),
+                goals: overlaid(currentSnapshot.goals, with: incoming.goals, id: \.id)
+            ))
+        }
+        blockingIssues.append(contentsOf: shapeIssues)
+        let canCompareRecords = shapeIssues.isEmpty
+        if incomingSchema < BridgeCapabilityManifest.protectedPlanningSchemaVersion,
+           currentSnapshot.hasProtectedPlanningMetadata {
+            blockingIssues.append(
+                "Snapshot schema v\(incomingSchema) is outside the supported range for the current protected monthly plans."
+            )
         }
 
-        blockingIssues.append(
-            contentsOf: BridgeAllocationHistoryProvenanceValidator.issues(
-                histories: overlaid(
-                    currentSnapshot.allocationHistories,
-                    with: package.snapshotEnvelope.allocationHistories,
-                    id: \.id
-                ),
-                transactions: overlaid(
-                    currentSnapshot.transactions,
-                    with: package.snapshotEnvelope.transactions,
-                    id: \.id
+        if canCompareRecords {
+            blockingIssues.append(
+                contentsOf: BridgeAllocationHistoryProvenanceValidator.issues(
+                    histories: overlaid(currentSnapshot.allocationHistories, with: incoming.allocationHistories, id: \.id),
+                    transactions: overlaid(currentSnapshot.transactions, with: incoming.transactions, id: \.id)
                 )
             )
-        )
+        }
 
         if package.snapshotID != package.snapshotEnvelope.manifest.snapshotID {
             blockingIssues.append("Signed package snapshot identity does not match the embedded snapshot manifest.")
@@ -179,23 +189,26 @@ final class LocalBridgeImportValidationService {
             blockingIssues.append("The authoritative CloudKit dataset changed since this bridge snapshot was exported.")
         }
 
-        let entityDeltas = [
-            makeDelta(entityName: "Goal", incoming: package.snapshotEnvelope.goals, existing: currentSnapshot.goals, id: \.id),
-            makeDelta(entityName: "Asset", incoming: package.snapshotEnvelope.assets, existing: currentSnapshot.assets, id: \.id),
-            makeDelta(entityName: "Transaction", incoming: package.snapshotEnvelope.transactions, existing: currentSnapshot.transactions, id: \.id),
-            makeDelta(entityName: "AssetAllocation", incoming: package.snapshotEnvelope.assetAllocations, existing: currentSnapshot.assetAllocations, id: \.id),
-            makeDelta(entityName: "AllocationHistory", incoming: package.snapshotEnvelope.allocationHistories, existing: currentSnapshot.allocationHistories, id: \.id),
-            makeDelta(entityName: "MonthlyPlan", incoming: package.snapshotEnvelope.monthlyPlans, existing: currentSnapshot.monthlyPlans, id: \.id),
-            makeDelta(entityName: "MonthlyExecutionRecord", incoming: package.snapshotEnvelope.monthlyExecutionRecords, existing: currentSnapshot.monthlyExecutionRecords, id: \.id),
-            makeDelta(entityName: "CompletedExecution", incoming: package.snapshotEnvelope.completedExecutions, existing: currentSnapshot.completedExecutions, id: \.id),
-            makeDelta(entityName: "ExecutionSnapshot", incoming: package.snapshotEnvelope.executionSnapshots, existing: currentSnapshot.executionSnapshots, id: \.id),
-            makeDelta(entityName: "CompletionEvent", incoming: package.snapshotEnvelope.completionEvents, existing: currentSnapshot.completionEvents, id: \.eventId)
-        ]
-        let concreteDiffs =
-            makeGoalDiffs(incoming: package.snapshotEnvelope.goals, existing: currentSnapshot.goals) +
-            makeTransactionDiffs(incoming: package.snapshotEnvelope.transactions, existing: currentSnapshot.transactions) +
-            makeAllocationDiffs(incoming: package.snapshotEnvelope.assetAllocations, existing: currentSnapshot.assetAllocations) +
-            makeMonthlyPlanDiffs(incoming: package.snapshotEnvelope.monthlyPlans, existing: currentSnapshot.monthlyPlans)
+        let entityDeltas: [BridgeImportEntityDeltaDTO] = if canCompareRecords {
+            [
+                makeDelta(entityName: "Goal", incoming: incoming.goals, existing: currentSnapshot.goals, id: \.id),
+                makeDelta(entityName: "Asset", incoming: incoming.assets, existing: currentSnapshot.assets, id: \.id),
+                makeDelta(entityName: "Transaction", incoming: incoming.transactions, existing: currentSnapshot.transactions, id: \.id),
+                makeDelta(entityName: "AssetAllocation", incoming: incoming.assetAllocations, existing: currentSnapshot.assetAllocations, id: \.id),
+                makeDelta(entityName: "AllocationHistory", incoming: incoming.allocationHistories, existing: currentSnapshot.allocationHistories, id: \.id),
+                makeDelta(entityName: "MonthlyPlan", incoming: incoming.monthlyPlans, existing: currentSnapshot.monthlyPlans, id: \.id),
+                makeDelta(entityName: "MonthlyExecutionRecord", incoming: incoming.monthlyExecutionRecords, existing: currentSnapshot.monthlyExecutionRecords, id: \.id),
+                makeDelta(entityName: "CompletedExecution", incoming: incoming.completedExecutions, existing: currentSnapshot.completedExecutions, id: \.id),
+                makeDelta(entityName: "ExecutionSnapshot", incoming: incoming.executionSnapshots, existing: currentSnapshot.executionSnapshots, id: \.id),
+                makeDelta(entityName: "CompletionEvent", incoming: incoming.completionEvents, existing: currentSnapshot.completionEvents, id: \.eventId)
+            ]
+        } else { [] }
+        let concreteDiffs: [BridgeImportConcreteDiffDTO] = if canCompareRecords {
+            makeGoalDiffs(incoming: incoming.goals, existing: currentSnapshot.goals) +
+                makeTransactionDiffs(incoming: incoming.transactions, existing: currentSnapshot.transactions) +
+                makeAllocationDiffs(incoming: incoming.assetAllocations, existing: currentSnapshot.assetAllocations) +
+                makeMonthlyPlanDiffs(incoming: incoming.monthlyPlans, existing: currentSnapshot.monthlyPlans)
+        } else { [] }
 
         let changedEntityCounts = Dictionary(uniqueKeysWithValues: entityDeltas.map { ($0.entityName, $0.changedCount) })
         if (changedEntityCounts["Goal"] ?? 0) > 0 {
@@ -368,7 +381,8 @@ final class LocalBridgeImportValidationService {
         existing: [BridgeGoalSnapshot]
     ) -> [BridgeImportConcreteDiffDTO] {
         makeConcreteDiffs(entityName: "Goal", incoming: incoming, existing: existing, id: \.id) { goal in
-            "\(goal.name) • \(goal.targetAmount.formatted()) \(goal.currency) • deadline \(isoTimestamp(goal.deadline)) • status \(goal.lifecycleStatusRawValue)"
+            let minimumMode = goal.protectsMonthlyMinimum == true ? " • monthly minimum on" : ""
+            return "\(goal.name) • \(goal.targetAmount.formatted()) \(goal.currency) • deadline \(isoTimestamp(goal.deadline)) • status \(goal.lifecycleStatusRawValue)\(minimumMode)"
         } title: { goal in
             "Goal \(goal.name)"
         }
@@ -404,7 +418,8 @@ final class LocalBridgeImportValidationService {
         existing: [BridgeMonthlyPlanSnapshot]
     ) -> [BridgeImportConcreteDiffDTO] {
         makeConcreteDiffs(entityName: "MonthlyPlan", incoming: incoming, existing: existing, id: \.id) { plan in
-            "goal \(plan.goalId.uuidString) • month \(plan.monthLabel) • required \(plan.requiredMonthly.formatted()) • remaining \(plan.remainingAmount.formatted()) • state \(plan.stateRawValue)"
+            let minimum = plan.protectedMonthlyMinimum.map { " • minimum \($0.formatted()) \(plan.currency)" } ?? ""
+            return "goal \(plan.goalId.uuidString) • month \(plan.monthLabel) • required \(plan.requiredMonthly.formatted()) • remaining \(plan.remainingAmount.formatted()) • state \(plan.stateRawValue)\(minimum)"
         } title: { plan in
             "Monthly Plan \(plan.monthLabel)"
         }

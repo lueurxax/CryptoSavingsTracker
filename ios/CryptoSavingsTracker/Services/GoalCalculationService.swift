@@ -107,13 +107,17 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
         for goal: Goal
     ) -> Bool {
         guard evidence.goalID == goal.id else { return false }
+        let assetsByAllocationID = Dictionary(
+            goal.allocationBreakdown.map { allocation in
+                (GoalBalanceCalculator.evidenceAllocationID(for: allocation.asset.id, in: goal), allocation.asset)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        guard assetsByAllocationID.count == evidence.assetBalances.count else { return false }
 
         for balance in evidence.assetBalances {
             guard
-                let allocation = (goal.allocations ?? []).first(where: {
-                    $0.id == balance.allocationID
-                }),
-                let asset = allocation.asset,
+                let asset = assetsByAllocationID[balance.allocationID],
                 asset.id == balance.assetID,
                 balance.consumedAmount == balance.authoritativeAmount,
                 asset.currentAmount.bitPattern == balance.authoritativeAmount,
@@ -131,10 +135,7 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
 
         for rate in evidence.exchangeRates {
             guard
-                let allocation = (goal.allocations ?? []).first(where: {
-                    $0.id == rate.allocationID
-                }),
-                let asset = allocation.asset,
+                let asset = assetsByAllocationID[rate.allocationID],
                 asset.currency.uppercased() == rate.from,
                 goal.currency.uppercased() == rate.to
             else {

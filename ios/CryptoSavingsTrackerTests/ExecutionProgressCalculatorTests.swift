@@ -118,6 +118,48 @@ final class ExecutionProgressCalculatorTests: XCTestCase {
         XCTAssertEqual(totals[goal.id] ?? 0, 0.5 * 10_000, accuracy: 0.0001)
     }
 
+    func testEarlyProtectedStartIgnoresContributionsBeforeItsMonth() async throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let dates = ISO8601DateFormatter()
+        let startedAt = try XCTUnwrap(dates.date(from: "2026-01-06T12:00:00Z"))
+        let januaryDeposit = try XCTUnwrap(dates.date(from: "2026-01-07T12:00:00Z"))
+        let februaryDeposit = try XCTUnwrap(dates.date(from: "2026-02-01T00:00:00Z"))
+        let goal = Goal(name: "Reserve", currency: "EUR", targetAmount: 200, deadline: februaryDeposit + 86_400)
+        let asset = Asset(currency: "EUR")
+        let record = MonthlyExecutionRecord(monthLabel: "2026-02", goalIds: [goal.id])
+        record.startTracking(at: startedAt)
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(record)
+        context.insert(AssetAllocation(asset: asset, goal: goal, amount: 200))
+        context.insert(AllocationHistory(asset: asset, goal: goal, amount: 200, timestamp: startedAt - 60))
+        context.insert(Transaction(amount: 40, asset: asset, date: januaryDeposit))
+        context.insert(Transaction(amount: 60, asset: asset, date: februaryDeposit))
+        try context.save()
+
+        let calculator = ExecutionProgressCalculator(modelContext: context, exchangeRateService: MockExchangeRateService())
+        let end = februaryDeposit + 60
+        let legacy = try await calculator.contributionTotalsInGoalCurrency(for: record, end: end)
+        XCTAssertEqual(legacy[goal.id], 100)
+
+        let savedGoal = ExecutionGoalSnapshot(
+            goalId: goal.id, goalName: goal.name, plannedAmount: 120, currency: "EUR",
+            flexState: "flexible", isSkipped: false, isProtected: false,
+            protectedMonthlyMinimum: 100, preStartContributions: []
+        )
+        let snapshot = ExecutionSnapshot(
+            id: UUID(), capturedAt: startedAt, totalPlanned: 120, snapshotData: try JSONEncoder().encode([savedGoal])
+        )
+        context.insert(snapshot)
+        record.snapshot = snapshot
+        try context.save()
+        let januaryTotals = try await calculator.contributionTotalsInGoalCurrency(for: record, end: januaryDeposit + 60)
+        let februaryTotals = try await calculator.contributionTotalsInGoalCurrency(for: record, end: end)
+        XCTAssertTrue(januaryTotals.isEmpty)
+        XCTAssertEqual(februaryTotals[goal.id], 60)
+    }
+
     func testSharedAssetDepositDoesNotCountWhenUnallocatedExists() async throws {
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         let txAfter = start.addingTimeInterval(3600)
