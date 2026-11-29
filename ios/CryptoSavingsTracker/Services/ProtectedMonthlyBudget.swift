@@ -29,10 +29,22 @@ struct ProtectedMonthlyBudget: Sendable {
     }
 
     struct Conflict: Sendable {
+        enum Reason: Sendable {
+            case noPaymentDate
+            case invalidFixedAmount
+            case insufficientBudget(shortfall: Decimal)
+            case cancelled
+        }
+
         let date: Date
         let goalIDs: [UUID]
+        let reason: Reason
+
         /// Nil means that a budget increase alone cannot repair this conflict.
-        let shortfall: Decimal?
+        var shortfall: Decimal? {
+            guard case .insufficientBudget(let amount) = reason else { return nil }
+            return amount
+        }
     }
 
     struct Schedule: Sendable {
@@ -199,7 +211,7 @@ struct ProtectedMonthlyBudget: Sendable {
             if Task.isCancelled { return cancelledSchedule(at: date, remaining: state) }
             let missed = state.filter { $0.remaining > 0 && max($0.firstDate, date) > $0.deadline }
             if !missed.isEmpty {
-                result.conflict = Conflict(date: date, goalIDs: missed.map(\.goal.id), shortfall: nil)
+                result.conflict = Conflict(date: date, goalIDs: missed.map(\.goal.id), reason: .noPaymentDate)
                 break
             }
             let nextDate = PlanningMonthContract.addingOneMonth(to: date)
@@ -221,7 +233,7 @@ struct ProtectedMonthlyBudget: Sendable {
                     for: input, credit: credit, overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs
                 ) {
                     guard !normalized.isNaN, normalized >= required, normalized <= credit + (eligible ? input.remaining : 0) else {
-                        result.conflict = Conflict(date: date, goalIDs: [goal.id], shortfall: nil)
+                        result.conflict = Conflict(date: date, goalIDs: [goal.id], reason: .invalidFixedAmount)
                         return result
                     }
                     fixed.insert(goal.id)
@@ -234,7 +246,8 @@ struct ProtectedMonthlyBudget: Sendable {
             let requiredCost = lines.reduce(Decimal.zero) { $0 + $1.cost }
             if let budget, requiredCost > budget {
                 result.conflict = Conflict(
-                    date: date, goalIDs: lines.filter { $0.total > 0 }.map(\.id), shortfall: requiredCost - budget
+                    date: date, goalIDs: lines.filter { $0.total > 0 }.map(\.id),
+                    reason: .insufficientBudget(shortfall: requiredCost - budget)
                 )
                 break
             }
@@ -265,7 +278,7 @@ struct ProtectedMonthlyBudget: Sendable {
 
     private func cancelledSchedule(at date: Date, remaining: [GoalState]) -> Schedule {
         Schedule(conflict: Conflict(
-            date: date, goalIDs: remaining.filter { $0.remaining > 0 }.map(\.goal.id), shortfall: nil
+            date: date, goalIDs: remaining.filter { $0.remaining > 0 }.map(\.goal.id), reason: .cancelled
         ))
     }
 

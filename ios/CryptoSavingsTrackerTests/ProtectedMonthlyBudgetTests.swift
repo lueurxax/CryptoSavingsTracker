@@ -262,7 +262,8 @@ final class ProtectedMonthlyBudgetTests: XCTestCase {
             try await ProtectedPlanStartValidation.validate(monthLabel: month, plans: plans, goals: [a, b], modelContext: context)
             XCTFail("The shared draft is €80 short")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("short by EUR 80"))
+            let shortfall = CurrencyFormatter.format(amount: MoneyQuantizer.normalize(80, currency: "EUR", mode: .up))
+            XCTAssertTrue(error.localizedDescription.contains("\(shortfall) more than the entered budget"))
         }
         XCTAssertTrue(plans.allSatisfy { $0.state == .draft })
         XCTAssertTrue(plans.allSatisfy { $0.budgetSuggestedAmount == nil })

@@ -506,6 +506,8 @@ final class MonthlyPlanningUITests: XCTestCase {
 
         let shortfallWarning = app.staticTexts["budgetShortfallSaveWarning"]
         XCTAssertTrue(shortfallWarning.exists, "Shortfall save warning should be shown")
+        XCTAssertTrue(app.staticTexts["Contributions are unavailable until the budget conflict is resolved."].exists)
+        XCTAssertFalse(app.staticTexts["Enter a budget to preview contributions."].exists)
 
         let saveButton = app.buttons["saveBudgetPlanButton"]
         XCTAssertTrue(saveButton.exists, "Save budget button should be present")
