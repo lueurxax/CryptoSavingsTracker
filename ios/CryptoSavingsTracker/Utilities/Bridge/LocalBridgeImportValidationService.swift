@@ -36,10 +36,6 @@ final class LocalBridgeImportValidationService {
         from snapshotEnvelope: SnapshotEnvelope,
         trustedDevice: TrustedBridgeDevice?
     ) throws -> SignedImportPackage {
-        #if REVOLUT_SANDBOX
-        guard trustedDevice?.sandboxModelVersion == capabilityManifest.appModelSchemaVersion else { throw RevolutBoundary.Error.incompatibleBridge }
-        try snapshotExportService.validateStagedSnapshot(snapshotEnvelope)
-        #endif
         let baseDatasetFingerprint = snapshotEnvelope.manifest.baseDatasetFingerprint
         let editedSnapshot = try snapshotEnvelope.withComputedFingerprint()
         let signingKeyID = trustedDevice?.signingKeyID ?? trustedDevice?.id.uuidString ?? "unpaired-placeholder"
@@ -112,12 +108,6 @@ final class LocalBridgeImportValidationService {
 
         var warnings: [String] = []
         var blockingIssues: [String] = []
-        #if REVOLUT_SANDBOX
-        if package.snapshotEnvelope.manifest.appModelSchemaVersion != capabilityManifest.appModelSchemaVersion
-            || trustedDevice?.sandboxModelVersion != capabilityManifest.appModelSchemaVersion {
-            blockingIssues.append(RevolutBoundary.Error.incompatibleBridge.localizedDescription)
-        }
-        #endif
 
         if package.canonicalEncodingVersion != capabilityManifest.maximumSupportedCanonicalEncodingVersion {
             blockingIssues.append("Package canonical encoding \(package.canonicalEncodingVersion) is incompatible with this build.")

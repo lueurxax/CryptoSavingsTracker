@@ -544,29 +544,17 @@ struct LocalBridgeSyncView: View {
                 }
                 .accessibilityIdentifier("localBridge.latestExportArtifactDate")
 
-                #if !REVOLUT_SANDBOX
                 Text(exportArtifact.fileURL.path)
                     .font(.caption2.monospaced())
                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .textSelection(.enabled)
                     .accessibilityIdentifier("localBridge.latestExportArtifactPath")
-                #endif
 
-                #if REVOLUT_SANDBOX
-                Button {
-                    nearbyTransport.sendArtifact(at: exportArtifact.fileURL)
-                } label: {
-                    Label("Send to Paired Device", systemImage: "arrow.up.forward")
-                }
-                .designSystemSecondaryButton()
-                .accessibilityIdentifier("localBridge.shareLatestExport")
-                #else
                 ShareLink(item: exportArtifact.fileURL) {
                     Label("Share Latest Export", systemImage: "square.and.arrow.up")
                 }
                 .designSystemSecondaryButton()
                 .accessibilityIdentifier("localBridge.shareLatestExport")
-                #endif
             }
 
             Button {
@@ -605,29 +593,17 @@ struct LocalBridgeSyncView: View {
                 }
                 .accessibilityIdentifier("localBridge.latestImportArtifactDate")
 
-                #if !REVOLUT_SANDBOX
                 Text(importArtifact.fileURL.path)
                     .font(.caption2.monospaced())
                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .textSelection(.enabled)
                     .accessibilityIdentifier("localBridge.latestImportArtifactPath")
-                #endif
 
-                #if REVOLUT_SANDBOX
-                Button {
-                    nearbyTransport.sendArtifact(at: importArtifact.fileURL)
-                } label: {
-                    Label("Send to Paired Device", systemImage: "arrow.up.forward")
-                }
-                .designSystemSecondaryButton()
-                .accessibilityIdentifier("localBridge.shareLoadedImportPackage")
-                #else
                 ShareLink(item: importArtifact.fileURL) {
                     Label("Share Loaded Package", systemImage: "square.and.arrow.up")
                 }
                 .designSystemSecondaryButton()
                 .accessibilityIdentifier("localBridge.shareLoadedImportPackage")
-                #endif
 
                 if let packageID = controller.latestLoadedImportPackageID {
                     LabeledContent("Loaded Package ID") {
@@ -757,12 +733,10 @@ struct LocalBridgeSyncView: View {
                         .font(.caption.monospaced())
                 }
 
-                #if !REVOLUT_SANDBOX
                 Text(artifact.fileURL.path)
                     .font(.caption2.monospaced())
                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .textSelection(.enabled)
-                #endif
 
                 LabeledContent("Goals Loaded") {
                     Text("\(snapshot.goals.count)")
@@ -812,28 +786,16 @@ struct LocalBridgeSyncView: View {
                         .font(.caption.monospaced())
                 }
 
-                #if !REVOLUT_SANDBOX
                 Text(signedPackage.fileURL.path)
                     .font(.caption2.monospaced())
                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .textSelection(.enabled)
-                #endif
 
-                #if REVOLUT_SANDBOX
-                Button {
-                    nearbyTransport.sendArtifact(at: signedPackage.fileURL)
-                } label: {
-                    Label("Send to Paired Device", systemImage: "arrow.up.forward")
-                }
-                .designSystemSecondaryButton()
-                .accessibilityIdentifier("localBridge.transientWorkspace.sharePackage")
-                #else
                 ShareLink(item: signedPackage.fileURL) {
                     Label("Share Signed Package", systemImage: "square.and.arrow.up")
                 }
                 .designSystemSecondaryButton()
                 .accessibilityIdentifier("localBridge.transientWorkspace.sharePackage")
-                #endif
             }
         }
     }

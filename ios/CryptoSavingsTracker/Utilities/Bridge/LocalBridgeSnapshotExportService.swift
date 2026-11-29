@@ -38,20 +38,6 @@ final class LocalBridgeSnapshotExportService {
         self.capabilityManifest = capabilityManifest
     }
 
-    #if REVOLUT_SANDBOX
-    private var disclosure: (ModelContext) throws -> RevolutDisclosureIDs = { try RevolutBoundary.disclosureExclusions(in: $0) }
-
-    func validateStagedSnapshot(_ snapshot: SnapshotEnvelope) throws {
-        guard let context = RevolutBoundary.ownerContext else { throw RevolutBoundary.Error.unavailable }
-        try RevolutBoundary.validateBridge(snapshot, excluding: disclosure(context))
-    }
-
-    convenience init(disclosure: @escaping (ModelContext) throws -> RevolutDisclosureIDs) {
-        self.init()
-        self.disclosure = disclosure
-    }
-    #endif
-
     func exportAuthoritativeSnapshot() throws -> SnapshotEnvelope {
         guard persistenceController.activeMode == .cloudKitPrimary || persistenceController.activeMode == .cloudRollbackBlocked else {
             throw LocalBridgeSnapshotExportError.runtimeNotCloudKitPrimary
@@ -64,31 +50,11 @@ final class LocalBridgeSnapshotExportService {
         guard try !CashFlowLedger(context: context).read().hasRecords else {
             throw LocalBridgeSnapshotExportError.unsupportedCashFlowRecords
         }
-        #if REVOLUT_SANDBOX
-        guard capabilityManifest.appModelSchemaVersion == BridgeCapabilityManifest.current().appModelSchemaVersion
-        else { throw RevolutBoundary.Error.incompatibleBridge }
-        RevolutBoundary.ownerContext = context
-        let excluded = try disclosure(context)
-        // A monthly record can carry both aggregate and nested historical values.
-        // Drop its complete dependency graph when it touches any protected goal.
-        let privateExecutions = Set(try context.fetch(FetchDescriptor<MonthlyExecutionRecord>()).filter { record in
-            !excluded.goalIDs.isDisjoint(with: record.goalIds + (record.snapshot?.goalSnapshots.map(\.goalId) ?? [])
-                + (record.completedExecution?.goalSnapshots.map(\.goalId) ?? []))
-        }.map(\.id))
-        #endif
         var validationIssues: [String] = []
 
         let goals: [BridgeGoalSnapshot] = try context.fetch(FetchDescriptor<Goal>())
-            #if REVOLUT_SANDBOX
-            .filter { !excluded.goalIDs.contains($0.id) }
-            #endif
             .map {
-                #if REVOLUT_SANDBOX
-                let completionData: Data? = nil
-                #else
-                let completionData = $0.completionSnapshotData
-                #endif
-                return BridgeGoalSnapshot(
+                BridgeGoalSnapshot(
                     id: $0.id,
                     recordState: .active,
                     name: $0.name,
@@ -100,7 +66,7 @@ final class LocalBridgeSnapshotExportService {
                     emoji: $0.emoji,
                     goalDescription: $0.goalDescription,
                     link: $0.link,
-                    completionSnapshotData: completionData
+                    completionSnapshotData: $0.completionSnapshotData
                 )
             }
             .sorted {
@@ -108,9 +74,6 @@ final class LocalBridgeSnapshotExportService {
             }
 
         let assets: [BridgeAssetSnapshot] = try context.fetch(FetchDescriptor<Asset>())
-            #if REVOLUT_SANDBOX
-            .filter { !excluded.assetIDs.contains($0.id) }
-            #endif
             .map {
                 BridgeAssetSnapshot(
                     id: $0.id,
@@ -134,9 +97,6 @@ final class LocalBridgeSnapshotExportService {
             }
 
         let transactions: [BridgeTransactionSnapshot] = try context.fetch(FetchDescriptor<Transaction>())
-            #if REVOLUT_SANDBOX
-            .filter { $0.asset.map { !excluded.assetIDs.contains($0.id) } == true }
-            #endif
             .map {
                 BridgeTransactionSnapshot(
                     id: $0.id,
@@ -162,9 +122,6 @@ final class LocalBridgeSnapshotExportService {
             }
 
         let assetAllocations: [BridgeAssetAllocationSnapshot] = try context.fetch(FetchDescriptor<AssetAllocation>())
-            #if REVOLUT_SANDBOX
-            .filter { $0.asset.map { !excluded.assetIDs.contains($0.id) } == true && $0.goal.map { !excluded.goalIDs.contains($0.id) } == true }
-            #endif
             .map {
                 BridgeAssetAllocationSnapshot(
                     id: $0.id,
@@ -187,9 +144,6 @@ final class LocalBridgeSnapshotExportService {
             }
 
         let allocationHistories: [BridgeAllocationHistorySnapshot] = try context.fetch(FetchDescriptor<AllocationHistory>())
-            #if REVOLUT_SANDBOX
-            .filter { $0.assetId.map { !excluded.assetIDs.contains($0) } == true && $0.goalId.map { !excluded.goalIDs.contains($0) } == true }
-            #endif
             .map {
                 BridgeAllocationHistorySnapshot(
                     id: $0.id,
@@ -224,9 +178,6 @@ final class LocalBridgeSnapshotExportService {
         )
 
         let monthlyPlans: [BridgeMonthlyPlanSnapshot] = try context.fetch(FetchDescriptor<MonthlyPlan>())
-            #if REVOLUT_SANDBOX
-            .filter { !excluded.goalIDs.contains($0.goalId) && $0.executionRecord.map { privateExecutions.contains($0.id) } != true }
-            #endif
             .map {
                 BridgeMonthlyPlanSnapshot(
                     id: $0.id,
@@ -257,9 +208,6 @@ final class LocalBridgeSnapshotExportService {
             }
 
         let monthlyExecutionRecords: [BridgeMonthlyExecutionRecordSnapshot] = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
-            #if REVOLUT_SANDBOX
-            .filter { !privateExecutions.contains($0.id) }
-            #endif
             .map { record in
                 BridgeMonthlyExecutionRecordSnapshot(
                     id: record.id,
@@ -283,9 +231,6 @@ final class LocalBridgeSnapshotExportService {
             }
 
         let completedExecutions: [BridgeCompletedExecutionSnapshot] = try context.fetch(FetchDescriptor<CompletedExecution>())
-            #if REVOLUT_SANDBOX
-            .filter { $0.executionRecord.map { !privateExecutions.contains($0.id) } == true && excluded.goalIDs.isDisjoint(with: $0.goalSnapshots.map(\.goalId)) && excluded.assetIDs.isDisjoint(with: $0.contributionSnapshots.map(\.assetId)) }
-            #endif
             .compactMap { completion -> BridgeCompletedExecutionSnapshot? in
                 guard let executionRecordID = completion.executionRecord?.id else {
                     validationIssues.append("CompletedExecution \(completion.id.uuidString) is missing executionRecord.")
@@ -312,9 +257,6 @@ final class LocalBridgeSnapshotExportService {
             }
 
         let executionSnapshots: [BridgeExecutionSnapshotPayload] = try context.fetch(FetchDescriptor<ExecutionSnapshot>())
-            #if REVOLUT_SANDBOX
-            .filter { $0.executionRecord.map { !privateExecutions.contains($0.id) } == true && excluded.goalIDs.isDisjoint(with: $0.goalSnapshots.map(\.goalId)) }
-            #endif
             .compactMap { snapshot -> BridgeExecutionSnapshotPayload? in
                 guard let executionRecordID = snapshot.executionRecord?.id else {
                     validationIssues.append("ExecutionSnapshot \(snapshot.id.uuidString) is missing executionRecord.")
@@ -335,9 +277,6 @@ final class LocalBridgeSnapshotExportService {
             }
 
         let completionEvents: [BridgeCompletionEventSnapshot] = try context.fetch(FetchDescriptor<CompletionEvent>())
-            #if REVOLUT_SANDBOX
-            .filter { !privateExecutions.contains($0.executionRecordId) }
-            #endif
             .compactMap { event -> BridgeCompletionEventSnapshot? in
                 guard let completionSnapshotID = event.completionSnapshot?.id else {
                     validationIssues.append("CompletionEvent \(event.eventId.uuidString) is missing completionSnapshot.")

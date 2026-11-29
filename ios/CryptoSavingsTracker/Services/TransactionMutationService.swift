@@ -51,10 +51,6 @@ final class TransactionMutationService: TransactionMutationServiceProtocol {
         comment: String?,
         autoAllocateGoalId: UUID?
     ) throws -> Transaction {
-        #if REVOLUT_SANDBOX
-        let involvedGoals = Set((asset.allocations ?? []).compactMap { $0.goal?.id } + [autoAllocateGoalId].compactMap { $0 })
-        try RevolutBoundary.authorize("manualBalance", in: modelContext, assetIDs: [asset.id], goalIDs: involvedGoals)
-        #endif
         try accessGuard.assertOwnerWritable(asset: asset)
         if let autoAllocateGoalId {
             try accessGuard.assertOwnerWritable(goalID: autoAllocateGoalId)
@@ -152,11 +148,6 @@ final class TransactionMutationService: TransactionMutationServiceProtocol {
     }
 
     func deleteTransaction(_ transaction: Transaction) throws {
-        #if REVOLUT_SANDBOX
-        guard let ownerAsset = transaction.asset else { throw RevolutBoundary.Error.invalidImport }
-        try RevolutBoundary.authorize("manualBalance", in: modelContext, assetIDs: [ownerAsset.id],
-                                      goalIDs: Set((ownerAsset.allocations ?? []).compactMap { $0.goal?.id }))
-        #endif
         try accessGuard.assertOwnerWritable(transaction: transaction)
         let transactionID = transaction.id
         if try CashFlowLedger(context: modelContext).read().references(transactionID: transactionID) {

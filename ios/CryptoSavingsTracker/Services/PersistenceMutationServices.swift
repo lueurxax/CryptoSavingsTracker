@@ -142,14 +142,14 @@ final class GoalMutationService: GoalMutationServiceProtocol {
     }
 
     func createGoal(_ goal: Goal) async throws {
-        try await saveAdmittedGoal(goal)
+        try await persist(goal, insertIfNeeded: true)
         await notificationManager.scheduleReminders(for: goal)
         postSharedGoalDataDidChange(goalIDs: [goal.id])
     }
 
     func saveGoal(_ goal: Goal) async throws {
         try accessGuard.assertOwnerWritable(goal: goal)
-        try await saveAdmittedGoal(goal)
+        try await persist(goal, insertIfNeeded: true)
         await notificationManager.scheduleReminders(for: goal)
         postSharedGoalDataDidChange(goalIDs: [goal.id])
     }
@@ -171,13 +171,8 @@ final class GoalMutationService: GoalMutationServiceProtocol {
 
     func restoreGoal(_ goal: Goal) async throws {
         try accessGuard.assertOwnerWritable(goal: goal)
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            #if REVOLUT_SANDBOX
-            try RevolutBoundary.authorize("edit", in: modelContext, goalIDs: [goal.id])
-            #endif
-            try persistLifecycleMutation(for: goal, operation: "Unable to restore goal") {
-                goal.restore()
-            }
+        try persistLifecycleMutation(for: goal, operation: "Unable to restore goal") {
+            goal.restore()
         }
         await notificationManager.scheduleReminders(for: goal)
         postSharedGoalDataDidChange(goalIDs: [goal.id])
@@ -185,13 +180,8 @@ final class GoalMutationService: GoalMutationServiceProtocol {
 
     func resumeGoal(_ goal: Goal) async throws {
         try accessGuard.assertOwnerWritable(goal: goal)
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            #if REVOLUT_SANDBOX
-            try RevolutBoundary.authorize("edit", in: modelContext, goalIDs: [goal.id])
-            #endif
-            try persistLifecycleMutation(for: goal, operation: "Unable to resume goal") {
-                goal.restoreToActive()
-            }
+        try persistLifecycleMutation(for: goal, operation: "Unable to resume goal") {
+            goal.restoreToActive()
         }
         await notificationManager.scheduleReminders(for: goal)
         postSharedGoalDataDidChange(goalIDs: [goal.id])
@@ -208,17 +198,8 @@ final class GoalMutationService: GoalMutationServiceProtocol {
         )
     }
 
-    private func saveAdmittedGoal(_ goal: Goal) async throws {
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            #if REVOLUT_SANDBOX
-            try RevolutBoundary.authorize("edit", in: modelContext, goalIDs: [goal.id])
-            #endif
-            try persist(goal)
-        }
-    }
-
-    private func persist(_ goal: Goal) throws {
-        let shouldInsert = goal.modelContext == nil
+    private func persist(_ goal: Goal, insertIfNeeded: Bool) async throws {
+        let shouldInsert = insertIfNeeded && goal.modelContext == nil
         let snapshot = GoalLifecycleMutationSnapshot(goal: goal)
         try PersistenceOperationTransaction.assertNoUnrelatedPendingChanges(
             in: modelContext,
@@ -309,24 +290,6 @@ final class AssetMutationService: AssetMutationServiceProtocol {
         chainId: String?,
         goal: Goal
     ) async throws -> Asset {
-        var assetID = UUID()
-        #if REVOLUT_SANDBOX
-        if address?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false,
-           RevolutWireMoney.supports(currency.uppercased()) {
-            try RevolutBoundary.check(in: modelContext, assetIDs: [], goalIDs: [goal.id])
-            assetID = try await RevolutSandboxClient.shared.reserveOpeningAsset(currency: currency.uppercased())
-        }
-        #endif
-        return try await PersistenceOperationTransaction.withMutationAdmission {
-            try createAdmittedAsset(id: assetID, currency: currency, address: address, chainId: chainId, goal: goal)
-        }
-    }
-
-    private func createAdmittedAsset(id: UUID, currency: String, address: String?, chainId: String?,
-                                    goal: Goal) throws -> Asset {
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.authorize("allocation", in: modelContext, goalIDs: [goal.id])
-        #endif
         try accessGuard.assertOwnerWritable(goal: goal)
         let trimmedAddress = address?.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasAddress = !(trimmedAddress ?? "").isEmpty
@@ -383,7 +346,6 @@ final class AssetMutationService: AssetMutationServiceProtocol {
             address: canonicalAddress,
             chainId: hasAddress ? canonicalChainId : nil
         )
-        newAsset.id = id
         let snapshot = PersistenceAllocationGraphSnapshot(assets: [], goals: [goal])
         var createdAllocation: AssetAllocation?
         var createdHistory: AllocationHistory?
@@ -427,9 +389,6 @@ final class AssetMutationService: AssetMutationServiceProtocol {
     }
 
     func allocateAllUnallocated(of asset: Asset, to goal: Goal, bestKnownBalance: Double) throws {
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.assertLocalMutationAllowed(assets: [asset], goals: [goal])
-        #endif
         try accessGuard.assertOwnerWritable(asset: asset)
         try accessGuard.assertOwnerWritable(goal: goal)
         let remaining = max(0, bestKnownBalance - asset.totalAllocatedAmount)
@@ -461,9 +420,6 @@ final class AssetMutationService: AssetMutationServiceProtocol {
     }
 
     func deleteAsset(_ asset: Asset) throws {
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.check(in: modelContext, assetIDs: [asset.id], goalIDs: [])
-        #endif
         try accessGuard.assertOwnerWritable(asset: asset)
         try assertAssetsAreNotProtectedByExecutionEvidence([asset])
         let goalIDs = (asset.allocations ?? []).compactMap { $0.goal?.id }
@@ -479,9 +435,6 @@ final class AssetMutationService: AssetMutationServiceProtocol {
             postAssetSharedGoalDataDidChange(goalIDs: goalIDs)
             return
         }
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.authorize("delete", in: modelContext, assetIDs: Set(assetsToDelete.map(\.id)))
-        #endif
 
         try PersistenceOperationTransaction.perform(
             in: modelContext,
@@ -500,9 +453,6 @@ final class AssetMutationService: AssetMutationServiceProtocol {
     }
 
     func deleteAssets(_ assets: [Asset]) throws {
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.check(in: modelContext, assetIDs: Set(assets.map(\.id)), goalIDs: [])
-        #endif
         for asset in assets {
             try accessGuard.assertOwnerWritable(asset: asset)
         }
@@ -520,9 +470,6 @@ final class AssetMutationService: AssetMutationServiceProtocol {
             postAssetSharedGoalDataDidChange(goalIDs: goalIDs)
             return
         }
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.authorize("delete", in: modelContext, assetIDs: Set(assetsToDelete.map(\.id)))
-        #endif
 
         try PersistenceOperationTransaction.perform(
             in: modelContext,

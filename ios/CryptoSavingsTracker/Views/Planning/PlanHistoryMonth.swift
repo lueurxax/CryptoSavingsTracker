@@ -1,7 +1,4 @@
 import Foundation
-#if REVOLUT_SANDBOX
-import SwiftData
-#endif
 
 /// Values displayed by history are copied from the completion journal and its frozen snapshots.
 struct PlanHistoryMonth: Identifiable {
@@ -43,12 +40,8 @@ struct PlanHistoryMonth: Identifiable {
         let goals: [GoalResult]
         let currencyTotals: [CurrencyTotal]
         let hasUnavailableTotals: Bool
-        #if REVOLUT_SANDBOX
-        let bankReferences: [UUID: RevolutEnrollmentMarker]
-        let unresolvedBankGoals: Set<UUID>
-        #endif
 
-        init?(completion: CompletedExecution?, confirmedFirstEnrollment: [String: TimeInterval]? = nil) {
+        init?(completion: CompletedExecution?) {
             guard let completion, let goalData = completion.goalSnapshotsData,
                   let goals = try? JSONDecoder().decode([ExecutionGoalSnapshot].self, from: goalData),
                   !goals.isEmpty else { return nil }
@@ -62,26 +55,7 @@ struct PlanHistoryMonth: Identifiable {
                 GoalResult(goal: goal, contributions: contributionsByGoal.map { $0[goal.goalId, default: []] })
             }
 
-            #if REVOLUT_SANDBOX
-            let refs = completion.modelContext.flatMap { try? RevolutBoundary.markers(in: $0) } ?? []
-            let bankReferences = Dictionary(refs.filter { $0.monthLabel == completion.monthLabel }.compactMap { row in
-                row.goalID.map { ($0, row) }
-            }, uniquingKeysWith: { first, _ in first })
-            self.bankReferences = bankReferences
-            var scope = RevolutPresentationScope.current(refs)
-            if let confirmedFirstEnrollment { scope.firstEnrollment = confirmedFirstEnrollment }
-            let period = RevolutClosedPeriod(month: completion.monthLabel, completedAt: completion.completedAt, markers: refs)
-            let unresolved = Set(goals.filter {
-                bankReferences[$0.goalId] == nil && scope.mayIncludeBank(goalID: $0.goalId, currency: $0.currency, in: period)
-            }.map(\.goalId))
-            unresolvedBankGoals = unresolved
-            let ordinaryGoals = self.goals.filter {
-                !$0.goal.isSkipped && bankReferences[$0.goal.goalId] == nil && !unresolved.contains($0.goal.goalId)
-            }
-            #else
-            let ordinaryGoals = self.goals.filter { !$0.goal.isSkipped }
-            #endif
-            let goalsByCurrency = Dictionary(grouping: ordinaryGoals, by: \.currency)
+            let goalsByCurrency = Dictionary(grouping: self.goals.filter { !$0.goal.isSkipped }, by: \.currency)
             currencyTotals = goalsByCurrency.keys.sorted().compactMap { currency in
                 guard let results = goalsByCurrency[currency],
                       !currency.isEmpty else { return nil }
@@ -95,11 +69,7 @@ struct PlanHistoryMonth: Identifiable {
             }
             let frozenGoalIDs = Set(goals.map(\.goalId))
             let hasUnmatchedContributions = contributionsByGoal?.keys.contains { !frozenGoalIDs.contains($0) } ?? false
-            #if REVOLUT_SANDBOX
-            hasUnavailableTotals = !unresolved.isEmpty || !bankReferences.isEmpty || currencyTotals.count != goalsByCurrency.count || hasUnmatchedContributions
-            #else
             hasUnavailableTotals = currencyTotals.count != goalsByCurrency.count || hasUnmatchedContributions
-            #endif
         }
     }
 

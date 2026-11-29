@@ -96,9 +96,6 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
     }
 
     func prepareNewCompletion(for goal: Goal) throws -> GoalCompletionSettlementPlan {
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.assertLocalMutationAllowed(assets: goal.allocatedAssets, goals: [goal])
-        #endif
         if goal.completionSnapshotData != nil {
             throw GoalCompletionSettlementError.alreadySettled(goal.id)
         }
@@ -109,9 +106,6 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
     }
 
     func prepareLegacyReview(for goal: Goal) throws -> GoalCompletionSettlementPlan {
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.assertLocalMutationAllowed(assets: goal.allocatedAssets, goals: [goal])
-        #endif
         if goal.completionSnapshotData != nil {
             throw GoalCompletionSettlementError.alreadySettled(goal.id)
         }
@@ -133,34 +127,7 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
         _ commands: [GoalCompletionSettlementCommand],
         at timestamp: Date = Date()
     ) async throws -> [GoalCompletionSnapshot] {
-        let (snapshots, affectedGoals) = try await PersistenceOperationTransaction.withMutationAdmission {
-            try persistBatch(commands, at: timestamp)
-        }
-        guard !affectedGoals.isEmpty else { return snapshots }
-        for goal in affectedGoals {
-            await notificationManager.cancelNotifications(for: goal)
-            NotificationCenter.default.post(name: .goalDeleted, object: goal)
-            NotificationCenter.default.post(
-                name: .goalUpdated,
-                object: goal,
-                userInfo: ["goalId": goal.id]
-            )
-        }
-        NotificationCenter.default.post(
-            name: .sharedGoalDataDidChange,
-            object: nil,
-            userInfo: [
-                "affectedGoalIDs": affectedGoals.map(\.id),
-                "reason": "assetMutation"
-            ]
-        )
-
-        return snapshots
-    }
-
-    private func persistBatch(_ commands: [GoalCompletionSettlementCommand], at timestamp: Date) throws
-        -> ([GoalCompletionSnapshot], [Goal]) {
-        guard !commands.isEmpty else { return ([], []) }
+        guard !commands.isEmpty else { return [] }
 
         var seenGoalIDs = Set<UUID>()
         for command in commands {
@@ -215,13 +182,8 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
             results[index] = snapshot
         }
 
-        #if REVOLUT_SANDBOX
-        let goalIDs = Set(commands.map { $0.plan.goalID })
-        let assetIDs = Set(goalsByID.values.filter { goalIDs.contains($0.id) }.flatMap { $0.allocatedAssets.map(\.id) })
-        try RevolutBoundary.authorize("settle", in: modelContext, assetIDs: assetIDs, goalIDs: goalIDs)
-        #endif
         guard !pending.isEmpty else {
-            return (results.compactMap { $0 }, [])
+            return results.compactMap { $0 }
         }
 
         do {
@@ -239,7 +201,26 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
             throw error
         }
 
-        return (results.compactMap { $0 }, pending.map(\.goal))
+        let affectedGoals = pending.map(\.goal)
+        for goal in affectedGoals {
+            await notificationManager.cancelNotifications(for: goal)
+            NotificationCenter.default.post(name: .goalDeleted, object: goal)
+            NotificationCenter.default.post(
+                name: .goalUpdated,
+                object: goal,
+                userInfo: ["goalId": goal.id]
+            )
+        }
+        NotificationCenter.default.post(
+            name: .sharedGoalDataDidChange,
+            object: nil,
+            userInfo: [
+                "affectedGoalIDs": affectedGoals.map(\.id),
+                "reason": "assetMutation"
+            ]
+        )
+
+        return results.compactMap { $0 }
     }
 
     private func makePlan(

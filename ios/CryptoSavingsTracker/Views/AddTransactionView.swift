@@ -86,13 +86,11 @@ struct AddTransactionView: View {
                 }
             ),
             presenting: saveError
-        ) { error in
-            if error.isRetryable {
-                Button("Retry") {
-                    Task { await saveTransaction() }
-                }
+        ) { _ in
+            Button("Retry") {
+                Task { await saveTransaction() }
             }
-            Button(error.isRetryable ? "Cancel" : "OK", role: .cancel) {}
+            Button("Cancel", role: .cancel) {}
         } message: { error in
             Text([
                 error.message,
@@ -271,7 +269,7 @@ struct AddTransactionView: View {
     }
     
     private func saveTransaction() async {
-        let result = await AddTransactionSaveCoordinator.save(
+        let result = AddTransactionSaveCoordinator.save(
             asset: asset,
             amountText: amount,
             date: transactionDate,
@@ -323,7 +321,7 @@ enum AddTransactionSaveCoordinator {
         comment: String,
         autoAllocateGoalId: UUID?,
         service: TransactionMutationServiceProtocol
-    ) async -> SaveResult {
+    ) -> SaveResult {
         guard let depositAmount = parsedAmount(
             amountText,
             currency: asset.currency,
@@ -348,31 +346,15 @@ enum AddTransactionSaveCoordinator {
         #endif
 
         do {
-            try await PersistenceOperationTransaction.withMutationAdmission {
-                _ = try service.createTransaction(
-                    for: asset,
-                    amount: depositAmount,
-                    date: date,
-                    comment: comment.isEmpty ? nil : comment,
-                    autoAllocateGoalId: autoAllocateGoalId
-                )
-            }
+            _ = try service.createTransaction(
+                for: asset,
+                amount: depositAmount,
+                date: date,
+                comment: comment.isEmpty ? nil : comment,
+                autoAllocateGoalId: autoAllocateGoalId
+            )
             return SaveResult(shouldDismiss: true, error: nil)
         } catch {
-            #if REVOLUT_SANDBOX
-            switch error {
-            case RevolutBoundary.Error.unsupported, RevolutClientError.code("unsupported_in_pilot"):
-                if asset.revolutEnrollmentCurrency != nil ||
-                    RevolutSandboxClient.shared.disclosureEnrollment?.assetIDs.contains(asset.id) == true {
-                    return SaveResult(shouldDismiss: false, error: UserFacingError(
-                        title: "Transaction Not Saved",
-                        message: "The linked Revolut account supplies this asset’s balance, so manual deposits are unavailable."
-                    ))
-                }
-            default:
-                break
-            }
-            #endif
             return SaveResult(
                 shouldDismiss: false,
                 error: PersistenceMutationErrorPresentation.userFacingError(

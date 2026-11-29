@@ -49,29 +49,42 @@ final class LocalBridgeIdentityStore: BridgePackageSigning {
     }
 
     func createTrustedDevice(displayName: String) throws -> TrustedBridgeDevice {
-        try localDevice(keyID: UUID().uuidString, displayName: displayName)
+        let keyID = UUID().uuidString
+        let identity = try identity(for: keyID)
+
+        return TrustedBridgeDevice(
+            id: UUID(),
+            displayName: displayName,
+            fingerprint: identity.fingerprint,
+            signingKeyID: identity.signingKeyID,
+            publicKeyRepresentation: identity.publicKeyRepresentation,
+            signingAlgorithm: identity.algorithm,
+            addedAt: .now,
+            lastSuccessfulSyncAt: nil,
+            trustState: .active
+        )
     }
 
     func localBridgeIdentity(displayName: String) throws -> TrustedBridgeDevice {
-        try localDevice(keyID: localBridgeSigningKeyID(), displayName: displayName)
-    }
-
-    private func localDevice(keyID: String, displayName: String) throws -> TrustedBridgeDevice {
+        let keyID = localBridgeSigningKeyID()
         let identity = try identity(for: keyID)
-        var device = TrustedBridgeDevice(
-            id: UUID(), displayName: displayName, fingerprint: identity.fingerprint,
-            signingKeyID: identity.signingKeyID, publicKeyRepresentation: identity.publicKeyRepresentation,
-            signingAlgorithm: identity.algorithm, addedAt: .now, lastSuccessfulSyncAt: nil, trustState: .active
+
+        return TrustedBridgeDevice(
+            id: UUID(),
+            displayName: displayName,
+            fingerprint: identity.fingerprint,
+            signingKeyID: identity.signingKeyID,
+            publicKeyRepresentation: identity.publicKeyRepresentation,
+            signingAlgorithm: identity.algorithm,
+            addedAt: .now,
+            lastSuccessfulSyncAt: nil,
+            trustState: .active
         )
-        #if REVOLUT_SANDBOX
-        device.sandboxModelVersion = BridgeCapabilityManifest.current().appModelSchemaVersion
-        #endif
-        return device
     }
 
     func makeBootstrapToken(displayName: String) throws -> BridgeBootstrapToken {
         let device = try localBridgeIdentity(displayName: displayName)
-        var token = BridgeBootstrapToken(
+        return BridgeBootstrapToken(
             pairingID: UUID(),
             deviceName: device.displayName,
             expiresAt: Date().addingTimeInterval(10 * 60),
@@ -82,10 +95,6 @@ final class LocalBridgeIdentityStore: BridgePackageSigning {
             signingAlgorithm: device.signingAlgorithm ?? algorithm,
             fingerprint: device.fingerprint
         )
-        #if REVOLUT_SANDBOX
-        token.sandboxModelVersion = BridgeCapabilityManifest.current().appModelSchemaVersion
-        #endif
-        return token
     }
 
     func trustedDevice(from bootstrapToken: BridgeBootstrapToken) throws -> TrustedBridgeDevice {
@@ -93,12 +102,7 @@ final class LocalBridgeIdentityStore: BridgePackageSigning {
             throw BridgeBootstrapTokenError.invalidPayload
         }
 
-        #if REVOLUT_SANDBOX
-        guard bootstrapToken.sandboxModelVersion == BridgeCapabilityManifest.current().appModelSchemaVersion else {
-            throw RevolutBoundary.Error.incompatibleBridge
-        }
-        #endif
-        var device = TrustedBridgeDevice(
+        return TrustedBridgeDevice(
             id: UUID(),
             displayName: bootstrapToken.deviceName,
             fingerprint: bootstrapToken.fingerprint,
@@ -109,10 +113,6 @@ final class LocalBridgeIdentityStore: BridgePackageSigning {
             lastSuccessfulSyncAt: nil,
             trustState: .active
         )
-        #if REVOLUT_SANDBOX
-        device.sandboxModelVersion = bootstrapToken.sandboxModelVersion
-        #endif
-        return device
     }
 
     func identity(for signingKeyID: String) throws -> BridgeSigningIdentitySnapshot {

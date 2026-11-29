@@ -4,9 +4,6 @@ import MultipeerConnectivity
 import UIKit
 #endif
 import Combine
-#if REVOLUT_SANDBOX
-import CryptoKit
-#endif
 
 final class LocalBridgeTransportCoordinator: NSObject, ObservableObject {
     enum NearbyState: Equatable {
@@ -40,11 +37,6 @@ final class LocalBridgeTransportCoordinator: NSObject, ObservableObject {
 
     private enum Message: Codable {
         case bootstrapToken(String)
-        #if REVOLUT_SANDBOX
-        case recipientChallenge(UUID)
-        case recipientProof(RevolutBridgePeerProof)
-        case sandboxArtifact(RevolutBridgePacket)
-        #endif
     }
 
     @Published private(set) var state: NearbyState = .idle
@@ -56,14 +48,6 @@ final class LocalBridgeTransportCoordinator: NSObject, ObservableObject {
     @Published private(set) var resumableOutgoingArtifactURL: URL?
 
     private let serviceType = "cstbridge"
-    #if REVOLUT_SANDBOX
-    private let sandboxIdentity = LocalBridgeIdentityStore()
-    private let sandboxTrust = BridgeTrustStore()
-    private var challenges: [MCPeerID: UUID] = [:]
-    private var peerProofs: [MCPeerID: RevolutBridgePeerProof] = [:]
-    private var decryptionKeys: [MCPeerID: (UUID, P256.KeyAgreement.PrivateKey)] = [:]
-    private var resumeSigningKeyID: String?
-    #endif
     private lazy var localPeerID = MCPeerID(displayName: Self.localPeerName)
     private lazy var session: MCSession = {
         let session = MCSession(peer: localPeerID, securityIdentity: nil, encryptionPreference: .required)
@@ -79,12 +63,7 @@ final class LocalBridgeTransportCoordinator: NSObject, ObservableObject {
 
     func startAdvertising() {
         stop()
-        #if REVOLUT_SANDBOX
-        let discovery: [String: String]? = ["schema": BridgeCapabilityManifest.current().appModelSchemaVersion]
-        #else
-        let discovery: [String: String]? = nil
-        #endif
-        let advertiser = MCNearbyServiceAdvertiser(peer: localPeerID, discoveryInfo: discovery, serviceType: serviceType)
+        let advertiser = MCNearbyServiceAdvertiser(peer: localPeerID, discoveryInfo: nil, serviceType: serviceType)
         advertiser.delegate = self
         advertiser.startAdvertisingPeer()
         self.advertiser = advertiser
@@ -104,11 +83,6 @@ final class LocalBridgeTransportCoordinator: NSObject, ObservableObject {
     }
 
     func stop() {
-        #if REVOLUT_SANDBOX
-        challenges.removeAll()
-        peerProofs.removeAll()
-        decryptionKeys.removeAll()
-        #endif
         outgoingProgressObservation = nil
         incomingProgressObservation = nil
         advertiser?.stopAdvertisingPeer()
@@ -134,11 +108,7 @@ final class LocalBridgeTransportCoordinator: NSObject, ObservableObject {
 
         do {
             let data = try JSONEncoder().encode(Message.bootstrapToken(token))
-            let peers = session.connectedPeers
-            #if REVOLUT_SANDBOX
-            guard peers.count == 1 else { throw RevolutBoundary.Error.incompatibleBridge }
-            #endif
-            try session.send(data, toPeers: peers, with: .reliable)
+            try session.send(data, toPeers: session.connectedPeers, with: .reliable)
             transferDiagnostics = "Bootstrap token sent to the connected nearby peer."
         } catch {
             state = .failed(error.localizedDescription)
@@ -147,9 +117,6 @@ final class LocalBridgeTransportCoordinator: NSObject, ObservableObject {
     }
 
     func sendArtifact(at fileURL: URL) {
-        #if REVOLUT_SANDBOX
-        sendVerifiedArtifact(at: fileURL, resuming: false)
-        #else
         guard let peer = session.connectedPeers.first else {
             state = .failed("No nearby peer connected.")
             resumableOutgoingArtifactURL = fileURL
@@ -186,54 +153,14 @@ final class LocalBridgeTransportCoordinator: NSObject, ObservableObject {
             return
         }
         observeOutgoingTransfer(progress, resourceName: resourceName, peerName: peer.displayName)
-        #endif
     }
-
-    #if REVOLUT_SANDBOX
-    private func verify(_ peer: MCPeerID) throws -> (TrustedBridgeDevice, RevolutBridgePeerProof) {
-        guard session.connectedPeers.contains(peer), let challenge = challenges[peer],
-              let proof = peerProofs[peer] else { throw RevolutBoundary.Error.incompatibleBridge }
-        return (try proof.verifiedDevice(challenge: challenge, trusted: sandboxTrust.loadTrustedDevices(), using: sandboxIdentity), proof)
-    }
-
-    private func sendVerifiedArtifact(at fileURL: URL, resuming: Bool) {
-        // Select one authenticated connection, and pin retries to its original signing key.
-        let verified = session.connectedPeers.compactMap { peer in (try? verify(peer)).map { (peer, $0.0) } }
-        guard verified.count == 1, let (peer, device) = verified.first, let key = device.signingKeyID,
-              !resuming || key == resumeSigningKeyID else {
-            state = .failed("Connect one paired sandbox device and confirm its identity.")
-            return
-        }
-        resumableOutgoingArtifactURL = fileURL
-        resumeSigningKeyID = key
-        Task { @MainActor in
-            do {
-                try await RevolutBridgeHandoff.deliver(from: fileURL, expectedKey: key, refresh: RevolutBoundary.refreshDisclosure,
-                                                      recipient: { try self.verify(peer) }) { bytes in
-                    try self.session.send(JSONEncoder().encode(Message.sandboxArtifact(bytes)), toPeers: [peer], with: .reliable)
-                }
-                self.state = .connected(peer.displayName)
-                self.lastTransferSummary = "Sent the verified artifact to the paired sandbox device."
-                self.resumableOutgoingArtifactURL = nil
-                self.resumeSigningKeyID = nil
-            } catch {
-                self.state = .failed(error.localizedDescription)
-                self.transferDiagnostics = "Refresh the owner service and reconnect the paired device before retrying."
-            }
-        }
-    }
-    #endif
 
     func resumeLastOutgoingTransfer() {
         guard let artifactURL = resumableOutgoingArtifactURL else {
             transferDiagnostics = "No interrupted outgoing transfer is available to resume."
             return
         }
-        #if REVOLUT_SANDBOX
-        sendVerifiedArtifact(at: artifactURL, resuming: true)
-        #else
         sendArtifact(at: artifactURL)
-        #endif
     }
 
     func consumeReceivedBootstrapToken() -> String? {
@@ -285,12 +212,6 @@ extension LocalBridgeTransportCoordinator: MCNearbyServiceAdvertiserDelegate {
         invitationHandler: @escaping (Bool, MCSession?) -> Void
     ) {
         Task { @MainActor in
-            #if REVOLUT_SANDBOX
-            guard context == Data(BridgeCapabilityManifest.current().appModelSchemaVersion.utf8) else {
-                invitationHandler(false, nil)
-                return
-            }
-            #endif
             invitationHandler(true, self.session)
             self.state = .connecting(peerID.displayName)
         }
@@ -313,17 +234,10 @@ extension LocalBridgeTransportCoordinator: MCNearbyServiceBrowserDelegate {
         withDiscoveryInfo info: [String: String]?
     ) {
         Task { @MainActor in
-            #if REVOLUT_SANDBOX
-            let version = BridgeCapabilityManifest.current().appModelSchemaVersion
-            guard info?["schema"] == version else { return }
-            let context: Data? = Data(version.utf8)
-            #else
-            let context: Data? = nil
-            #endif
             if !self.discoveredPeers.contains(peerID.displayName) {
                 self.discoveredPeers.append(peerID.displayName)
             }
-            browser.invitePeer(peerID, to: self.session, withContext: context, timeout: 15)
+            browser.invitePeer(peerID, to: self.session, withContext: nil, timeout: 15)
             self.state = .connecting(peerID.displayName)
         }
     }
@@ -349,11 +263,6 @@ extension LocalBridgeTransportCoordinator: MCSessionDelegate {
         Task { @MainActor in
             switch state {
             case .notConnected:
-                #if REVOLUT_SANDBOX
-                self.challenges[peerID] = nil
-                self.peerProofs[peerID] = nil
-                self.decryptionKeys[peerID] = nil
-                #endif
                 if let resourceName = self.outgoingTransferResourceName {
                     self.state = .failed("Connection ended before \(resourceName) finished transferring.")
                     self.transferDiagnostics = "Nearby transfer paused. Reconnect the same peer while both devices stay in the foreground, then tap Resume Nearby Transfer."
@@ -363,14 +272,6 @@ extension LocalBridgeTransportCoordinator: MCSessionDelegate {
             case .connecting:
                 self.state = .connecting(peerID.displayName)
             case .connected:
-                #if REVOLUT_SANDBOX
-                let nonce = UUID()
-                self.challenges[peerID] = nonce
-                self.peerProofs[peerID] = nil
-                if let message = try? JSONEncoder().encode(Message.recipientChallenge(nonce)) {
-                    try? self.session.send(message, toPeers: [peerID], with: .reliable)
-                }
-                #endif
                 self.state = .connected(peerID.displayName)
                 if self.resumableOutgoingArtifactURL != nil {
                     self.transferDiagnostics = "Connected to \(peerID.displayName). Resume Nearby Transfer is available."
@@ -387,34 +288,6 @@ extension LocalBridgeTransportCoordinator: MCSessionDelegate {
                 return
             }
             switch message {
-            #if REVOLUT_SANDBOX
-            case let .recipientChallenge(nonce):
-                do {
-                    let signer = try self.sandboxIdentity.localBridgeIdentity(displayName: Self.localPeerName)
-                    guard let key = signer.signingKeyID else { return }
-                    let agreement = P256.KeyAgreement.PrivateKey()
-                    let publicKey = agreement.publicKey.x963Representation
-                    self.decryptionKeys[peerID] = (nonce, agreement)
-                    let challenge = RevolutBridgePeerProof.challenge(nonce, agreementKey: publicKey)
-                    let signature = try self.sandboxIdentity.sign(challenge, keyID: key)
-                    let response = Message.recipientProof(RevolutBridgePeerProof(nonce: nonce, keyID: key, agreementKey: publicKey, signature: signature))
-                    try self.session.send(JSONEncoder().encode(response), toPeers: [peerID], with: .reliable)
-                } catch { self.state = .failed(error.localizedDescription) }
-            case let .recipientProof(proof):
-                guard self.challenges[peerID] == proof.nonce else { return }
-                self.peerProofs[peerID] = proof
-            case let .sandboxArtifact(packet):
-                do {
-                    let ids = try await RevolutBoundary.refreshDisclosure()
-                    _ = try self.verify(peerID)
-                    guard let (nonce, key) = self.decryptionKeys[peerID] else { throw RevolutBoundary.Error.incompatibleBridge }
-                    let clean = try RevolutBridgeHandoff.canonicalBytes(packet.open(expected: nonce, using: key), excluding: ids)
-                    let url = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-\(UUID().uuidString).json")
-                    try clean.write(to: url, options: .atomic)
-                    self.lastReceivedArtifactURL = url
-                    self.lastTransferSummary = "Received the verified artifact from the paired sandbox device."
-                } catch { self.state = .failed(error.localizedDescription) }
-            #endif
             case let .bootstrapToken(token):
                 self.lastReceivedBootstrapToken = token
                 self.state = .connected(peerID.displayName)
@@ -455,14 +328,10 @@ extension LocalBridgeTransportCoordinator: MCSessionDelegate {
                 self.transferDiagnostics = "Receiving the nearby artifact failed. Ask the sender to retry while both devices remain in the foreground."
                 return
             }
-            #if REVOLUT_SANDBOX
-            self.state = .failed("The peer did not send a verified sandbox artifact.")
-            #else
             self.lastReceivedArtifactURL = localURL
             self.state = .connected(peerID.displayName)
             self.lastTransferSummary = "Received \(resourceName) from \(peerID.displayName)."
             self.transferDiagnostics = "Nearby artifact received. Review or import it while the authoritative CloudKit runtime remains unchanged until approval."
-            #endif
         }
     }
 }

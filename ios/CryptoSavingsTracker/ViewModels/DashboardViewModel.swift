@@ -115,13 +115,6 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
     }
     
     private func loadBalanceHistory(for goal: Goal, modelContext: ModelContext) async {
-        #if REVOLUT_SANDBOX
-        if goal.revolutEnrollmentCurrency != nil {
-            balanceHistory = []
-            balanceHistoryState = .loaded
-            return
-        }
-        #endif
         #if DEBUG
         if UITestFlags.consumeGoalSnapshotChartFailureIfNeeded() {
             balanceHistoryState = .error(ChartErrorState(error: .dataUnavailable("Goal balance history")))

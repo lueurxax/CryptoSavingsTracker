@@ -119,19 +119,15 @@ class NotificationManager {
     }
 
     func cancelNotifications(for goal: Goal) async {
-        await cancelNotifications(forGoalID: goal.id)
-    }
-
-    func cancelNotifications(forGoalID id: UUID) async {
         let pendingRequests = await pendingNotificationRequests()
 
         let identifiersToRemove = pendingRequests
-            .filter { $0.identifier.hasPrefix("\(id.uuidString)-reminder-") || $0.identifier.hasPrefix("\(id.uuidString)-monthly-") }
+            .filter { $0.identifier.hasPrefix("\(goal.id.uuidString)-reminder-") || $0.identifier.hasPrefix("\(goal.id.uuidString)-monthly-") }
             .map { $0.identifier }
 
         if !identifiersToRemove.isEmpty {
             removePendingNotificationRequests(withIdentifiers: identifiersToRemove)
-            print("Cancelled \(identifiersToRemove.count) reminders")
+            print("Cancelled \(identifiersToRemove.count) notifications for goal: \(goal.name)")
         }
     }
 

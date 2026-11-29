@@ -506,10 +506,6 @@ final class CloudKitCutoverCoordinator: ObservableObject {
     /// All relationship traversal and model property access happens in the snapshot
     /// phase at the top. After that, only DTOs, UUID sets, and primitive maps are used.
     func generateRepairExport(from context: ModelContext) throws -> RepairExport {
-        #if REVOLUT_SANDBOX
-        let excluded = try RevolutBoundary.disclosureExclusions(in: context)
-        guard excluded.assetIDs.isEmpty, excluded.goalIDs.isEmpty else { throw RevolutBoundary.Error.unsupported }
-        #endif
         // --- Phase 1: Fetch and immediately snapshot everything into DTOs ---
         // After this phase, no live SwiftData model objects are retained or read.
 

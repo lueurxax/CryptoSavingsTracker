@@ -142,18 +142,6 @@ struct GoalDashboardScreen: View {
 
     @ViewBuilder
     private var dashboardModules: some View {
-        #if REVOLUT_SANDBOX
-        if goal.revolutEnrollmentCurrency != nil {
-            RevolutOwnerGoalValue(goal: goal)
-                .designSystemCard(.groupedFields)
-        } else { ordinaryModules }
-        #else
-        ordinaryModules
-        #endif
-    }
-
-    @ViewBuilder
-    private var ordinaryModules: some View {
         snapshotCard
         nextActionCard
         forecastRiskCard

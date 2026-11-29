@@ -147,11 +147,6 @@ final class DeduplicationService {
         let allPlans = try context.fetch(FetchDescriptor<MonthlyPlan>())
         let allExecRecords = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
 
-        #if REVOLUT_SANDBOX
-        // Legacy consolidation rewrites identifiers on every leg. It has no
-        // atomic owner-service command for retiring a group and rekeying its survivor.
-        guard !groups.values.contains(where: { $0.count > 1 }) else { throw RevolutBoundary.Error.unsupported }
-        #endif
         var removed = 0
         for (_, group) in groups where group.count > 1 {
             // group is already sorted most-recently-modified first (from fetch)
@@ -274,10 +269,6 @@ final class DeduplicationService {
             )
         }
 
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.authorize("edit", in: context, assetIDs: Set(plans.compactMap { $0.survivor.asset?.id }),
-                                      goalIDs: Set(plans.flatMap { $0.historiesToRekey.compactMap(\.goalId) }))
-        #endif
         // Every group is validated before this point. Apply the complete plan
         // only after no conflicting financial/provenance evidence remains.
         for plan in plans {
@@ -478,12 +469,6 @@ final class DeduplicationService {
         }
 
         let duplicateGroups = groups.values.filter { $0.count > 1 }
-        #if REVOLUT_SANDBOX
-        let changed = duplicateGroups.flatMap { $0 }
-        try RevolutBoundary.authorize("allocation", in: context,
-                                      assetIDs: Set(changed.compactMap { $0.asset?.id }),
-                                      goalIDs: Set(changed.compactMap { $0.goal?.id }))
-        #endif
 
         // Preflight the complete post-merge allocation total per asset before
         // touching any record. If the available balance cannot cover it, the

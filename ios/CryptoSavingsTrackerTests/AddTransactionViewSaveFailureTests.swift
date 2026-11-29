@@ -6,12 +6,12 @@ import Testing
 @MainActor
 struct AddTransactionViewSaveFailureTests {
     @Test("save failure keeps the sheet open and exposes retryable error")
-    func saveFailureDoesNotDismissAndKeepsDraftValues() async {
+    func saveFailureDoesNotDismissAndKeepsDraftValues() {
         let asset = Asset(currency: "USD")
         let service = FailingTransactionMutationService()
         let transactionDate = Date(timeIntervalSince1970: 1_776_014_400)
 
-        let result = await AddTransactionSaveCoordinator.save(
+        let result = AddTransactionSaveCoordinator.save(
             asset: asset,
             amountText: "125.50",
             date: transactionDate,
@@ -30,70 +30,12 @@ struct AddTransactionViewSaveFailureTests {
         #expect((asset.transactions ?? []).isEmpty)
     }
 
-    #if REVOLUT_SANDBOX
-    @Test("A confirmed bank balance explains the manual deposit restriction without offering a retry")
-    func enrolledManualDepositReportsItsBalanceSource() async throws {
-        let container = try ModelContainer(for: PersistenceStackFactory.schema,
-                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
-        let context = container.mainContext
-        let asset = Asset(currency: "GBP")
-        context.insert(asset)
-        try RevolutBoundary.applyEnrollment(asset: asset, goals: [], currency: "GBP", splitRevision: 1)
-        try context.save()
-
-        let result = await AddTransactionSaveCoordinator.save(
-            asset: asset, amountText: "5", date: .now, comment: "", autoAllocateGoalId: nil,
-            service: DIContainer.shared.makeTransactionMutationService(modelContext: context)
-        )
-        let refusal = try #require(result.error)
-        #expect(!result.shouldDismiss)
-        #expect(!refusal.isRetryable)
-        #expect(refusal.message.contains("linked Revolut account"))
-        #expect(try context.fetchCount(FetchDescriptor<Transaction>()) == 0)
-
-        let ownerRefusal = await AddTransactionSaveCoordinator.save(
-            asset: asset, amountText: "5", date: .now, comment: "", autoAllocateGoalId: nil,
-            service: FailingTransactionMutationService(error: RevolutClientError.code("unsupported_in_pilot"))
-        )
-        #expect(ownerRefusal.error?.isRetryable == false)
-        #expect(ownerRefusal.error?.message == refusal.message)
-
-        let unavailable = await AddTransactionSaveCoordinator.save(
-            asset: asset, amountText: "5", date: .now, comment: "", autoAllocateGoalId: nil,
-            service: FailingTransactionMutationService(error: RevolutClientError.unavailable)
-        )
-        #expect(unavailable.error?.isRetryable == true)
-        #expect(unavailable.error?.message != refusal.message)
-    }
-
-    @Test("A pending link does not claim that its account already supplies the asset balance")
-    func pendingLinkRetainsManualDepositRetry() async throws {
-        let container = try ModelContainer(for: PersistenceStackFactory.schema,
-                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
-        let context = container.mainContext
-        let asset = Asset(currency: "GBP")
-        context.insert(asset)
-        try context.save()
-        try RevolutBoundary.beginActivation(asset: asset, goals: [])
-        defer { RevolutBoundary.endActivation(assetID: asset.id) }
-
-        let result = await AddTransactionSaveCoordinator.save(
-            asset: asset, amountText: "5", date: .now, comment: "", autoAllocateGoalId: nil,
-            service: DIContainer.shared.makeTransactionMutationService(modelContext: context)
-        )
-        #expect(!result.shouldDismiss)
-        #expect(result.error?.isRetryable == true)
-        #expect(result.error?.message.contains("linked Revolut account") == false)
-        #expect(try context.fetchCount(FetchDescriptor<Transaction>()) == 0)
-    }
-    #endif
-
     @Test("localized crypto amount is parsed before transaction persistence")
-    func localizedCryptoAmountReachesMutationService() async {
+    func localizedCryptoAmountReachesMutationService() {
         let asset = Asset(currency: "BTC")
         let service = RecordingTransactionMutationService()
 
-        let result = await AddTransactionSaveCoordinator.save(
+        let result = AddTransactionSaveCoordinator.save(
             asset: asset,
             amountText: "1,12345678",
             locale: Locale(identifier: "de_DE"),
@@ -109,8 +51,8 @@ struct AddTransactionViewSaveFailureTests {
     }
 
     @Test("clean-context validation keeps its actionable save-or-discard guidance")
-    func validationFailurePreservesMutationGuidance() async {
-        let result = await AddTransactionSaveCoordinator.save(
+    func validationFailurePreservesMutationGuidance() {
+        let result = AddTransactionSaveCoordinator.save(
             asset: Asset(currency: "USD"),
             amountText: "25",
             date: Date(timeIntervalSince1970: 1_776_014_400),
@@ -1137,11 +1079,6 @@ private final class FailingTransactionMutationService: TransactionMutationServic
     private(set) var receivedAmount: Double?
     private(set) var receivedDate: Date?
     private(set) var receivedComment: String?
-    private let error: any Error
-
-    init(error: any Error = Failure.forced) {
-        self.error = error
-    }
 
     func createTransaction(
         for asset: Asset,
@@ -1154,7 +1091,7 @@ private final class FailingTransactionMutationService: TransactionMutationServic
         receivedAmount = amount
         receivedDate = date
         receivedComment = comment
-        throw error
+        throw Failure.forced
     }
 
     func deleteTransaction(_ transaction: Transaction) throws {}

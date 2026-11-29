@@ -229,7 +229,7 @@ final class MonthlyExecutionViewModel: ObservableObject {
             guard monthLabels.count == 1, let monthLabel = monthLabels.first else {
                 throw ExecutionTrackingService.ExecutionError.invalidState
             }
-            let record = try await executionService.startTrackingWithAuthority(for: monthLabel, from: plans, goals: goals)
+            let record = try executionService.startTracking(for: monthLabel, from: plans, goals: goals)
 
             executionRecord = record
             snapshot = record.snapshot
@@ -280,9 +280,9 @@ final class MonthlyExecutionViewModel: ObservableObject {
 
         do {
             if record.status == .closed {
-                try await executionService.undoCompletionWithAuthority(record)
+                try executionService.undoCompletion(record)
             } else if record.status == .executing {
-                try await executionService.undoStartTrackingWithAuthority(record)
+                try executionService.undoStartTracking(record)
             }
 
             // Hide undo banner

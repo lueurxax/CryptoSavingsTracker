@@ -64,7 +64,7 @@ extension CashFlowService {
         fee: CashFlowFee? = nil,
         legacyDuplicateDebit: Transaction? = nil
     ) async throws -> CashFlowRevision {
-        guard source.isCrypto, cash.isOrdinaryCashFlowFiat else { throw CashFlowServiceError.wrongExchangeAssetPair }
+        guard source.isCrypto, cash.isManualFiatCash else { throw CashFlowServiceError.wrongExchangeAssetPair }
         try checkDuplicateAsset(source)
         let sourceCurrency = source.currency.uppercased()
         let cashCurrency = cash.currency.uppercased()
@@ -113,7 +113,7 @@ extension CashFlowService {
         let state = try ledger.read()
         try ensureEditable(existing, state: state)
         guard !state.blockedAssetIDs.contains(cash.id), source.currency.uppercased() == sourceCurrency,
-              cash.currency.uppercased() == cashCurrency, cash.isOrdinaryCashFlowFiat else {
+              cash.currency.uppercased() == cashCurrency, cash.isManualFiatCash else {
             throw CashFlowServiceError.changedEntry
         }
         if status.affectsBalances, outgoing == nil, !source.isManuallyTracked {
