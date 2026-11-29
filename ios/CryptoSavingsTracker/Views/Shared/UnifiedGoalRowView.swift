@@ -112,11 +112,14 @@ struct UnifiedGoalRowView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .accessibilityHidden(true)
                     } else {
-                        ProgressView(value: max(0, min(1, viewModel.asyncProgress)))
-                            .controlSize(.mini)
-                            .frame(width: 48)
-                            .transaction(updateProgressTransaction)
-                            .accessibilityHidden(true)
+                        DesignSystemLinearProgress(
+                            progress: viewModel.asyncProgress,
+                            accessibilityLabel: Text("Goal progress")
+                        )
+                        .controlSize(.mini)
+                        .frame(width: 48)
+                        .transaction(updateProgressTransaction)
+                        .accessibilityHidden(true)
                     }
                 }
                 .font(.caption)
