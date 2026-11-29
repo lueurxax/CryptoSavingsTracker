@@ -147,10 +147,51 @@ final class GoalDashboardDesignSystemUITests: XCTestCase {
     }
 
     @MainActor
+    func testGoalSnapshotRestoresFiguresAfterRetryingChartFailure() {
+        let (_, screen) = launchDashboardTestApp(
+            seed: "UITEST_SEED_CASH_FLOW",
+            extraArguments: ["UITEST_SIMULATE_GOAL_SNAPSHOT_CHART_FAILURE"]
+        )
+        selectGoal(named: "Holiday", in: screen)
+        openDashboard(in: screen)
+
+        let snapshot = element("goal_snapshot", in: screen)
+        let retry = snapshot.buttons["Retry Data Sync"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 8), "A failed chart should offer snapshot recovery.")
+        let error = snapshot.staticTexts["Snapshot is not up to date."].firstMatch
+        XCTAssertTrue(error.exists)
+
+        let progress = element("goalDashboardProgress", in: snapshot)
+        let amounts = [
+            ("Saved", "Saved €180.00"),
+            ("Target", "Target €1,000.00"),
+            ("Remaining", "Remaining €820.00")
+        ].map { prefix, label in
+            let text = snapshot.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "\(prefix) "))
+            return (text.firstMatch, label)
+        }
+        XCTAssertFalse(progress.exists)
+        for (amount, label) in amounts {
+            XCTAssertFalse(amount.exists, "\(label) should be hidden while the snapshot shows an error.")
+        }
+
+        activate(retry)
+
+        assertText(#"(?<![0-9])18\s*(?:%|percent\b)"#, in: progress, "Retry should restore Holiday's 18% progress.")
+        for (amount, label) in amounts {
+            XCTAssertTrue(amount.exists, "Retry should restore \(label).")
+            XCTAssertEqual(amount.label, label)
+        }
+        XCTAssertFalse(error.exists)
+        XCTAssertFalse(retry.exists)
+    }
+
+    @MainActor
     private func launchDashboardTestApp(
         seed: String,
         appearance: String = "dark",
-        textSize: String? = nil
+        textSize: String? = nil,
+        extraArguments: [String] = []
     ) -> (XCUIApplication, XCUIElement) {
         continueAfterFailure = false
         #if os(iOS)
@@ -168,7 +209,7 @@ final class GoalDashboardDesignSystemUITests: XCTestCase {
             "-ApplePersistenceIgnoreState", "YES",
             "-mvp.settings.appearance", appearance,
             "-mvp.settings.displayCurrency", "EUR"
-        ]
+        ] + extraArguments
         if let textSize {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize]
         }
