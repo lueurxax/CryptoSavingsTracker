@@ -45,7 +45,7 @@ final class GoalDashboardViewModel: ObservableObject {
         guard let goal, let modelContext else { return }
         isRefreshing = true
         await dashboardViewModel.loadData(for: goal, modelContext: modelContext)
-        if !hasHardError {
+        if dashboardViewModel.firstChartError == nil {
             lastSuccessfulRefreshAt = Date()
         }
         rebuildScene()
@@ -55,19 +55,6 @@ final class GoalDashboardViewModel: ObservableObject {
     func reloadLegacyWidgets(widgetsJSON: String) {
         legacyWidgetMigration = GoalDashboardLegacyWidgetMigration.migrate(widgetsJSON: widgetsJSON)
         rebuildScene()
-    }
-
-    private var hasHardError: Bool {
-        let states: [ChartLoadingState] = [
-            dashboardViewModel.balanceHistoryState,
-            dashboardViewModel.assetCompositionState,
-            dashboardViewModel.forecastState,
-            dashboardViewModel.heatmapState
-        ]
-        return states.contains { state in
-            if case .error = state { return true }
-            return false
-        }
     }
 
     private func observeDashboardState() {

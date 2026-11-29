@@ -14,6 +14,9 @@ enum UITestFlags {
     private static var remainingSimulatedGoalSaveFailures = shouldSimulateGoalSaveFailure ? 1 : 0
     private static var remainingSimulatedGoalArchiveFailures = shouldSimulateGoalArchiveFailure ? 1 : 0
     private static var remainingSimulatedTransactionSaveFailures = shouldSimulateTransactionSaveFailure ? 1 : 0
+    @MainActor private static var goalSnapshotChartFailurePending = args.contains(
+        "UITEST_SIMULATE_GOAL_SNAPSHOT_CHART_FAILURE"
+    )
 
     enum FamilyShareScenario: String {
         case ownerNotShared = "owner_not_shared"
@@ -132,6 +135,13 @@ enum UITestFlags {
             return false
         }
         remainingSimulatedTransactionSaveFailures -= 1
+        return true
+    }
+
+    @MainActor
+    static func consumeGoalSnapshotChartFailureIfNeeded() -> Bool {
+        guard goalSnapshotChartFailurePending else { return false }
+        goalSnapshotChartFailurePending = false
         return true
     }
 }
