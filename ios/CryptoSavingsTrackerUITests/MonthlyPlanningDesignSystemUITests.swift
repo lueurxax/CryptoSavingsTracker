@@ -3,14 +3,27 @@ import XCTest
 final class MonthlyPlanningDesignSystemUITests: XCTestCase {
     @MainActor
     func testMonthlyPlanShowsBudgetAndOpensTrackingConfirmation() {
+        #if os(macOS)
+        verifyMonthlyPlan(appearance: "dark")
+        #else
+        verifyMonthlyPlan(appearance: "light")
+        #endif
+    }
+
+    @MainActor
+    func testMonthlyPlanShowsBudgetInAlternateAppearance() {
+        #if os(macOS)
+        verifyMonthlyPlan(appearance: "light")
+        #else
+        verifyMonthlyPlan(appearance: "dark")
+        #endif
+    }
+
+    @MainActor
+    private func verifyMonthlyPlan(appearance: String) {
         continueAfterFailure = false
         #if os(iOS)
         XCUIDevice.shared.orientation = .portrait
-        #endif
-        #if os(macOS)
-        let appearance = "dark"
-        #else
-        let appearance = "light"
         #endif
 
         let app = XCUIApplication()
@@ -62,7 +75,7 @@ final class MonthlyPlanningDesignSystemUITests: XCTestCase {
         XCTAssertTrue(startTracking.isHittable, "The tracking action should be reachable without scrolling.")
 
         let attachment = XCTAttachment(screenshot: screen.screenshot())
-        attachment.name = "Monthly Planning"
+        attachment.name = "Monthly Planning (\(appearance))"
         attachment.lifetime = .keepAlways
         add(attachment)
 

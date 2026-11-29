@@ -8,11 +8,17 @@
 import SwiftUI
 
 struct ImpactPreviewCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let impact: GoalImpact
     let currency: String
     
     @State private var animatedOldProgress: Double = 0
     @State private var animatedNewProgress: Double = 0
+
+    private var changeColor: Color {
+        impact.isPositiveChange ? DesignSystemColors.success(colorScheme) : DesignSystemColors.warning(colorScheme)
+    }
     
     init(impact: GoalImpact, currency: String = "USD") {
         self.impact = impact
@@ -23,8 +29,10 @@ struct ImpactPreviewCard: View {
         VStack(spacing: 16) {
             // Header
             HStack {
-                Image(systemName: impact.isPositiveChange ? "arrow.up.right.circle.fill" : "arrow.down.right.circle.fill")
-                    .foregroundColor(impact.isPositiveChange ? AccessibleColors.success : AccessibleColors.warning)
+                Image(systemName: impact.isPositiveChange
+                    ? "arrow.up.right.circle.fill"
+                    : "arrow.down.right.circle.fill")
+                    .foregroundStyle(changeColor)
                     .font(.title2)
                 
                 VStack(alignment: .leading, spacing: 2) {
@@ -34,7 +42,7 @@ struct ImpactPreviewCard: View {
                     
                     Text(impact.isPositiveChange ? "Positive change" : "Requires attention")
                         .font(.caption)
-                        .foregroundColor(impact.isPositiveChange ? AccessibleColors.success : AccessibleColors.warning)
+                        .foregroundStyle(changeColor)
                 }
                 
                 Spacer()
@@ -54,13 +62,13 @@ struct ImpactPreviewCard: View {
                     VStack(spacing: 8) {
                         Text("Before")
                             .font(.caption)
-                            .foregroundColor(.accessibleSecondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         
                         CircularProgressView(
                             progress: animatedOldProgress,
                             size: 60,
                             lineWidth: 6,
-                            color: AccessibleColors.chartColor(at: 1)
+                            color: DesignSystemColors.info(colorScheme)
                         )
                         
                         Text("\(Int(impact.oldProgress * 100))%")
@@ -71,20 +79,20 @@ struct ImpactPreviewCard: View {
                     
                     // Arrow
                     Image(systemName: "arrow.right")
-                        .foregroundColor(.accessibleSecondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .font(.title2)
                     
                     // After
                     VStack(spacing: 8) {
                         Text("After")
                             .font(.caption)
-                            .foregroundColor(.accessibleSecondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         
                         CircularProgressView(
                             progress: animatedNewProgress,
                             size: 60,
                             lineWidth: 6,
-                            color: impact.isPositiveChange ? AccessibleColors.success : AccessibleColors.warning
+                            color: changeColor
                         )
                         
                         Text("\(Int(impact.newProgress * 100))%")
@@ -129,7 +137,7 @@ struct ImpactPreviewCard: View {
             if !impact.isPositiveChange && impact.significantChange {
                 HStack {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundColor(AccessibleColors.warning)
+                        .foregroundColor(DesignSystemColors.warning(colorScheme))
                     
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Significant Change")
@@ -138,20 +146,18 @@ struct ImpactPreviewCard: View {
                         
                         Text(getWarningMessage())
                             .font(.caption2)
-                            .foregroundColor(.accessibleSecondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                     
                     Spacer()
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(AccessibleColors.warningBackground)
+                .background(DesignSystemColors.warning(colorScheme).opacity(0.09))
                 .cornerRadius(8)
             }
         }
-        .padding(16)
-        .background(.regularMaterial)
-        .cornerRadius(12)
+        .designSystemCard(.featured)
         .onAppear {
             withAnimation(.easeInOut(duration: 1.0)) {
                 animatedOldProgress = impact.oldProgress
@@ -197,6 +203,8 @@ struct ImpactPreviewCard: View {
 
 // MARK: - Supporting Views
 struct ChangeRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let title: String
     let oldValue: String
     let newValue: String
@@ -206,7 +214,7 @@ struct ChangeRow: View {
         HStack {
             Text(title)
                 .font(.caption)
-                .foregroundColor(.accessibleSecondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             
             Spacer()
             
@@ -214,16 +222,18 @@ struct ChangeRow: View {
                 Text(oldValue)
                     .font(.caption)
                     .strikethrough()
-                    .foregroundColor(.accessibleSecondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 
                 Image(systemName: "arrow.right")
                     .font(.caption2)
-                    .foregroundColor(.accessibleSecondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 
                 Text(newValue)
                     .font(.caption)
                     .fontWeight(.medium)
-                    .foregroundColor(isPositive ? AccessibleColors.success : AccessibleColors.warning)
+                    .foregroundStyle(isPositive
+                        ? DesignSystemColors.success(colorScheme)
+                        : DesignSystemColors.warning(colorScheme))
             }
         }
     }

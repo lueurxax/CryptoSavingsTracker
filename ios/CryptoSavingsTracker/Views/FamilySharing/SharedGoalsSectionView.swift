@@ -11,6 +11,8 @@ struct SharedGoalsSectionView: View {
     let onPrimaryAction: (FamilyShareInviteeSectionProjection) -> Void
     @EnvironmentObject private var familyShareCoordinator: FamilyShareAcceptanceCoordinator
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let freshnessLabel = makeFreshnessLabel() {
@@ -25,7 +27,7 @@ struct SharedGoalsSectionView: View {
             } else {
                 Text(section.ownerIdentity.displayName)
                     .font(.headline)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("sharedGoalsFreshnessHeader-\(section.uiTestIdentifier)")
             }
@@ -35,7 +37,7 @@ struct SharedGoalsSectionView: View {
                     title: section.state.displayTitle,
                     subtitle: section.summaryCopy ?? section.state.supportingCopy,
                     systemImage: section.state.systemImage,
-                    tint: section.state.tint
+                    tint: section.state.tint(in: colorScheme)
                 )
                 .accessibilityIdentifier("sharedGoalsStateBanner-\(section.uiTestIdentifier)")
             }
@@ -46,7 +48,7 @@ struct SharedGoalsSectionView: View {
                         ? "This shared goal set is no longer available."
                         : "No shared goals in this group.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .contain)
@@ -65,6 +67,7 @@ struct SharedGoalsSectionView: View {
         .onAppear {
             familyShareCoordinator.noteSharedSectionBecameVisible(section.namespaceID)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sharedGoalsOwnerSection-\(section.uiTestIdentifier)")
     }
 

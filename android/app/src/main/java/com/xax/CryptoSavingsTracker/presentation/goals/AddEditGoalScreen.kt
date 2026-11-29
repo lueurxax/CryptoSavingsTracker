@@ -69,6 +69,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 
 internal enum class GoalReminderPermissionState {
     NOT_REQUIRED,
@@ -415,6 +416,7 @@ fun AddEditGoalScreen(
 
                 // Save button
                 Button(
+                    colors = VisualComponentDefaults.primaryActionColors(),
                     onClick = {
                         val reconciliation = goalReminderSaveResult(
                             reminderEnabled = uiState.reminderEnabled,

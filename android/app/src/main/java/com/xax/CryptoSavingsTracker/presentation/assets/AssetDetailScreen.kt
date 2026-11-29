@@ -57,12 +57,11 @@ import com.xax.CryptoSavingsTracker.domain.model.Transaction
 import com.xax.CryptoSavingsTracker.domain.model.TransactionSource
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
 import com.xax.CryptoSavingsTracker.presentation.theme.BitcoinOrange
-import com.xax.CryptoSavingsTracker.presentation.theme.DepositGreen
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 import com.xax.CryptoSavingsTracker.presentation.theme.EthereumBlue
 import com.xax.CryptoSavingsTracker.presentation.theme.IconSize
 import com.xax.CryptoSavingsTracker.presentation.theme.Spacing
 import com.xax.CryptoSavingsTracker.presentation.theme.StablecoinGreen
-import com.xax.CryptoSavingsTracker.presentation.theme.WithdrawalRed
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -616,7 +615,7 @@ private fun TransactionPreviewRow(
             )
         }
         val sign = if (transaction.isDeposit) "+" else "-"
-        val color = if (transaction.isDeposit) DepositGreen else WithdrawalRed
+        val color = if (transaction.isDeposit) DesignSystemColors.financial.success else DesignSystemColors.financial.error
         Text(
             text = "$sign${String.format("%,.4f", transaction.absoluteAmount)} $currency",
             style = MaterialTheme.typography.bodyMedium,

@@ -11,7 +11,7 @@ final class GoalDashboardDesignSystemUITests: XCTestCase {
         XCTAssertTrue(snapshot.waitForExistence(timeout: 8))
         let primaryAction = screen.buttons["goalDashboardPrimaryAction"].firstMatch
         XCTAssertTrue(primaryAction.waitForExistence(timeout: 8))
-        attachScreenshot(of: screen, named: "Goal dashboard")
+        attachScreenshot(of: screen, named: "Goal dashboard (dark)")
         #if os(macOS)
         let sidebarRow = element("goalRow-Holiday", in: screen)
         let gap = snapshot.frame.minX - sidebarRow.frame.maxX
@@ -31,6 +31,7 @@ final class GoalDashboardDesignSystemUITests: XCTestCase {
         let depositAmount = app.textFields["transactionAmountField"].firstMatch
         XCTAssertTrue(depositAmount.waitForExistence(timeout: 8), "The next action should open the contribution form.")
         XCTAssertTrue(app.buttons["saveTransactionButton"].firstMatch.exists)
+        attachScreenshot(of: screen, named: "Log contribution (dark)")
         activate(app.buttons["Cancel"].firstMatch)
         XCTAssertTrue(depositAmount.waitForNonExistence(timeout: 8))
 
@@ -61,6 +62,67 @@ final class GoalDashboardDesignSystemUITests: XCTestCase {
     }
 
     @MainActor
+    func testGoalDashboardAndContributionInLightAppearance() {
+        let (app, screen) = launchDashboardTestApp(seed: "UITEST_SEED_CASH_FLOW", appearance: "light")
+        selectGoal(named: "Holiday", in: screen)
+        openDashboard(in: screen)
+
+        let summary = element("goal_snapshot", in: screen)
+        XCTAssertTrue(summary.waitForExistence(timeout: 8))
+        let action = screen.buttons["goalDashboardPrimaryAction"].firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 8))
+        XCTAssertTrue(action.isHittable)
+        #if os(iOS)
+        XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+        #endif
+        attachScreenshot(of: screen, named: "Goal dashboard (light)")
+        activate(action)
+
+        let amount = app.textFields["transactionAmountField"].firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 8))
+        let save = app.buttons["saveTransactionButton"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        XCTAssertTrue(save.isHittable)
+        #if os(iOS)
+        XCTAssertGreaterThanOrEqual(save.frame.height, 44)
+        #endif
+        attachScreenshot(of: screen, named: "Log contribution (light)")
+    }
+
+    #if os(iOS)
+    @MainActor
+    func testGoalDashboardKeepsContributionReachableAtAccessibilityTextSize() {
+        let (app, screen) = launchDashboardTestApp(
+            seed: "UITEST_SEED_CASH_FLOW",
+            appearance: "dark",
+            textSize: "UICTContentSizeCategoryAccessibilityM"
+        )
+        selectGoal(named: "Holiday", in: screen)
+        openDashboard(in: screen)
+
+        let action = screen.buttons["goalDashboardPrimaryAction"].firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 8))
+        for _ in 0..<4 where !action.isHittable {
+            screen.swipeUp()
+        }
+        XCTAssertTrue(action.isHittable)
+        XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+        XCTAssertFalse(action.label.isEmpty)
+        attachScreenshot(of: screen, named: "Goal dashboard (accessibility text size)")
+
+        activate(action)
+        XCTAssertTrue(app.textFields["transactionAmountField"].firstMatch.waitForExistence(timeout: 8))
+        let save = app.buttons["saveTransactionButton"].firstMatch
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+        XCTAssertTrue(save.isHittable)
+        XCTAssertTrue(cancel.isHittable)
+        attachScreenshot(of: screen, named: "Log contribution (accessibility text size)")
+    }
+    #endif
+
+    @MainActor
     func testGoalDashboardOpensContributionForPickedAsset() {
         let (app, screen) = launchDashboardTestApp(seed: "UITEST_SEED_CASH_REPLACEMENT_PAIRS")
         selectGoal(named: "Mixed-currency trip", in: screen)
@@ -81,7 +143,11 @@ final class GoalDashboardDesignSystemUITests: XCTestCase {
     }
 
     @MainActor
-    private func launchDashboardTestApp(seed: String) -> (XCUIApplication, XCUIElement) {
+    private func launchDashboardTestApp(
+        seed: String,
+        appearance: String = "dark",
+        textSize: String? = nil
+    ) -> (XCUIApplication, XCUIElement) {
         continueAfterFailure = false
         #if os(iOS)
         XCUIDevice.shared.orientation = .portrait
@@ -96,9 +162,12 @@ final class GoalDashboardDesignSystemUITests: XCTestCase {
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
             "-ApplePersistenceIgnoreState", "YES",
-            "-mvp.settings.appearance", "dark",
+            "-mvp.settings.appearance", appearance,
             "-mvp.settings.displayCurrency", "EUR"
         ]
+        if let textSize {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", textSize]
+        }
         app.launch()
 
         #if os(macOS)

@@ -35,6 +35,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.xax.CryptoSavingsTracker.R
 import com.xax.CryptoSavingsTracker.presentation.navigation.Screen
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 
 /**
  * Standardized spacing for the onboarding flow.
@@ -728,6 +729,7 @@ private fun OnboardingNavigation(
 
             // Next/Complete button
             Button(
+                colors = VisualComponentDefaults.primaryActionColors(),
                 onClick = onNext,
                 enabled = canProceed && !isLoading,
                 modifier = Modifier.testTag(OnboardingTestTags.NEXT_BUTTON)

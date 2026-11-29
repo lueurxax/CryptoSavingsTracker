@@ -14,6 +14,7 @@ enum CurrencyPickerType {
 }
 
 struct SearchableCurrencyPicker: View {
+    @Environment(\.colorScheme) private var colorScheme
     @StateObject private var currencyViewModel = CurrencyViewModel()
     @Binding var selectedCurrency: String
     @Environment(\.dismiss) private var dismiss
@@ -88,16 +89,16 @@ struct SearchableCurrencyPicker: View {
         VStack(spacing: 10) {
             Image(systemName: "wifi.exclamationmark")
                 .font(.title3)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             Text("Couldn't load currencies")
                 .font(.subheadline)
                 .fontWeight(.semibold)
             Text("Check your connection and try again.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 .multilineTextAlignment(.center)
             Button("Retry", action: reloadCurrencies)
-                .buttonStyle(.bordered)
+                .designSystemSecondaryButton()
         }
         .frame(maxWidth: .infinity, minHeight: 160)
         .padding(.vertical, 8)
@@ -116,21 +117,22 @@ struct SearchableCurrencyPicker: View {
                 Text(titleOverride ?? (pickerType == .fiat ? "Select Goal Currency" : "Select Asset Currency"))
                     .font(.headline)
                     .fontWeight(.semibold)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Done") {
                     dismiss()
                 }
                 .accessibilityIdentifier("currencyDoneButton")
             }
-            .padding()
-            .background(Color.clear)
+            .padding(DesignSystemLayout.contentInset)
             
             Divider()
             
                 // Search Field
             HStack {
                 Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 TextField(pickerType == .fiat ? "Search fiat currencies..." : "Search cryptocurrencies...", text: $searchText)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
                     .accessibilityIdentifier("currencySearchField")
@@ -141,10 +143,10 @@ struct SearchableCurrencyPicker: View {
                     Button("Clear") {
                         searchText = ""
                     }
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
             }
-            .padding()
+            .padding(DesignSystemLayout.contentInset)
             
 #if os(macOS)
             ScrollView {
@@ -153,7 +155,7 @@ struct SearchableCurrencyPicker: View {
                     if !selectedCurrency.isEmpty {
                         Text("Current Selection")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             .padding(.horizontal)
                             .padding(.top, 8)
                         if let selectedCoin = currentSelection {
@@ -165,14 +167,14 @@ struct SearchableCurrencyPicker: View {
                                     VStack(alignment: .leading) {
                                         Text(selectedCoin.symbol.uppercased())
                                             .font(.headline)
-                                            .foregroundColor(.primary)
+                                            .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                                         Text(selectedCoin.name)
                                             .font(.caption)
-                                            .foregroundColor(.secondary)
+                                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     }
                                     Spacer()
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.green)
+                                        .foregroundStyle(DesignSystemColors.success(colorScheme))
                                 }
                                 .padding(.horizontal)
                                 .padding(.vertical, 8)
@@ -184,7 +186,7 @@ struct SearchableCurrencyPicker: View {
                         // Available Currencies section
                     Text(pickerType == .fiat ? "Available Fiat Currencies" : "Available Cryptocurrencies")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .padding(.horizontal)
                         .padding(.top, 8)
                     LazyVStack(spacing: 0) {
@@ -220,15 +222,15 @@ struct SearchableCurrencyPicker: View {
                                         VStack(alignment: .leading) {
                                             Text(coin.symbol.uppercased())
                                                 .font(.headline)
-                                                .foregroundColor(.primary)
+                                                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                                             Text(coin.name)
                                                 .font(.caption)
-                                                .foregroundColor(.secondary)
+                                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                         }
                                         Spacer()
                                         if coin.symbol.uppercased() == selectedCurrency.uppercased() {
                                             Image(systemName: "checkmark.circle.fill")
-                                                .foregroundColor(.green)
+                                                .foregroundStyle(DesignSystemColors.success(colorScheme))
                                         }
                                     }
                                     .contentShape(Rectangle())
@@ -261,14 +263,14 @@ struct SearchableCurrencyPicker: View {
                                 VStack(alignment: .leading) {
                                     Text(selectedCoin.symbol.uppercased())
                                         .font(.headline)
-                                        .foregroundColor(.primary)
+                                        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                                     Text(selectedCoin.name)
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 }
                                 Spacer()
                                 Image(systemName: "checkmark.circle.fill")
-                                    .foregroundColor(.green)
+                                    .foregroundStyle(DesignSystemColors.success(colorScheme))
                             }
                         }
                     }
@@ -280,7 +282,7 @@ struct SearchableCurrencyPicker: View {
                             ProgressView()
                                 .scaleEffect(0.8)
                             Text("Loading currencies...")
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
                         .padding(.vertical, 8)
                     } else if !hasAvailableCurrencies {
@@ -302,21 +304,22 @@ struct SearchableCurrencyPicker: View {
                                     VStack(alignment: .leading) {
                                         Text(coin.symbol.uppercased())
                                             .font(.headline)
-                                            .foregroundColor(.primary)
+                                            .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                                         Text(coin.name)
                                             .font(.caption)
-                                            .foregroundColor(.secondary)
+                                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     }
                                     Spacer()
                                     if coin.symbol.uppercased() == selectedCurrency.uppercased() {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .foregroundColor(.green)
+                                            .foregroundStyle(DesignSystemColors.success(colorScheme))
                                     }
                                 }
                                 .contentShape(Rectangle())
                             }
                             .accessibilityIdentifier("currencyCell-\(coin.symbol.uppercased())")
                             .buttonStyle(.plain)
+                            .listRowBackground(DesignSystemColors.card(colorScheme))
                         }
                         
                         if visibleCount < filteredAll.count {
@@ -329,10 +332,15 @@ struct SearchableCurrencyPicker: View {
                         }
                     }
                 }
-        }
+            }
+            .scrollContentBackground(.hidden)
 #endif
         }
-#if !os(macOS)
+        .background(DesignSystemColors.canvas(colorScheme))
+        .tint(DesignSystemColors.link(colorScheme))
+#if os(macOS)
+        .frame(minWidth: 390, minHeight: 450)
+#else
         .onAppear {
             // Keep keyboard ready for quick filtering in tests, but ensure it can resign cleanly
             searchFieldFocused = true

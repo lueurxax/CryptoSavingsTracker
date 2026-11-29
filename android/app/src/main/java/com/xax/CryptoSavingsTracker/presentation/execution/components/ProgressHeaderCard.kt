@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +36,9 @@ import java.time.Instant
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
+import com.xax.CryptoSavingsTracker.presentation.theme.withTabularDigits
 
 internal val executionDisplayCurrencies = listOf(
     "USD",
@@ -93,7 +95,7 @@ internal fun ProgressHeaderCard(
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(error, color = MaterialTheme.colorScheme.error)
-                Button(onClick = onRetryRates) { Text("Retry") }
+                Button(onClick = onRetryRates, colors = VisualComponentDefaults.primaryActionColors()) { Text("Retry") }
             }
         }
         return
@@ -109,7 +111,11 @@ internal fun ProgressHeaderCard(
     }
 
     val progressPercent = session.overallProgress.coerceIn(0.0, 100.0)
-    val progressColor = if (progressPercent >= 100) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary
+    val progressColor = if (progressPercent >= 100) {
+        DesignSystemColors.financial.success
+    } else {
+        DesignSystemColors.financial.information
+    }
     val focusFormatter = remember { DateTimeFormatter.ofPattern("MMM d") }
 
     Card(
@@ -203,7 +209,7 @@ internal fun ProgressHeaderCard(
                     .height(8.dp)
                     .semantics { contentDescription = "Monthly execution progress: ${progressPercent.toInt()} percent complete" },
                 color = progressColor,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
+                trackColor = DesignSystemColors.progressTrack()
             )
 
             if (currentFocusGoal != null) {
@@ -226,7 +232,7 @@ internal fun ProgressHeaderCard(
                 Column(horizontalAlignment = Alignment.Start) {
                     Text(
                         text = "${progressPercent.toInt()}%",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMedium.withTabularDigits,
                         fontWeight = FontWeight.Bold,
                         color = if (progressPercent >= 100) progressColor else MaterialTheme.colorScheme.onSurface
                     )
@@ -241,7 +247,7 @@ internal fun ProgressHeaderCard(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "${session.fulfilledCount}/${session.goals.size}",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineMedium.withTabularDigits,
                         fontWeight = FontWeight.Bold
                     )
                     Text(

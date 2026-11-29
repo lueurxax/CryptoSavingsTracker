@@ -9,6 +9,7 @@ python3 scripts/validate_visual_tokens.py
 
 echo "[2/9] Check cross-platform token parity"
 python3 scripts/check_visual_token_parity.py
+python3 scripts/check_midnight_amber.py
 
 echo "[3/9] Check approved variant expiry controls"
 python3 scripts/check_visual_variant_expiry.py

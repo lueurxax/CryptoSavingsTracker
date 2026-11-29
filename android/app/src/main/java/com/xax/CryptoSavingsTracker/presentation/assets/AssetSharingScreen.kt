@@ -43,7 +43,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,6 +51,8 @@ import androidx.navigation.NavController
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
 import com.xax.CryptoSavingsTracker.presentation.navigation.Screen
 import kotlin.math.min
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,7 +105,7 @@ fun AssetSharingScreen(
                             color = MaterialTheme.colorScheme.error
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Button(onClick = viewModel::refresh) { Text("Retry") }
+                        Button(onClick = viewModel::refresh, colors = VisualComponentDefaults.primaryActionColors()) { Text("Retry") }
                     }
                 }
                 uiState.asset == null -> {
@@ -168,13 +169,13 @@ private fun AssetSharingContent(
                         Icon(
                             imageVector = Icons.Default.Warning,
                             contentDescription = null,
-                            tint = Color(0xFFFF9800)
+                            tint = DesignSystemColors.financial.warning
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Unallocated",
                             style = MaterialTheme.typography.titleMedium,
-                            color = Color(0xFFFF9800)
+                            color = DesignSystemColors.financial.warning
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))

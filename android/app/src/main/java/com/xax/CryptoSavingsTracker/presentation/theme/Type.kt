@@ -122,3 +122,6 @@ val Typography = Typography(
         letterSpacing = 0.5.sp
     )
 )
+
+internal val TextStyle.withTabularDigits: TextStyle
+    get() = copy(fontFeatureSettings = "tnum")

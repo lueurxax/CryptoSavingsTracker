@@ -7,6 +7,7 @@ struct OwnCashTransferSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var scheme
     @Query(sort: \Goal.name) private var goals: [Goal]
     @State private var incoming: [Transaction] = []
     @State private var receiptID: UUID?
@@ -16,14 +17,19 @@ struct OwnCashTransferSheet: View {
     @State private var saving = false
 
     var body: some View {
-        CashEditorSheet(title: "Link own transfer", action: "Link transfer", error: error, onSave: {
+        CashEditorSheet(title: "Link own transfer", action: "Link transfer", error: error, isSaving: saving, onSave: {
             Task { await save() }
         }) {
             if let currency {
-                AdaptiveSummaryRow(label: "Outgoing transfer", value: format(total, currency: currency))
+                CashFlowValue(
+                    title: "Outgoing transfer",
+                    amount: format(total, currency: currency),
+                    icon: .crypto,
+                    amountFont: .title2.weight(.semibold)
+                )
                 Text("Select the matching deposit in another asset you track. Enter which allocations moved with it.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(scheme))
                 Picker("Matching deposit", selection: $receiptID) {
                     Text("Select a deposit").tag(UUID?.none)
                     ForEach(incoming) { movement in

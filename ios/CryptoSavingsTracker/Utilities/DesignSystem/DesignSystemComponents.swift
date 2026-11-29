@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum DesignSystemLayout {
-    static let contentInset: CGFloat = 16
+    static let contentInset = DesignSystemSpacing.section
     static let sheetCornerRadius: CGFloat = 24
 }
 
@@ -26,7 +26,7 @@ struct DesignSystemPrimaryButtonStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: 12)
 
         configuration.label
-            .font(.headline)
+            .font(DesignSystemTypography.action)
             .multilineTextAlignment(.center)
             .padding(.horizontal, DesignSystemLayout.contentInset)
             .padding(.vertical, expands ? 11 : 6)
@@ -72,26 +72,13 @@ struct DesignSystemPrimaryButtonStyle: ButtonStyle {
     }
 }
 
-enum DesignSystemCardRole {
-    case card
-    case groupedFields
-    case featured
-
-    fileprivate var cornerRadius: CGFloat {
-        switch self {
-        case .card: 12
-        case .groupedFields: 14
-        case .featured: 18
-        }
-    }
-}
-
 private struct DesignSystemCardModifier: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     let role: DesignSystemCardRole
+    let isSelected: Bool
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: role.cornerRadius)
@@ -127,7 +114,7 @@ private struct DesignSystemCardModifier: ViewModifier {
                 }
             }
             .overlay {
-                shape.strokeBorder(border, lineWidth: 1)
+                shape.strokeBorder(border, lineWidth: isSelected ? 2 : 1)
                     .accessibilityHidden(true)
                     .allowsHitTesting(false)
             }
@@ -138,6 +125,7 @@ private struct DesignSystemCardModifier: ViewModifier {
     }
 
     private var border: Color {
+        if isSelected { return DesignSystemColors.link(scheme) }
         if contrast == .increased {
             return DesignSystemColors.primaryText(scheme)
         }
@@ -172,8 +160,8 @@ private struct DesignSystemSecondaryButtonModifier: ViewModifier {
 }
 
 extension View {
-    func designSystemCard(_ role: DesignSystemCardRole = .card) -> some View {
-        modifier(DesignSystemCardModifier(role: role))
+    func designSystemCard(_ role: DesignSystemCardRole = .card, isSelected: Bool = false) -> some View {
+        modifier(DesignSystemCardModifier(role: role, isSelected: isSelected))
     }
 
     func designSystemAmount(_ font: Font = .largeTitle.bold()) -> some View {

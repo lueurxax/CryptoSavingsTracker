@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -53,6 +54,7 @@ import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
 import com.xax.CryptoSavingsTracker.presentation.theme.BitcoinOrange
 import com.xax.CryptoSavingsTracker.presentation.theme.EthereumBlue
 import com.xax.CryptoSavingsTracker.presentation.theme.StablecoinGreen
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -268,6 +270,7 @@ private fun AddAllocationContent(
             item {
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
+                    colors = VisualComponentDefaults.primaryActionColors(),
                     onClick = onSave,
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isSaving &&
@@ -279,7 +282,7 @@ private fun AddAllocationContent(
                             modifier = Modifier
                                 .size(20.dp)
                                 .padding(end = 8.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = LocalContentColor.current,
                             strokeWidth = 2.dp
                         )
                     }

@@ -68,6 +68,8 @@ enum GoalDetailFundingBranch: Equatable {
 }
 
 struct FinishedGoalFundingSection: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let content: FinishedGoalFundingContent
 
     var body: some View {
@@ -79,9 +81,10 @@ struct FinishedGoalFundingSection: View {
                         .font(.headline)
                     Text("Review the relevant asset allocation to confirm how this finished goal was funded.")
                         .font(.subheadline)
-                        .foregroundStyle(AccessibleColors.secondaryText)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
-                .padding(.vertical, 4)
+                .designSystemCard(.groupedFields)
+                .listRowBackground(Color.clear)
             }
         case .snapshot(let presentation):
             Section("Finished Funding") {
@@ -89,28 +92,30 @@ struct FinishedGoalFundingSection: View {
                     Text("Completed")
                     Spacer()
                     Text(presentation.completedAt.formatted(date: .abbreviated, time: .omitted))
-                        .foregroundStyle(AccessibleColors.secondaryText)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
+                .listRowBackground(DesignSystemColors.card(colorScheme))
 
                 ForEach(presentation.rows) { row in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline) {
                             Text("\(row.amount) \(row.assetCurrency)")
-                                .font(.body.monospacedDigit())
+                                .designSystemAmount(.body.weight(.medium))
                             Spacer()
                             Text(row.settlementTitle)
                                 .font(.subheadline)
-                                .foregroundStyle(AccessibleColors.secondaryText)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
 
                         if let bestKnownBalance = row.bestKnownBalance,
                            let balanceEvidenceTitle = row.balanceEvidenceTitle {
                             Text("\(balanceEvidenceTitle): \(bestKnownBalance) \(row.assetCurrency)")
                                 .font(.footnote)
-                                .foregroundStyle(AccessibleColors.secondaryText)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
                     }
                     .padding(.vertical, 2)
+                    .listRowBackground(DesignSystemColors.card(colorScheme))
                 }
             }
         }

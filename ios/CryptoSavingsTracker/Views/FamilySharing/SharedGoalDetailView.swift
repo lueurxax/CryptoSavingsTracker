@@ -15,18 +15,23 @@ struct SharedGoalDetailView: View {
         dynamicTypeSize >= .accessibility1 ? 16 : 20
     }
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: contentSpacing) {
                 header
                 detailBody
                 Button("Done", action: onDismiss)
-                    .buttonStyle(.borderedProminent)
+                    .designSystemSecondaryButton()
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(16)
+            .frame(maxWidth: 680)
+            .padding(DesignSystemLayout.contentInset)
+            .frame(maxWidth: .infinity)
         }
-        .background(SystemBackgrounds.grouped)
+        .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
+        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
         .navigationTitle(goal.goalName)
         #if !os(macOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -57,7 +62,7 @@ struct SharedGoalDetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
                 RoundedRectangle(cornerRadius: 16)
-                    .fill(goal.lifecycleState.tint.opacity(0.12))
+                    .fill(goal.lifecycleState.tint(in: colorScheme).opacity(0.12))
                     .frame(width: 56, height: 56)
                     .overlay(
                         Text(goal.emoji ?? "🎯")
@@ -69,24 +74,32 @@ struct SharedGoalDetailView: View {
                         .font(.title.bold())
                     Text(goal.ownershipLine)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
 
                 Spacer(minLength: 0)
             }
 
-            HStack(spacing: 8) {
+            statusLayout {
                 FamilySharingStatusChip(
                     text: goal.lifecycleState.displayTitle,
                     systemImage: lifecycleSystemImage,
-                    tint: goal.lifecycleState.tint
+                    tint: goal.lifecycleState.tint(in: colorScheme)
                 )
                 FamilySharingBadge(
                     text: "Read-only",
                     systemImage: "hand.raised.fill",
-                    tint: AccessibleColors.secondaryInteractive
+                    tint: DesignSystemColors.info(colorScheme)
                 )
             }
+        }
+    }
+
+    private var statusLayout: AnyLayout {
+        if dynamicTypeSize.isAccessibilitySize {
+            AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        } else {
+            AnyLayout(HStackLayout(spacing: 8))
         }
     }
 
@@ -96,11 +109,11 @@ struct SharedGoalDetailView: View {
             FamilySharingCard(
                 title: stateBannerTitle,
                 systemImage: goal.shareState.systemImage,
-                tint: goal.shareState.tint
+                tint: goal.shareState.tint(in: colorScheme)
             ) {
                 Text(goal.shareState.supportingCopy)
                     .font(.subheadline)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityIdentifier("sharedGoalDetailStateBanner-\(goal.id)")
@@ -116,12 +129,19 @@ struct SharedGoalDetailView: View {
             Text("Summary")
                 .font(.headline)
 
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                FamilyShareMetricPill(title: "Current", value: goal.formattedCurrent, tint: goal.lifecycleState.tint)
-                FamilyShareMetricPill(title: "Target", value: goal.formattedTarget, tint: AccessibleColors.primaryInteractive)
-                FamilyShareMetricPill(title: "Deadline", value: goal.deadline.formatted(date: .abbreviated, time: .omitted), tint: AccessibleColors.secondaryInteractive)
+            LazyVGrid(columns: metricColumns, alignment: .leading, spacing: 12) {
+                FamilyShareMetricPill(title: "Current", value: goal.formattedCurrent, emphasizesAmount: true)
+                FamilyShareMetricPill(title: "Target", value: goal.formattedTarget, emphasizesAmount: true)
+                FamilyShareMetricPill(
+                    title: "Deadline", value: goal.deadline.formatted(date: .abbreviated, time: .omitted)
+                )
             }
         }
+        .designSystemCard(.featured)
+    }
+
+    private var metricColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
     }
 
     /// Freshness card showing provenance timestamps (proposal Section 8.2).
@@ -147,7 +167,7 @@ struct SharedGoalDetailView: View {
         FamilySharingCard(
             title: "Shared Details",
             systemImage: "doc.text.magnifyingglass",
-            tint: AccessibleColors.primaryInteractive
+            tint: DesignSystemColors.info(colorScheme)
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -155,7 +175,7 @@ struct SharedGoalDetailView: View {
                         .font(.headline)
                     Text(goal.lifecycleState.displayTitle)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
 
                 if let detailSummary = goal.detailSummary {
@@ -164,7 +184,7 @@ struct SharedGoalDetailView: View {
                             .font(.headline)
                         Text(detailSummary)
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -174,7 +194,7 @@ struct SharedGoalDetailView: View {
                         .font(.headline)
                     Text("Invitees can view goals only. Editing, import, planning, and export actions are intentionally unavailable.")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

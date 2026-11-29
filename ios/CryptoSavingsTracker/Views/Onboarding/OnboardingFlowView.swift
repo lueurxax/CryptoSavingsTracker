@@ -10,6 +10,8 @@ import SwiftData
 
 struct OnboardingFlowView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var onboardingManager = OnboardingManager.shared
     @State private var selectedTemplate: GoalTemplate?
     @State private var selectedAssetCurrencies: Set<String> = []
@@ -19,23 +21,14 @@ struct OnboardingFlowView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                // Background gradient
-                LinearGradient(
-                    colors: [
-                        Color.accessiblePrimary.opacity(0.1),
-                        Color.accessiblePrimaryBackground.opacity(0.3)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                .ignoresSafeArea()
-                
+                DesignSystemColors.canvas(colorScheme).ignoresSafeArea()
+
                 VStack(spacing: 0) {
                     // Progress indicator
                     OnboardingProgressView(currentStep: onboardingManager.currentStep)
-                        .padding(.horizontal, 24)
-                        .padding(.top, 16)
-                    
+                        .padding(.horizontal, DesignSystemLayout.contentInset)
+                        .padding(.top, DesignSystemSpacing.section)
+
                     if let error = goalCreationState.error {
                         ErrorBannerView(
                             error: error,
@@ -47,16 +40,15 @@ struct OnboardingFlowView: View {
                         .padding(.top, 16)
                         .accessibilityIdentifier("onboardingGoalCreationError")
                     }
-                    
+
                     // Main content
                     ScrollView {
-                        VStack(spacing: 32) {
-                            currentStepView
-                        }
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 32)
+                        currentStepView
+                            .frame(maxWidth: 620)
+                            .padding(DesignSystemLayout.contentInset)
+                            .frame(maxWidth: .infinity)
                     }
-                    
+
                     // Navigation buttons
                     OnboardingNavigationView(
                         currentStep: onboardingManager.currentStep,
@@ -66,8 +58,10 @@ struct OnboardingFlowView: View {
                         onPrevious: handlePreviousTapped,
                         onSkip: handleSkipTapped
                     )
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 34) // Account for safe area
+                    .frame(maxWidth: 620)
+                    .padding(DesignSystemLayout.contentInset)
+                    .frame(maxWidth: .infinity)
+                    .background(DesignSystemColors.elevatedSurface(colorScheme))
                 }
             }
         }
@@ -76,22 +70,22 @@ struct OnboardingFlowView: View {
 #endif
         .interactiveDismissDisabled(true)
     }
-    
+
     @ViewBuilder
     private var currentStepView: some View {
         switch onboardingManager.currentStep {
         case .welcome:
             OnboardingWelcomeView()
-            
+
         case .userProfile:
             OnboardingProfileView(userProfile: $onboardingManager.userProfile)
-            
+
         case .goalTemplate:
             OnboardingGoalTemplateView(
                 userProfile: onboardingManager.userProfile,
                 selectedTemplate: $selectedTemplate
             )
-            
+
         case .assetSelection:
             if let template = selectedTemplate {
                 OnboardingAssetSelectionView(
@@ -103,7 +97,7 @@ struct OnboardingFlowView: View {
                     initializeAssetSelectionIfNeeded(for: template)
                 }
             }
-            
+
         case .setupComplete:
             OnboardingCompletionView(
                 template: selectedTemplate,
@@ -118,14 +112,14 @@ struct OnboardingFlowView: View {
                     .font(.title2.bold())
                 Text("Onboarding is complete. Continue to your goals and begin tracking.")
                     .font(.body)
-                    .foregroundStyle(AccessibleColors.secondaryText)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .multilineTextAlignment(.center)
             }
             .padding()
             .frame(maxWidth: .infinity, alignment: .center)
         }
     }
-    
+
     private var canProceedToNextStep: Bool {
         switch onboardingManager.currentStep {
         case .welcome:
@@ -142,9 +136,9 @@ struct OnboardingFlowView: View {
             return false
         }
     }
-    
+
     private func handleNextTapped() {
-        withAnimation(.easeInOut(duration: 0.3)) {
+        withAnimation(DesignSystemMotion.transition(reduceMotion: reduceMotion)) {
             if onboardingManager.currentStep.isLastStep {
                 createGoalFromTemplate()
             } else {
@@ -152,21 +146,21 @@ struct OnboardingFlowView: View {
             }
         }
     }
-    
+
     private func handlePreviousTapped() {
         goalCreationState.clearError()
-        withAnimation(.easeInOut(duration: 0.3)) {
+        withAnimation(DesignSystemMotion.transition(reduceMotion: reduceMotion)) {
             onboardingManager.moveToPreviousStep()
         }
     }
-    
+
     private func handleSkipTapped() {
-        withAnimation(.easeInOut(duration: 0.3)) {
+        withAnimation(DesignSystemMotion.transition(reduceMotion: reduceMotion)) {
             goalCreationState.clearError()
             onboardingManager.completeOnboarding()
         }
     }
-    
+
     private func createGoalFromTemplate() {
         guard let template = selectedTemplate else {
             goalCreationState.handleMissingTemplateSelection()
@@ -183,12 +177,12 @@ struct OnboardingFlowView: View {
                         userProfile: onboardingManager.userProfile,
                         selectedAssetCurrencies: selectedAssetCurrencies
                     )
-                
+
                 // Mark achievements
                 await MainActor.run {
                     goalCreationState.handleSuccess(using: onboardingManager)
                 }
-                
+
             } catch {
                 await MainActor.run {
                     goalCreationState.handleFailure(error)
@@ -207,38 +201,28 @@ struct OnboardingFlowView: View {
 // MARK: - Progress Indicator
 struct OnboardingProgressView: View {
     let currentStep: OnboardingStep
-    
+
     private let steps: [OnboardingStep] = [.welcome, .userProfile, .goalTemplate, .assetSelection, .setupComplete]
-    
+
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
-        VStack(spacing: 8) {
-            // Progress bar
-            HStack(spacing: 4) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                    Rectangle()
-                        .fill(currentStepIndex >= index ? Color.accessiblePrimary : Color.accessibleSecondary.opacity(0.3))
-                        .frame(height: 4)
-                        .animation(.easeInOut(duration: 0.3), value: currentStepIndex)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 2))
-            
-            // Step indicator
+        VStack(spacing: DesignSystemSpacing.compact) {
             HStack {
-                Text(currentStep.title)
-                    .font(.headline)
-                    .fontWeight(.semibold)
-                    .foregroundColor(.primary)
-                
+                Text(currentStep.title).font(DesignSystemTypography.action)
                 Spacer()
-                
                 Text("\(currentStepIndex + 1) of \(steps.count)")
                     .font(.caption)
-                    .foregroundColor(.accessibleSecondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
+            DesignSystemLinearProgress(
+                progress: Double(currentStepIndex + 1) / Double(steps.count),
+                accessibilityLabel: Text("Onboarding progress")
+            )
         }
+        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
     }
-    
+
     private var currentStepIndex: Int {
         steps.firstIndex(of: currentStep) ?? 0
     }
@@ -252,78 +236,50 @@ struct OnboardingNavigationView: View {
     let onNext: () -> Void
     let onPrevious: () -> Void
     let onSkip: () -> Void
-    
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        VStack(spacing: 16) {
-            // Main navigation buttons
-            HStack(spacing: 16) {
-                // Back button
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: DesignSystemSpacing.compact))
+            : AnyLayout(HStackLayout(spacing: DesignSystemSpacing.row))
+
+        return VStack(spacing: DesignSystemSpacing.compact) {
+            layout {
                 if !currentStep.isFirstStep {
                     Button(action: onPrevious) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 14, weight: .medium))
-                            Text("Back")
-                                .font(.system(size: 16, weight: .medium))
-                        }
-                        .foregroundColor(.accessibleSecondary)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(Color.accessibleHover)
-                        )
+                        Label("Back", systemImage: "chevron.backward")
                     }
+                    .designSystemSecondaryButton()
                     .accessibilityLabel("Go back to previous step")
-                } else {
-                    Spacer()
-                        .frame(width: 80) // Maintain spacing
                 }
-                
-                Spacer()
-                
-                // Next/Complete button
-                Button(action: onNext) {
-                    HStack(spacing: 8) {
-                        if isProcessing {
-                            ProgressView()
-                                .progressViewStyle(.circular)
-                                .tint(.white)
-                        }
 
-                        Text(nextButtonText)
-                            .font(.system(size: 16, weight: .semibold))
-                        
-                        if !currentStep.isLastStep && !isProcessing {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 14, weight: .medium))
+                Button(action: onNext) {
+                    HStack(spacing: DesignSystemSpacing.compact) {
+                        if isProcessing {
+                            ProgressView().controlSize(.small)
                         }
+                        Text(nextButtonText)
                     }
-                    .foregroundColor(AccessibleColors.onAccentFill)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 12)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(canProceed ? Color.accessiblePrimary : Color.accessibleSecondary)
-                    )
                 }
+                .buttonStyle(DesignSystemPrimaryButtonStyle())
                 .disabled(!canProceed || isProcessing)
                 .accessibilityLabel(nextButtonText)
             }
-            
-            // Skip option
+
             if currentStep != .setupComplete {
-                Button("Skip setup and explore") {
-                    onSkip()
-                }
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(.accessibleSecondary)
-                .accessibilityLabel("Skip onboarding setup")
-                .disabled(isProcessing)
+                Button("Skip setup and explore", action: onSkip)
+                    .buttonStyle(.plain)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(DesignSystemColors.link(colorScheme))
+                    .frame(minHeight: 44)
+                    .accessibilityLabel("Skip onboarding setup")
+                    .disabled(isProcessing)
             }
         }
     }
-    
+
     private var nextButtonText: String {
         if isProcessing {
             return "Creating Goal..."

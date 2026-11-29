@@ -22,6 +22,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -135,7 +136,7 @@ internal fun SettingsContent(
             style = MaterialTheme.typography.titleMedium
         )
 
-        Button(
+        OutlinedButton(
             onClick = onExportCsv,
             modifier = Modifier
                 .fillMaxWidth()
@@ -240,6 +241,7 @@ internal fun SettingsContent(
             }
 
             Button(
+                colors = VisualComponentDefaults.primaryActionColors(),
                 onClick = onSave,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -276,7 +278,7 @@ internal fun SettingsContent(
                 )
             }
 
-            Button(
+            OutlinedButton(
                 onClick = onClearCaches,
                 modifier = Modifier
                     .fillMaxWidth()

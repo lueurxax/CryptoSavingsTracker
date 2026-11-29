@@ -8,14 +8,32 @@
 import SwiftUI
 import SwiftData
 
+struct TransactionHistorySheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let asset: Asset
+
+    var body: some View {
+        NavigationStack {
+            TransactionHistoryView(asset: asset, onDone: dismiss.callAsFunction)
+        }
+        #if os(macOS)
+        .frame(minWidth: 510, minHeight: 480)
+        #endif
+    }
+}
+
 struct TransactionHistoryView: View {
     private enum MutationAction {
         case delete(Transaction)
     }
 
     let asset: Asset
+    private let onDone: (() -> Void)?
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     
     @State private var searchText = ""
     @State private var sortOrder: SortOrder = .dateDescending
@@ -25,6 +43,11 @@ struct TransactionHistoryView: View {
     @State private var transferSource: Transaction?
     @State private var mutationRetryState = PersistenceMutationRetryPresentationState<MutationAction>()
     
+    init(asset: Asset, onDone: (() -> Void)? = nil) {
+        self.asset = asset
+        self.onDone = onDone
+    }
+
     enum SortOrder: String, CaseIterable {
         case dateDescending = "Newest First"
         case dateAscending = "Oldest First"
@@ -95,11 +118,11 @@ struct TransactionHistoryView: View {
     
     var body: some View {
         VStack(spacing: 0) {
-            // Summary Header
-            summaryHeader
-            
-            // Filters
-            filterSection
+            VStack(spacing: DesignSystemSpacing.row) {
+                summaryHeader
+                filterSection
+            }
+            .padding(DesignSystemLayout.contentInset)
             
             // Transaction List
             if filteredTransactions.isEmpty {
@@ -108,6 +131,8 @@ struct TransactionHistoryView: View {
                 transactionList
             }
         }
+        .background(DesignSystemColors.canvas(colorScheme))
+        .tint(DesignSystemColors.link(colorScheme))
         .navigationTitle("Transaction History")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
@@ -119,6 +144,13 @@ struct TransactionHistoryView: View {
         .sheet(item: $cashRoute) { CashFlowSheet(route: $0) }
         .sheet(item: $transferSource) { OwnCashTransferSheet(outgoing: $0) }
         .toolbar {
+            if let onDone {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done", action: onDone)
+                        .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("transactionHistoryDone")
+                }
+            }
             if asset.isCrypto {
                 ToolbarItem {
                     Button("Record exchange") { cashRoute = .exchange(assetID: asset.id) }
@@ -128,8 +160,10 @@ struct TransactionHistoryView: View {
                 Button {
                     showingAddTransaction = true
                 } label: {
-                    Image(systemName: "plus")
+                    Label("Add Transaction", systemImage: "plus")
                 }
+                .labelStyle(.iconOnly)
+                .accessibilityIdentifier("historyAddTransaction")
             }
         }
         .alert(
@@ -159,71 +193,74 @@ struct TransactionHistoryView: View {
     }
 
     private var summaryHeader: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: DesignSystemSpacing.row) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text("Total Balance")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(!trackedBalanceIsKnown ? "Balance unknown" : formatAmount(totalBalance))
-                        .font(.title)
-                        .fontWeight(.bold)
-                    
-                    Text(asset.currency)
+                    .font(.subheadline)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+
+                if trackedBalanceIsKnown {
+                    Text("\(formatAmount(totalBalance)) \(asset.currency)")
+                        .designSystemAmount(.title2.bold())
+                } else {
+                    Text("Balance unknown")
                         .font(.headline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.warning(colorScheme))
+                    Text(asset.currency)
+                        .font(.subheadline)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
             }
-            
-            HStack(spacing: 20) {
-                VStack(spacing: 4) {
-                    Text(asset.isCrypto ? "Manual deposits" : "Deposits")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    
-                    Text(formatAmount(manualTransactions.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }))
-                        .font(.callout)
-                        .fontWeight(.medium)
-                        .foregroundColor(VisualComponentTokens.statusSuccess)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("transactionHistoryBalance")
+
+            let deposits = manualTransactions.filter { $0.amount > 0 }.reduce(0) { $0 + $1.amount }
+            let withdrawals = manualTransactions.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: DesignSystemSpacing.section) {
+                    historyStats(deposits: deposits, withdrawals: withdrawals)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
-                
-                Divider()
-                    .frame(height: 30)
-                
-                VStack(spacing: 4) {
-                    Text(asset.isCrypto ? "Manual withdrawals" : "Withdrawals")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    
-                    Text(formatAmount(abs(manualTransactions.filter { $0.amount < 0 }.reduce(0) { $0 + $1.amount })))
-                        .font(.callout)
-                        .fontWeight(.medium)
-                        .foregroundColor(VisualComponentTokens.statusError)
-                }
-                
-                Divider()
-                    .frame(height: 30)
-                
-                VStack(spacing: 4) {
-                    Text(asset.isCrypto ? "Manual count" : "Count")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                    
-                    Text("\(manualTransactions.count)")
-                        .font(.callout)
-                        .fontWeight(.medium)
+                VStack(alignment: .leading, spacing: DesignSystemSpacing.compact) {
+                    historyStats(deposits: deposits, withdrawals: withdrawals)
                 }
             }
         }
-        .padding()
-        #if os(iOS)
-        .background(SystemBackgrounds.muted)
-        #else
-        .background(Color.gray.opacity(0.1))
-        #endif
+        .designSystemCard(.featured)
     }
-    
+
+    @ViewBuilder
+    private func historyStats(deposits: Double, withdrawals: Double) -> some View {
+        historyStat(
+            title: asset.isCrypto ? "Manual deposits" : "Deposits",
+            value: formatAmount(deposits),
+            valueColor: DesignSystemColors.success(colorScheme)
+        )
+        historyStat(
+            title: asset.isCrypto ? "Manual withdrawals" : "Withdrawals",
+            value: formatAmount(abs(withdrawals)),
+            valueColor: DesignSystemColors.error(colorScheme)
+        )
+        historyStat(
+            title: asset.isCrypto ? "Manual count" : "Count",
+            value: "\(manualTransactions.count)",
+            valueColor: DesignSystemColors.primaryText(colorScheme)
+        )
+    }
+
+    private func historyStat(title: LocalizedStringKey, value: String, valueColor: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            Text(value)
+                .font(.callout.weight(.medium))
+                .monospacedDigit()
+                .foregroundStyle(valueColor)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private var filterSection: some View {
         VStack(spacing: 12) {
             Picker("Filter", selection: $filterType) {
@@ -236,7 +273,7 @@ struct TransactionHistoryView: View {
             HStack {
                 Text("Sort by:")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 
                 Picker("Sort", selection: $sortOrder) {
                     ForEach(SortOrder.allCases, id: \.self) { order in
@@ -248,8 +285,7 @@ struct TransactionHistoryView: View {
                 Spacer()
             }
         }
-        .padding()
-        .background(SystemBackgrounds.base)
+        .designSystemCard(.groupedFields)
     }
     
     private var transactionList: some View {
@@ -275,6 +311,7 @@ struct TransactionHistoryView: View {
                         .accessibilityLabel("Cash actions")
                     }
                 }
+                .listRowBackground(DesignSystemColors.card(colorScheme))
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     if transaction.source == .manual {
                         Button(role: .destructive) {
@@ -287,20 +324,21 @@ struct TransactionHistoryView: View {
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
     
     private var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: "doc.text.magnifyingglass")
                 .font(.system(size: 48))
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             
             Text("No transactions found")
                 .font(.headline)
             
             Text("Try adjusting your filters or search terms")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding()
@@ -337,6 +375,7 @@ struct TransactionHistoryView: View {
 
 struct TransactionRow: View {
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
     let transaction: Transaction
     let currency: String
     
@@ -347,47 +386,67 @@ struct TransactionRow: View {
         return formatter
     }
     
+    private var amountColor: Color {
+        transaction.amount > 0 ? DesignSystemColors.success(colorScheme) : DesignSystemColors.error(colorScheme)
+    }
+
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
-                    Image(systemName: transaction.amount > 0 ? "arrow.down.circle" : "arrow.up.circle")
-                        .foregroundColor(transaction.amount > 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError)
-                        .font(.caption)
-                    
-                    Text(CurrencyFormatter.assetNumber(
-                        CashFlowMath.decimal(abs(transaction.amount)), currency: currency, locale: locale
-                    ))
-                        .font(.callout)
-                        .fontWeight(.medium)
-                    
-                    Text(currency)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                
-                Text(dateFormatter.string(from: transaction.date))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                
-                if let comment = transaction.comment, !comment.isEmpty {
-                    Text(comment)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(2)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                transactionDetails
+                Spacer()
+                signedAmount.fixedSize(horizontal: true, vertical: false)
             }
-            
-            Spacer()
-            
-            Text(transaction.amount > 0 ? "+" : "")
-                .foregroundColor(transaction.amount > 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError) +
-            Text(CurrencyFormatter.assetNumber(
-                CashFlowMath.decimal(transaction.amount), currency: currency, locale: locale
-            ))
-                .foregroundColor(transaction.amount > 0 ? VisualComponentTokens.statusSuccess : VisualComponentTokens.statusError)
-                .fontWeight(.medium)
+
+            VStack(alignment: .leading, spacing: 4) {
+                transactionDetails
+                signedAmount
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 4)
+    }
+
+    private var transactionDetails: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Image(systemName: transaction.amount > 0 ? "arrow.down.circle" : "arrow.up.circle")
+                    .foregroundStyle(amountColor)
+                    .font(.caption)
+
+                Text(CurrencyFormatter.assetNumber(
+                    CashFlowMath.decimal(abs(transaction.amount)), currency: currency, locale: locale
+                ))
+                .font(.callout.weight(.medium))
+                .monospacedDigit()
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
+                Text(currency)
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            }
+
+            Text(dateFormatter.string(from: transaction.date))
+                .font(.caption)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+
+            if let comment = transaction.comment, !comment.isEmpty {
+                Text(comment)
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    .lineLimit(2)
+            }
+        }
+    }
+
+    private var signedAmount: some View {
+        let sign = transaction.amount > 0 ? "+" : ""
+        let formatted = CurrencyFormatter.assetNumber(
+            CashFlowMath.decimal(transaction.amount), currency: currency, locale: locale
+        )
+        return Text("\(sign)\(formatted)")
+            .font(.callout.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(amountColor)
     }
 }

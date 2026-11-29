@@ -9,6 +9,7 @@ struct FamilyShareFreshnessHeaderView: View {
     let namespaceName: String
     let onRetry: (() -> Void)?
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -16,23 +17,23 @@ struct FamilyShareFreshnessHeaderView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(namespaceName)
                 .font(.headline)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("sharedGoalsFreshnessNamespaceTitle")
 
-            HStack(alignment: .top, spacing: 10) {
+            freshnessLayout {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         if let icon = tierIcon {
                             Image(systemName: icon)
                                 .foregroundStyle(tierColor)
                                 .font(.caption)
+                                .accessibilityHidden(true)
                         }
 
                         Text(label.primaryMessage)
                             .font(.subheadline)
                             .foregroundStyle(tierColor)
-                            .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("sharedGoalsFreshnessPrimaryMessage")
                     }
@@ -40,42 +41,44 @@ struct FamilyShareFreshnessHeaderView: View {
                     if let secondaryMessage = label.secondaryMessage {
                         Text(secondaryMessage)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("sharedGoalsFreshnessSecondaryMessage")
                     }
                 }
 
-                Spacer(minLength: 8)
+                if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 8) }
 
                 actionView
             }
         }
         .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(label.voiceOverMessage)
         .accessibilityIdentifier("sharedGoalsFreshnessHeader")
         .contentTransition(reduceMotion ? .identity : .opacity)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: label.tier)
     }
 
+    private var freshnessLayout: AnyLayout {
+        if dynamicTypeSize.isAccessibilitySize {
+            AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        } else {
+            AnyLayout(HStackLayout(alignment: .top, spacing: 10))
+        }
+    }
+
     @ViewBuilder
     private var actionView: some View {
-        if let actionLabel = recoveryActionLabel {
-            if label.substate == .checking {
-                ProgressView()
-                    .controlSize(.small)
-            } else if label.substate == .cooldown {
-                Button(actionLabel) { onRetry?() }
-                    .font(.caption)
-                    .disabled(true)
-                    .foregroundStyle(.secondary)
-            } else {
-                Button(actionLabel) { onRetry?() }
-                    .font(.caption)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            }
+        if label.substate == .checking {
+            ProgressView()
+                .controlSize(.small)
+                .accessibilityLabel("Checking for updates")
+        } else if let actionLabel = recoveryActionLabel {
+            Button(actionLabel) { onRetry?() }
+                .font(.caption)
+                .designSystemSecondaryButton()
+                .disabled(label.substate == .cooldown)
         }
     }
 
@@ -102,15 +105,15 @@ struct FamilyShareFreshnessHeaderView: View {
     private var tierColor: Color {
         switch label.tier {
         case .active:
-            return .secondary
+            return DesignSystemColors.secondaryText(colorScheme)
         case .recentlyStale:
-            return .secondary
+            return DesignSystemColors.secondaryText(colorScheme)
         case .stale:
-            return AccessibleColors.warning
+            return DesignSystemColors.warning(colorScheme)
         case .materiallyOutdated, .temporarilyUnavailable:
-            return AccessibleColors.error
+            return DesignSystemColors.error(colorScheme)
         case .removedOrNoLongerShared:
-            return .secondary
+            return DesignSystemColors.secondaryText(colorScheme)
         }
     }
 

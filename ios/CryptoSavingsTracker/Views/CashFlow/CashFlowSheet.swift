@@ -72,17 +72,17 @@ struct CashFlowForm<Content: View, Footer: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14, content: content)
+            VStack(alignment: .leading, spacing: DesignSystemSpacing.row, content: content)
                 .frame(maxWidth: 620)
-                .padding(16)
+                .padding(DesignSystemLayout.contentInset)
                 .frame(maxWidth: .infinity)
                 .textSelection(.enabled)
         }
         .disabled(busy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8, content: footer)
+            VStack(spacing: DesignSystemSpacing.compact, content: footer)
                 .frame(maxWidth: 620)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, DesignSystemLayout.contentInset)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity)
                 .background(DesignSystemColors.canvas(scheme))
@@ -139,9 +139,9 @@ struct CashFlowPicker<Item: Identifiable>: View where Item.ID: Hashable {
             } label: {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(label(item)).foregroundStyle(.primary)
+                        Text(label(item)).foregroundStyle(DesignSystemColors.primaryText(scheme))
                         if let text = detail(item) {
-                            Text(text).font(.footnote).foregroundStyle(.secondary)
+                            Text(text).font(.footnote).foregroundStyle(DesignSystemColors.secondaryText(scheme))
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -168,6 +168,7 @@ struct CashFlowPicker<Item: Identifiable>: View where Item.ID: Hashable {
 }
 
 struct CashFlowPickerRow: View {
+    @Environment(\.colorScheme) private var scheme
     let label: String
     let selection: String
     var icon: CashFlowAssetKind?
@@ -176,8 +177,10 @@ struct CashFlowPickerRow: View {
         HStack(spacing: 12) {
             if let icon { CashFlowAssetIcon(kind: icon) }
             VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                Text(selection).foregroundStyle(.secondary)
+                Text(label)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(DesignSystemColors.primaryText(scheme))
+                Text(selection).foregroundStyle(DesignSystemColors.secondaryText(scheme))
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)

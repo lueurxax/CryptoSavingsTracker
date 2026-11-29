@@ -27,6 +27,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -50,8 +51,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
-import com.xax.CryptoSavingsTracker.presentation.theme.DepositGreen
-import com.xax.CryptoSavingsTracker.presentation.theme.WithdrawalRed
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
+import com.xax.CryptoSavingsTracker.presentation.theme.withTabularDigits
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -140,11 +142,11 @@ fun AddTransactionScreen(
                                     Icons.Default.ArrowDownward,
                                     contentDescription = null,
                                     tint = if (state.transactionType == TransactionType.DEPOSIT)
-                                        DepositGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                        DesignSystemColors.financial.success else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = DepositGreen.copy(alpha = 0.2f)
+                                selectedContainerColor = DesignSystemColors.statusContainer(DesignSystemColors.financial.success)
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -157,11 +159,11 @@ fun AddTransactionScreen(
                                     Icons.Default.ArrowUpward,
                                     contentDescription = null,
                                     tint = if (state.transactionType == TransactionType.WITHDRAWAL)
-                                        WithdrawalRed else MaterialTheme.colorScheme.onSurfaceVariant
+                                        DesignSystemColors.financial.error else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = WithdrawalRed.copy(alpha = 0.2f)
+                                selectedContainerColor = DesignSystemColors.statusContainer(DesignSystemColors.financial.error)
                             ),
                             modifier = Modifier.weight(1f)
                         )
@@ -177,6 +179,7 @@ fun AddTransactionScreen(
                 placeholder = { Text("0.00") },
                 isError = state.amountError != null,
                 supportingText = state.amountError?.let { { Text(it) } },
+                textStyle = MaterialTheme.typography.bodyLarge.withTabularDigits,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
@@ -225,6 +228,7 @@ fun AddTransactionScreen(
 
             // Save Button
             Button(
+                colors = VisualComponentDefaults.primaryActionColors(),
                 onClick = { viewModel.saveTransaction() },
                 enabled = state.isValid && !state.isLoading,
                 modifier = Modifier.fillMaxWidth()
@@ -232,7 +236,7 @@ fun AddTransactionScreen(
                 if (state.isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.padding(end = 8.dp),
-                        color = MaterialTheme.colorScheme.onPrimary
+                        color = LocalContentColor.current
                     )
                 }
                 Text(

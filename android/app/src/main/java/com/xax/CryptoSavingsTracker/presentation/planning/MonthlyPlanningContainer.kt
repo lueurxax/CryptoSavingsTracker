@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,6 +47,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.Locale
 import kotlinx.coroutines.launch
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 
 /**
  * Canonical planning container.
@@ -198,7 +198,8 @@ private fun MonthlyCycleActionStrip(
                             title = "Planning",
                             subtitle = "Planning for $monthFull"
                         )
-                        FilledTonalButton(
+                        Button(
+                            colors = VisualComponentDefaults.primaryActionColors(),
                             onClick = { onStartTracking(cycleState.monthLabel) },
                             enabled = !isBusy,
                             modifier = Modifier
@@ -220,6 +221,7 @@ private fun MonthlyCycleActionStrip(
                             subtitle = "Tracking contributions for $monthFull"
                         )
                         Button(
+                            colors = VisualComponentDefaults.primaryActionColors(),
                             onClick = onFinishMonth,
                             enabled = !isBusy && cycleState.canFinish,
                             modifier = Modifier

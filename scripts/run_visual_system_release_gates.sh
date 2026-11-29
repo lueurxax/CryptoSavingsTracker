@@ -71,7 +71,7 @@ else
 fi
 
 echo "[2/20] Check cross-platform token parity"
-if python3 scripts/check_visual_token_parity.py; then
+if python3 scripts/check_visual_token_parity.py && python3 scripts/check_midnight_amber.py; then
   status_tokenParity="passed"
 else
   overall_failed=1

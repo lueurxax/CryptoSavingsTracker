@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct LegacyFinishedAllocationReviewSheet: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     @Bindable var coordinator: LegacyFinishedAllocationReviewCoordinator
     let goalsByID: [UUID: Goal]
     let onApply: () -> Void
@@ -29,7 +31,7 @@ struct LegacyFinishedAllocationReviewSheet: View {
                 if let errorMessage = coordinator.errorMessage {
                     Section("Couldn’t Apply Review") {
                         Text(errorMessage)
-                            .foregroundStyle(AccessibleColors.error)
+                            .foregroundStyle(DesignSystemColors.error(colorScheme))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -45,7 +47,7 @@ struct LegacyFinishedAllocationReviewSheet: View {
                                 Text(group.currency)
                                     .font(.subheadline)
                                     .fontWeight(.semibold)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
                                 ForEach(group.items) { item in
                                     settlementRow(goalID: plan.goalID, item: item)
@@ -71,6 +73,9 @@ struct LegacyFinishedAllocationReviewSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DesignSystemColors.canvas(colorScheme))
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Review Finished Allocations")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -86,6 +91,9 @@ struct LegacyFinishedAllocationReviewSheet: View {
             }
             .interactiveDismissDisabled(coordinator.isApplying)
         }
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 380)
+        #endif
         .accessibilityIdentifier("legacyFinishedAllocationReviewSheet")
     }
 
@@ -107,16 +115,15 @@ struct LegacyFinishedAllocationReviewSheet: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(item.input.amount.formatted(.number.precision(.fractionLength(0...8))))
-                .font(.headline)
-                .monospacedDigit()
+                .designSystemAmount(.headline)
 
             Text(accountingModeDescription(item.input.accountingMode))
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             if let recommendation = item.recommendedSettlement {
                 Text("Recommended: \(settlementDescription(recommendation))")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
 

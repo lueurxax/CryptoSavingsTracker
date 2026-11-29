@@ -20,6 +20,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -47,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,13 +62,12 @@ import com.xax.CryptoSavingsTracker.domain.usecase.goal.GoalWithProgress
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
 import com.xax.CryptoSavingsTracker.presentation.common.EmptyState
 import com.xax.CryptoSavingsTracker.presentation.navigation.Screen
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 import com.xax.CryptoSavingsTracker.presentation.theme.Elevation
-import com.xax.CryptoSavingsTracker.presentation.theme.GoalAtRisk
-import com.xax.CryptoSavingsTracker.presentation.theme.GoalBehind
-import com.xax.CryptoSavingsTracker.presentation.theme.GoalCompleted
-import com.xax.CryptoSavingsTracker.presentation.theme.GoalOnTrack
 import com.xax.CryptoSavingsTracker.presentation.theme.IconSize
 import com.xax.CryptoSavingsTracker.presentation.theme.Spacing
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
+import com.xax.CryptoSavingsTracker.presentation.theme.withTabularDigits
 import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -96,10 +99,14 @@ fun GoalsScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { navController.navigate(Screen.AddGoal.route) }
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Goal")
+            if (uiState.goals.isNotEmpty() || uiState.selectedFilter != GoalFilter.ALL) {
+                FloatingActionButton(
+                    containerColor = VisualComponentDefaults.primaryActionContainer,
+                    contentColor = VisualComponentDefaults.primaryActionContent,
+                    onClick = { navController.navigate(Screen.AddGoal.route) }
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Goal")
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -217,10 +224,10 @@ private fun GoalCard(
     val dateFormatter = remember { DateTimeFormatter.ofPattern("MMM d, yyyy") }
     val daysRemaining = goal.daysRemaining()
     val statusColor = when {
-        goal.lifecycleStatus == GoalLifecycleStatus.FINISHED -> GoalCompleted
-        goal.isOverdue() -> GoalAtRisk
-        daysRemaining < 30 -> GoalBehind
-        else -> GoalOnTrack
+        goal.lifecycleStatus == GoalLifecycleStatus.FINISHED -> DesignSystemColors.financial.success
+        goal.isOverdue() -> DesignSystemColors.financial.error
+        daysRemaining < 30 -> DesignSystemColors.financial.warning
+        else -> DesignSystemColors.financial.success
     }
 
     Card(
@@ -241,14 +248,23 @@ private fun GoalCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier.weight(1f).padding(end = Spacing.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Flag,
-                        contentDescription = null,
-                        tint = statusColor,
-                        modifier = Modifier.size(IconSize.standard)
-                    )
+                    if (goal.emoji != null) {
+                        Text(
+                            text = goal.emoji,
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.clearAndSetSemantics { }
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Default.Flag,
+                            contentDescription = null,
+                            tint = statusColor,
+                            modifier = Modifier.size(IconSize.standard)
+                        )
+                    }
                     Spacer(modifier = Modifier.width(Spacing.xs))
                     Text(
                         text = goal.name,
@@ -258,7 +274,7 @@ private fun GoalCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                StatusBadge(status = goal.lifecycleStatus)
+                GoalLifecycleStatusBadge(status = goal.lifecycleStatus)
             }
 
             Spacer(modifier = Modifier.height(Spacing.sm))
@@ -280,9 +296,9 @@ private fun GoalCard(
                             goal.currency,
                             isCrypto = false
                         ),
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.headlineSmall.withTabularDigits,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "$progressPercent%",
@@ -326,7 +342,7 @@ private fun GoalCard(
                                 "${goal.name} progress: $progressPercent percent complete"
                         },
                     color = statusColor,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    trackColor = DesignSystemColors.progressTrack()
                 )
             }
 
@@ -363,25 +379,24 @@ private fun GoalCard(
 }
 
 @Composable
-private fun StatusBadge(status: GoalLifecycleStatus) {
-    val (text, color) = when (status) {
-        GoalLifecycleStatus.ACTIVE -> "Active" to GoalCompleted  // Blue to avoid conflict with green progress bars
-        GoalLifecycleStatus.FINISHED -> "Finished" to GoalOnTrack  // Green for completed
-        GoalLifecycleStatus.CANCELLED -> "Cancelled" to GoalAtRisk
-        GoalLifecycleStatus.DELETED -> "Deleted" to GoalBehind
+internal fun GoalLifecycleStatusBadge(status: GoalLifecycleStatus) {
+    val financial = DesignSystemColors.financial
+    val (label, color, icon) = when (status) {
+        GoalLifecycleStatus.ACTIVE -> Triple("Active", financial.information, Icons.Default.Flag)
+        GoalLifecycleStatus.FINISHED -> Triple("Finished", financial.success, Icons.Default.CheckCircle)
+        GoalLifecycleStatus.CANCELLED -> Triple("Cancelled", financial.error, Icons.Default.Cancel)
+        GoalLifecycleStatus.DELETED -> Triple("Deleted", financial.warning, Icons.Default.Delete)
     }
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = color.copy(alpha = 0.15f)
-        )
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.xxs)
-        )
+    Card(colors = CardDefaults.cardColors(containerColor = DesignSystemColors.statusContainer(color))) {
+        Row(
+            modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.xxs),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xxs),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(IconSize.small))
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = color)
+        }
     }
 }
 

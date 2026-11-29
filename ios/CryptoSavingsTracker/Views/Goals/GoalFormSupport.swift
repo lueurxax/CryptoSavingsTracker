@@ -8,18 +8,20 @@
 import SwiftUI
 
 struct GoalFormInlineError: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let message: String
 
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.caption)
-                .foregroundStyle(AccessibleColors.error)
+                .foregroundStyle(DesignSystemColors.error(colorScheme))
                 .padding(.top, 1)
 
             Text(message)
                 .font(.caption)
-                .foregroundStyle(AccessibleColors.error)
+                .foregroundStyle(DesignSystemColors.error(colorScheme))
                 .multilineTextAlignment(.leading)
 
             Spacer(minLength: 0)
@@ -29,6 +31,8 @@ struct GoalFormInlineError: View {
 }
 
 struct GoalFormBottomActionBar: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let validationIssues: [String]
     let saveErrorMessage: String?
     let isSaving: Bool
@@ -44,12 +48,12 @@ struct GoalFormBottomActionBar: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "exclamationmark.octagon.fill")
-                            .foregroundStyle(AccessibleColors.error)
+                            .foregroundStyle(DesignSystemColors.error(colorScheme))
                             .padding(.top, 1)
 
                         Text(saveErrorMessage)
                             .font(.subheadline)
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                             .multilineTextAlignment(.leading)
                     }
 
@@ -58,29 +62,23 @@ struct GoalFormBottomActionBar: View {
                             onRetry()
                         }
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AccessibleColors.primaryInteractive)
+                        .foregroundStyle(DesignSystemColors.link(colorScheme))
                         .accessibilityIdentifier("goalFormRetryButton")
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(AccessibleColors.errorBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .designSystemCard(.groupedFields)
                 .accessibilityIdentifier("goalFormSaveError")
             } else if !validationIssues.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Review this goal")
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AccessibleColors.error)
+                        .foregroundStyle(DesignSystemColors.error(colorScheme))
 
                     ForEach(validationIssues, id: \.self) { issue in
                         GoalFormInlineError(message: issue)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12)
-                .background(AccessibleColors.errorBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .designSystemCard(.groupedFields)
                 .accessibilityIdentifier("goalFormValidationSummary")
                 .accessibilityValue(focusedFieldIdentifier ?? "none")
             }
@@ -89,30 +87,24 @@ struct GoalFormBottomActionBar: View {
                 HStack(spacing: 8) {
                     if isSaving {
                         ProgressView()
-                            .tint(.white)
+                            .tint(DesignSystemColors.disabledText(colorScheme))
+                            .accessibilityHidden(true)
                     }
 
                     Text(primaryButtonTitle)
-                        .font(.headline)
-                        .fontWeight(.semibold)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(isSaving ? Color.gray : AccessibleColors.primaryInteractive)
-                .foregroundStyle(AccessibleColors.onAccentFill)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
             }
+            .buttonStyle(DesignSystemPrimaryButtonStyle())
             .disabled(isSaving)
             .accessibilityIdentifier(primaryButtonIdentifier)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, DesignSystemLayout.contentInset)
         .padding(.top, 12)
         .padding(.bottom, 8)
-        .background(.regularMaterial)
+        .background(DesignSystemColors.elevatedSurface(colorScheme))
         .overlay(alignment: .top) {
             Divider()
         }
-        .visualElevation(.formFooter)
     }
 }
 

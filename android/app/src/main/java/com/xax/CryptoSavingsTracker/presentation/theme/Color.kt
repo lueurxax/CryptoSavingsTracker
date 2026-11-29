@@ -1,65 +1,80 @@
 package com.xax.CryptoSavingsTracker.presentation.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 
-// Primary colors - matching iOS app's accessible color palette
-val Primary = Color(0xFF0066CC) // Accessible blue
-val PrimaryVariant = Color(0xFF004C99)
-val OnPrimary = Color.White
+internal val AmberAction = Color(0xFFF5A623)
+internal val OnAmberAction = Color(0xFF1A0F00)
+internal val LightCanvas = Color(0xFFFAFBFD)
+internal val LightCard = Color.White
+internal val LightGroupedSurface = Color(0xFFF4F6FA)
+internal val LightInk = Color(0xFF0A0F1F)
+internal val LightSupportingInk = Color(0xFF50586A)
+internal val LightLink = Color(0xFF0052F5)
+internal val DarkCanvas = Color(0xFF0A0F1F)
+internal val DarkCard = Color(0xFF121A2E)
+internal val DarkGroupedSurface = Color(0xFF1B2540)
+internal val DarkInk = Color.White
+internal val DarkSupportingInk = Color(0xFFCBD3E4)
+internal val DarkLink = Color(0xFF78AFFF)
 
-val Secondary = Color(0xFF00875A) // Green for positive/gains
-val SecondaryVariant = Color(0xFF006644)
-val OnSecondary = Color.White
+@Immutable
+internal data class FinancialPalette(
+    val success: Color,
+    val warning: Color,
+    val error: Color,
+    val information: Color,
+    val amountEmphasis: Color,
+    val tintAlpha: Float
+) {
+    fun tint(foreground: Color): Color = foreground.copy(alpha = tintAlpha)
+}
 
-// Background colors
-val Background = Color(0xFFFAFAFA)
-val Surface = Color.White
-val OnBackground = Color(0xFF1A1A1A)
-val OnSurface = Color(0xFF1A1A1A)
-val SecondaryText = Color(0xFF4A4A4A)
+internal fun financialPalette(darkTheme: Boolean): FinancialPalette =
+    if (darkTheme) DarkFinancialPalette else LightFinancialPalette
 
-// Dark theme colors
-val PrimaryDark = Color(0xFF66B3FF)
-val PrimaryVariantDark = Color(0xFF3399FF)
-val OnPrimaryDark = Color(0xFF003366)
+private val LightFinancialPalette = FinancialPalette(
+    success = Color(0xFF006B47),
+    warning = Color(0xFFA24200),
+    error = Color(0xFFB00020),
+    information = Color(0xFF0057B8),
+    amountEmphasis = Color(0xFF704100),
+    tintAlpha = 0.10f
+)
 
-val SecondaryDark = Color(0xFF66D9A3)
-val SecondaryVariantDark = Color(0xFF33CC80)
-val OnSecondaryDark = Color(0xFF003322)
+private val DarkFinancialPalette = FinancialPalette(
+    success = Color(0xFF66D9A3),
+    warning = Color(0xFFFFBA70),
+    error = Color(0xFFFF837A),
+    information = DarkLink,
+    amountEmphasis = Color(0xFFFFD884),
+    tintAlpha = 0.18f
+)
 
-val BackgroundDark = Color(0xFF121212)
-val SurfaceDark = Color(0xFF1E1E1E)
-val OnBackgroundDark = Color(0xFFE6E6E6)
-val OnSurfaceDark = Color(0xFFE6E6E6)
-val SecondaryTextDark = Color(0xFFD8D8DD)
+internal val LocalDesignSystemDarkTheme = staticCompositionLocalOf<Boolean?> { null }
 
-// Status colors (accessible)
-val PositiveGreen = Color(0xFF00875A)
-val NegativeRed = Color(0xFFCC0000)
-val WarningOrange = Color(0xFFB84D00) // Darkened from #CC6600 for WCAG AA contrast
-val InfoBlue = Color(0xFF0066CC)
+internal object DesignSystemColors {
+    val financial: FinancialPalette
+        @Composable get() = financialPalette(LocalDesignSystemDarkTheme.current ?: isSystemInDarkTheme())
 
-// Goal progress colors
-val GoalOnTrack = Color(0xFF00875A)
-val GoalBehind = Color(0xFFB84D00) // Darkened from #CC6600 for WCAG AA contrast
-val GoalAtRisk = Color(0xFFCC0000)
-val GoalCompleted = Color(0xFF0066CC)
+    @Composable
+    fun statusContainer(foreground: Color): Color =
+        financial.tint(foreground).compositeOver(MaterialTheme.colorScheme.surface)
 
-// Crypto-specific colors (for asset type indicators)
+    @Composable
+    fun progressTrack(): Color =
+        if (LocalDesignSystemDarkTheme.current ?: isSystemInDarkTheme()) DarkProgressTrack else LightProgressTrack
+}
+
+private val LightProgressTrack = Color(0xFFCDD4E2)
+private val DarkProgressTrack = Color(0xFF35425E)
+
+// Network identity colors for asset icons.
 val BitcoinOrange = Color(0xFFF7931A)
 val EthereumBlue = Color(0xFF627EEA)
 val StablecoinGreen = Color(0xFF26A17B)
-val AltcoinPurple = Color(0xFF8B5CF6)
-
-// Transaction colors
-val DepositGreen = Color(0xFF00875A)
-val WithdrawalRed = Color(0xFFCC0000)
-
-// Accessible status colors (WCAG AA compliant)
-val AccessibleGreen = Color(0xFF00875A)
-val AccessibleRed = Color(0xFFCC0000)
-val AccessibleYellow = Color(0xFFB84D00) // Darkened from #CC6600 for better contrast (5.4:1)
-val AccessibleBlue = Color(0xFF0066CC)
-val AccessibleGreenDark = SecondaryDark
-val AccessibleRedDark = Color(0xFFFF7366)
-val AccessibleYellowDark = Color(0xFFFFBD40)

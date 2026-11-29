@@ -214,9 +214,7 @@ struct GoalDashboardScreen: View {
             case .addContribution:
                 AddTransactionView(asset: asset, suggestedGoalID: goal.id)
             case .reviewActivity:
-                NavigationStack {
-                    TransactionHistoryView(asset: asset)
-                }
+                TransactionHistorySheet(asset: asset)
             case .rebalanceAllocations:
                 AssetSharingView(asset: asset, currentGoalId: goal.id)
             }

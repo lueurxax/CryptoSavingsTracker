@@ -25,16 +25,19 @@ struct CashOperationHistorySheet: View {
                             review = conflict
                         } label: {
                             Label("Compare entries", systemImage: "exclamationmark.triangle")
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
-                        .frame(minHeight: 44)
-                        .designSystemCard(.groupedFields)
+                        .designSystemSecondaryButton()
                     }
                     if ledger.unavailable {
-                        Text("Cash operations are temporarily unavailable.").foregroundStyle(.secondary)
+                        Label("Cash operations are temporarily unavailable.", systemImage: "exclamationmark.circle")
+                            .foregroundStyle(DesignSystemColors.warning(scheme))
+                            .designSystemCard(.groupedFields)
                     } else if !ledger.pending.isEmpty {
                         Label("Sync pending", systemImage: "arrow.trianglehead.clockwise")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.info(scheme))
                     }
                     if entries.isEmpty, ledger.conflicts.isEmpty, ledger.pending.isEmpty, !ledger.unavailable {
                         ContentUnavailableView("No cash operations", systemImage: "tray")
@@ -76,7 +79,7 @@ struct CashOperationHistorySheet: View {
             Text(title(entry)).font(.headline)
             Text(entry.movementDate ?? entry.cashDate ?? entry.recordedAt, format: .dateTime.day().month().year())
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(scheme))
             if let settings = entry.planSettings {
                 AdaptiveSummaryRow(label: "Plan through", value: settings.through.formatted(date: .abbreviated, time: .omitted))
                 AdaptiveSummaryRow(label: "Planned spending", value: CashFlowText.format(settings.spending, currencyCode: settings.currency, locale: locale))
@@ -98,10 +101,14 @@ struct CashOperationHistorySheet: View {
                 AdaptiveSummaryRow(label: "Expected cash", value: amountText(expected, assetID: cashAssetID))
             }
             if editable && entry.kind == .exchange {
-                Button(entry.status == .awaitingCash ? "Enter cash received" : "Edit entry") {
+                Button {
                     route = .exchange(assetID: entry.subjectAssetID, operationID: entry.operationID)
+                } label: {
+                    Text(entry.status == .awaitingCash ? "Enter cash received" : "Edit entry")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .frame(minHeight: 44)
+                .designSystemSecondaryButton()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

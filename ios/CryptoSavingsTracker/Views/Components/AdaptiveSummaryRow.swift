@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct AdaptiveSummaryRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     static let minimumHorizontalSpacing: CGFloat = 12
     static let compactWidth: CGFloat = 320
     static let compactLabelFraction: CGFloat = 0.5
@@ -9,6 +11,7 @@ struct AdaptiveSummaryRow: View {
     let value: String
     var valueLineLimit: Int?
     var valueTruncationMode: Text.TruncationMode = .tail
+    var highlightsAmount = false
 
     private var compactLabelLimit: CGFloat {
         Self.compactWidth * Self.compactLabelFraction
@@ -26,7 +29,7 @@ struct AdaptiveSummaryRow: View {
     private var horizontalRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: Self.minimumHorizontalSpacing) {
             Text(label)
-                .foregroundStyle(AccessibleColors.primaryText)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: compactLabelLimit, alignment: .leading)
 
@@ -40,7 +43,7 @@ struct AdaptiveSummaryRow: View {
     private var verticalRow: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .foregroundStyle(AccessibleColors.primaryText)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                 .fixedSize(horizontal: false, vertical: true)
 
             valueText
@@ -50,17 +53,23 @@ struct AdaptiveSummaryRow: View {
     }
 
     private var valueText: some View {
-        Text(value)
-            .font(.callout)
-            #if os(macOS)
-            .fontWeight(.medium)
-            .monospacedDigit()
-            .foregroundStyle(AccessibleColors.primaryText)
-            #else
-            .foregroundStyle(AccessibleColors.secondaryText)
-            #endif
-            .lineLimit(valueLineLimit)
-            .truncationMode(valueTruncationMode)
-            .fixedSize(horizontal: false, vertical: true)
+        Group {
+            if highlightsAmount {
+                Text(value).designSystemAmount(.callout.weight(.semibold))
+            } else {
+                Text(value)
+                    .font(.callout)
+                    #if os(macOS)
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    #else
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    #endif
+            }
+        }
+        .lineLimit(valueLineLimit)
+        .truncationMode(valueTruncationMode)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

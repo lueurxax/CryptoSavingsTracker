@@ -10,23 +10,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.ExecutionGoalProgress
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 
 @Composable
 internal fun GoalProgressCard(
@@ -46,9 +46,9 @@ internal fun GoalProgressCard(
         return
     }
     val progressPercent = goal.progressPercent
-    val progressColor = if (isFulfilled) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary
+    val progressColor = if (isFulfilled) DesignSystemColors.financial.success else DesignSystemColors.financial.information
     val backgroundColor = if (isFulfilled) {
-        Color(0xFF4CAF50).copy(alpha = 0.1f)
+        DesignSystemColors.statusContainer(DesignSystemColors.financial.success)
     } else {
         MaterialTheme.colorScheme.surfaceVariant
     }
@@ -74,7 +74,7 @@ internal fun GoalProgressCard(
                     Icon(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = "Fulfilled",
-                        tint = Color(0xFF4CAF50),
+                        tint = DesignSystemColors.financial.success,
                         modifier = Modifier.size(20.dp)
                     )
                 } else {
@@ -96,7 +96,7 @@ internal fun GoalProgressCard(
                     .fillMaxWidth()
                     .semantics { contentDescription = "${goal.snapshot.goalName} progress: ${progressPercent.toInt()} percent complete" },
                 color = progressColor,
-                trackColor = if (isFulfilled) Color(0xFF4CAF50).copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface
+                trackColor = DesignSystemColors.progressTrack()
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -130,7 +130,7 @@ internal fun GoalProgressCard(
 
             if (!isFulfilled && remainingToClose > 0 && onAddToCloseMonth != null) {
                 Spacer(modifier = Modifier.height(8.dp))
-                Button(
+                OutlinedButton(
                     onClick = { onAddToCloseMonth(goal) },
                     modifier = Modifier.fillMaxWidth()
                 ) {

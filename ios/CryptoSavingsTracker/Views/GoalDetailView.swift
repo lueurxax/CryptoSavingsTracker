@@ -9,35 +9,21 @@ import SwiftUI
 import SwiftData
 import Foundation
 
-private enum GoalDetailAppearance {
-    #if os(macOS)
-    static var secondary: Color { .secondary }
-    static var link: Color { .accentColor }
-    #else
-    static var secondary: Color { AccessibleColors.secondaryText }
-    static var link: Color { AccessibleColors.primaryInteractive }
-    #endif
-}
-
 private extension View {
     @ViewBuilder
-    func goalDetailListSurface() -> some View {
-        #if os(macOS)
-        listStyle(.inset)
+    func goalDetailListSurface(_ scheme: ColorScheme) -> some View {
+        self
+            #if os(macOS)
+            .listStyle(.inset)
+            #else
+            .listStyle(.insetGrouped)
+            #endif
             .scrollContentBackground(.hidden)
-            .background(SystemBackgrounds.base)
-        #else
-        listStyle(.insetGrouped)
-        #endif
+            .background(DesignSystemColors.canvas(scheme))
     }
 
-    @ViewBuilder
-    func goalDetailRowSurface() -> some View {
-        #if os(macOS)
-        listRowBackground(AccessibleColors.surfaceSubtle)
-        #else
-        self
-        #endif
+    func goalDetailRowSurface(_ scheme: ColorScheme) -> some View {
+        listRowBackground(DesignSystemColors.card(scheme))
     }
 }
 
@@ -54,6 +40,7 @@ enum GoalDetailDestructiveActionPolicy {
 }
 
 struct GoalDetailView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.modelContext) private var modelContext
     let goal: Goal
 
@@ -142,31 +129,36 @@ struct GoalDetailView: View {
                 linkSection
             }
         }
-        .goalDetailListSurface()
+        .goalDetailListSurface(colorScheme)
+        .tint(DesignSystemColors.link(colorScheme))
         .navigationTitle(goal.name)
     }
 
     private func finishedGoalSummarySection(content: FinishedGoalFundingContent) -> some View {
         Section("Goal Summary") {
-            summaryRow(label: "Target", value: currencyAmount(goal.targetAmount))
-            summaryRow(label: "Status", value: "Finished")
-            switch content {
-            case .snapshot(let presentation):
-                summaryRow(
-                    label: "Completed",
-                    value: presentation.completedAt.formatted(date: .abbreviated, time: .omitted)
-                )
-            case .pendingReview:
-                summaryRow(label: "Completed", value: "Pending funding history review")
+            VStack(alignment: .leading, spacing: DesignSystemSpacing.row) {
+                summaryRow(label: "Target", value: currencyAmount(goal.targetAmount), highlightsAmount: true)
+                summaryRow(label: "Status", value: "Finished")
+                switch content {
+                case .snapshot(let presentation):
+                    summaryRow(
+                        label: "Completed",
+                        value: presentation.completedAt.formatted(date: .abbreviated, time: .omitted)
+                    )
+                case .pendingReview:
+                    summaryRow(label: "Completed", value: "Pending funding history review")
+                }
             }
+            .designSystemCard(.featured)
+            .listRowBackground(Color.clear)
         }
     }
 
     private var descriptionSection: some View {
         Section("Notes") {
             Text(goal.goalDescription ?? "")
-                .foregroundStyle(AccessibleColors.primaryText)
-                .goalDetailRowSurface()
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                .goalDetailRowSurface(colorScheme)
         }
     }
 
@@ -177,8 +169,8 @@ struct GoalDetailView: View {
                 Link(destination: url) {
                     Label(url.host ?? linkString, systemImage: "link")
                 }
-                .foregroundStyle(GoalDetailAppearance.link)
-                .goalDetailRowSurface()
+                .foregroundStyle(DesignSystemColors.link(colorScheme))
+                .goalDetailRowSurface(colorScheme)
             }
         }
     }
@@ -251,9 +243,8 @@ struct GoalDetailView: View {
     }
 
     @ViewBuilder
-    private func summaryRow(label: String, value: String) -> some View {
-        AdaptiveSummaryRow(label: label, value: value)
-            .goalDetailRowSurface()
+    private func summaryRow(label: String, value: String, highlightsAmount: Bool = false) -> some View {
+        AdaptiveSummaryRow(label: label, value: value, highlightsAmount: highlightsAmount)
     }
 
     private func deleteGoal() {
@@ -380,36 +371,42 @@ private struct ActiveGoalDetailContent: View {
 
     private var goalSummarySection: some View {
         Section("Goal Summary") {
-            summaryRow(label: "Target", value: currencyAmount(goal.targetAmount))
-            summaryRow(label: "Current", value: currencyAmount(goalViewModel.currentTotal))
-            summaryRow(
-                label: "Progress",
-                value: "\(Int((goalViewModel.progress * 100).rounded()))%"
-            )
-            .accessibilityIdentifier("goalSummaryProgress")
-            summaryRow(
-                label: "Deadline",
-                value: "\(goal.deadline.formatted(date: .abbreviated, time: .omitted)) (\(goal.daysRemaining) days remaining)"
-            )
-            summaryRow(label: "Suggested deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
+            VStack(alignment: .leading, spacing: DesignSystemSpacing.row) {
+                summaryRow(label: "Target", value: currencyAmount(goal.targetAmount))
+                summaryRow(label: "Current", value: currencyAmount(goalViewModel.currentTotal), highlightsAmount: true)
+                summaryRow(
+                    label: "Progress",
+                    value: "\(Int((goalViewModel.progress * 100).rounded()))%"
+                )
+                .accessibilityIdentifier("goalSummaryProgress")
+                DesignSystemLinearProgress(progress: goalViewModel.progress, accessibilityLabel: Text("Goal progress"))
+                    .accessibilityHidden(true)
+                summaryRow(
+                    label: "Deadline",
+                    value: "\(goal.deadline.formatted(date: .abbreviated, time: .omitted))"
+                        + " (\(goal.daysRemaining) days remaining)"
+                )
+                summaryRow(label: "Suggested deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
 
-            VStack(alignment: .leading, spacing: 4) {
-                Button { Task { await refreshBalances() } } label: {
-                    Label(goalViewModel.isLoading ? "Refreshing balances…" : "Refresh balances",
-                          systemImage: "arrow.clockwise")
-                }
-                .disabled(goalViewModel.isLoading)
-                .buttonStyle(.borderless)
-                .tint(DesignSystemColors.link(colorScheme))
-                .platformTouchTarget()
+                VStack(alignment: .leading, spacing: 4) {
+                    Button { Task { await refreshBalances() } } label: {
+                        Label(goalViewModel.isLoading ? "Refreshing balances…" : "Refresh balances",
+                              systemImage: "arrow.clockwise")
+                    }
+                    .disabled(goalViewModel.isLoading)
+                    .buttonStyle(.borderless)
+                    .tint(DesignSystemColors.link(colorScheme))
+                    .platformTouchTarget()
 
-                if let lastRefresh {
-                    Text("Updated \(lastRefresh, format: .relative(presentation: .named))")
-                        .font(.footnote)
-                        .foregroundStyle(GoalDetailAppearance.secondary)
+                    if let lastRefresh {
+                        Text("Updated \(lastRefresh, format: .relative(presentation: .named))")
+                            .font(.footnote)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    }
                 }
             }
-            .goalDetailRowSurface()
+            .designSystemCard(.featured)
+            .listRowBackground(Color.clear)
 
             if let balanceRefreshError = goalViewModel.balanceRefreshError {
                 ErrorBannerView(
@@ -417,7 +414,7 @@ private struct ActiveGoalDetailContent: View {
                     onRetry: { await refreshBalances() },
                     onDismiss: { goalViewModel.balanceRefreshError = nil }
                 )
-                .goalDetailRowSurface()
+                .goalDetailRowSurface(colorScheme)
             }
         }
     }
@@ -429,13 +426,13 @@ private struct ActiveGoalDetailContent: View {
                     Text("No assets added").font(.headline)
                     Text("Add an asset to start tracking real progress toward this goal.")
                         .font(.subheadline)
-                        .foregroundStyle(GoalDetailAppearance.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Button("Add Asset") { showingAddAsset = true }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
                         .accessibilityIdentifier("addAssetButton")
                 }
                 .padding(.vertical, 8)
-                .goalDetailRowSurface()
+                .goalDetailRowSurface(colorScheme)
             } else {
                 ForEach(assets) { asset in
                     VStack(alignment: .leading, spacing: 4) {
@@ -476,10 +473,10 @@ private struct ActiveGoalDetailContent: View {
                         } else if asset.isCrypto {
                             Button("\(asset.currency.uppercased()) transaction history") { historyAsset = asset }
                                 .platformTouchTarget()
-                                .goalDetailRowSurface()
+                                .goalDetailRowSurface(colorScheme)
                         }
                     }
-                    .goalDetailRowSurface()
+                    .goalDetailRowSurface(colorScheme)
                 }
                 .onDelete(perform: deleteAssets)
                 #if !os(macOS)
@@ -488,7 +485,7 @@ private struct ActiveGoalDetailContent: View {
 
                 Button("Add Asset") { showingAddAsset = true }
                     .accessibilityIdentifier("addAssetButton")
-                    .goalDetailRowSurface()
+                    .goalDetailRowSurface(colorScheme)
             }
         }
     }
@@ -500,26 +497,26 @@ private struct ActiveGoalDetailContent: View {
                     Text("No transactions yet").font(.headline)
                     Text("Record a deposit when you add funds toward this goal.")
                         .font(.subheadline)
-                        .foregroundStyle(GoalDetailAppearance.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Button { presentAddTransaction() } label: {
                         Label(hasAssets ? "Add Transaction" : "Add Asset First", systemImage: "plus.circle")
                     }
-                    .buttonStyle(.bordered)
+                    .designSystemSecondaryButton()
                     .accessibilityIdentifier("goalDetailAddTransactionButton")
                 }
                 .padding(.vertical, 8)
                 .accessibilityIdentifier("goalDetailZeroTransactions")
-                .goalDetailRowSurface()
+                .goalDetailRowSurface(colorScheme)
             } else {
                 ForEach(transactions) { transaction in
                     transactionRow(transaction)
-                        .goalDetailRowSurface()
+                        .goalDetailRowSurface(colorScheme)
                 }
                 Button { presentAddTransaction() } label: {
                     Label("Add Transaction", systemImage: "plus.circle")
                 }
                 .accessibilityIdentifier("goalDetailAddTransactionButton")
-                .goalDetailRowSurface()
+                .goalDetailRowSurface(colorScheme)
             }
         }
     }
@@ -527,8 +524,8 @@ private struct ActiveGoalDetailContent: View {
     private var descriptionSection: some View {
         Section("Notes") {
             Text(goal.goalDescription ?? "")
-                .foregroundStyle(AccessibleColors.primaryText)
-                .goalDetailRowSurface()
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                .goalDetailRowSurface(colorScheme)
         }
     }
 
@@ -539,8 +536,8 @@ private struct ActiveGoalDetailContent: View {
                 Link(destination: url) {
                     Label(url.host ?? linkString, systemImage: "link")
                 }
-                .foregroundStyle(GoalDetailAppearance.link)
-                .goalDetailRowSurface()
+                .foregroundStyle(DesignSystemColors.link(colorScheme))
+                .goalDetailRowSurface(colorScheme)
             }
         }
     }
@@ -589,10 +586,7 @@ private struct ActiveGoalDetailContent: View {
                 CashPaymentProtectionSheet(asset: $0, goal: goal)
             }
             .sheet(item: $historyAsset) { asset in
-                NavigationStack { TransactionHistoryView(asset: asset) }
-                #if os(macOS)
-                .frame(minWidth: 510, minHeight: 480)
-                #endif
+                TransactionHistorySheet(asset: asset)
             }
             // NAV-MOD: MOD-01
             .sheet(item: $selectedAssetForAddTransaction) { asset in
@@ -608,6 +602,9 @@ private struct ActiveGoalDetailContent: View {
                     onSelect: selectTransactionAsset,
                     onCancel: { showingTransactionAssetPicker = false }
                 )
+                #if os(macOS)
+                    .frame(minWidth: 400, minHeight: 300)
+                #endif
             }
     }
 
@@ -665,14 +662,15 @@ private struct ActiveGoalDetailContent: View {
                     Label("Exchange in progress", systemImage: "clock")
                 }
                 .platformTouchTarget()
-                .goalDetailRowSurface()
+                .goalDetailRowSurface(colorScheme)
             }
             activeAssetsSection(assets: assets, ledger: ledger)
             transactionsSection(transactions: transactions, hasAssets: !assets.isEmpty)
             if let description = goal.goalDescription, !description.isEmpty { descriptionSection }
             if let linkString = goal.link, !linkString.isEmpty { linkSection }
         }
-        .goalDetailListSurface()
+        .goalDetailListSurface(colorScheme)
+        .tint(DesignSystemColors.link(colorScheme))
         .navigationTitle(goal.name)
     }
 
@@ -729,9 +727,8 @@ private struct ActiveGoalDetailContent: View {
     }
 
     @ViewBuilder
-    private func summaryRow(label: String, value: String) -> some View {
-        AdaptiveSummaryRow(label: label, value: value)
-            .goalDetailRowSurface()
+    private func summaryRow(label: String, value: String, highlightsAmount: Bool = false) -> some View {
+        AdaptiveSummaryRow(label: label, value: value, highlightsAmount: highlightsAmount)
     }
 
     private func transactionRow(_ transaction: Transaction) -> some View {
@@ -833,6 +830,8 @@ private struct ActiveGoalDetailContent: View {
 }
 
 private struct GoalTransactionAssetPicker: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let assets: [Asset]
     let onSelect: (Asset) -> Void
     let onCancel: () -> Void
@@ -848,11 +847,14 @@ private struct GoalTransactionAssetPicker: View {
                         Spacer()
                         Text("\((asset.transactions ?? []).count) transactions")
                             .font(.footnote)
-                            .foregroundStyle(GoalDetailAppearance.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
                 .accessibilityIdentifier("goalDetailTransactionAsset-\(asset.currency)")
+                .goalDetailRowSurface(colorScheme)
             }
+            .goalDetailListSurface(colorScheme)
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Choose Asset")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

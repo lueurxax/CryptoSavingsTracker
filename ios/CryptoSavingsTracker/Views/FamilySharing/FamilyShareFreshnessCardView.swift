@@ -7,7 +7,9 @@ import SwiftUI
 struct FamilyShareFreshnessCardView: View {
     let label: FamilyShareFreshnessLabel
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var isLastSharedExpanded: Bool = false
     @State private var isRatesExpanded: Bool = false
@@ -22,7 +24,7 @@ struct FamilyShareFreshnessCardView: View {
             Text("Freshness")
                 .font(.subheadline)
                 .fontWeight(.semibold)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
             if !isAccessibilitySize {
                 Divider()
@@ -49,16 +51,14 @@ struct FamilyShareFreshnessCardView: View {
                 Divider()
                 HStack {
                     Image(systemName: "info.circle")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     Text("Why is this stale?")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
             }
         }
-        .padding()
-        .background(SystemBackgrounds.secondaryGrouped)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .designSystemCard()
         .accessibilityIdentifier("sharedGoalDetailFreshnessCard")
         .accessibilityAddTraits(isAccessibilitySize ? .isButton : [])
         .accessibilityValue(Text(accessibilityExpansionValue))
@@ -66,7 +66,7 @@ struct FamilyShareFreshnessCardView: View {
         .accessibilityAction {
             handleCardAccessibilityToggle()
         }
-        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .contentShape(Rectangle())
         .onTapGesture {
             handleCardAccessibilityToggle()
         }
@@ -100,7 +100,7 @@ struct FamilyShareFreshnessCardView: View {
             } else {
                 Text("Rates as of — (same as shared update)")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .accessibilityIdentifier("sharedGoalDetailFreshnessRatesSameAsShared")
             }
         }
@@ -129,7 +129,7 @@ struct FamilyShareFreshnessCardView: View {
             if isAccessibilitySize && isExpanded.wrappedValue {
                 Text(exactTimestamp(date))
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .accessibilityIdentifier("\(identifier)-timestamp")
             }
         }
@@ -142,19 +142,20 @@ struct FamilyShareFreshnessCardView: View {
         HStack {
             Text(title)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             Spacer()
             Text(provenancePrimaryText(for: date))
                 .font(.caption)
-                .foregroundStyle(.primary)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                 .multilineTextAlignment(.trailing)
 
             if isAccessibilitySize {
                 Image(systemName: isExpanded ? "chevron.down" : chevronCollapsedIcon)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
         }
+        .frame(minHeight: isAccessibilitySize ? 44 : nil)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
@@ -172,10 +173,10 @@ struct FamilyShareFreshnessCardView: View {
 
     private var tierColor: Color {
         switch label.tier {
-        case .active, .recentlyStale: return .secondary
-        case .stale: return AccessibleColors.warning
-        case .materiallyOutdated, .temporarilyUnavailable: return AccessibleColors.error
-        case .removedOrNoLongerShared: return .secondary
+        case .active, .recentlyStale: return DesignSystemColors.secondaryText(colorScheme)
+        case .stale: return DesignSystemColors.warning(colorScheme)
+        case .materiallyOutdated, .temporarilyUnavailable: return DesignSystemColors.error(colorScheme)
+        case .removedOrNoLongerShared: return DesignSystemColors.secondaryText(colorScheme)
         }
     }
 
@@ -228,7 +229,7 @@ struct FamilyShareFreshnessCardView: View {
 
     private func toggleExpansion(_ binding: Binding<Bool>) {
         guard isAccessibilitySize else { return }
-        withAnimation(.easeInOut(duration: 0.2)) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
             binding.wrappedValue.toggle()
         }
     }

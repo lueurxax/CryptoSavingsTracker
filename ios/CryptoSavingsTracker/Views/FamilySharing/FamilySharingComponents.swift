@@ -8,14 +8,14 @@ import SwiftUI
 struct FamilySharingCard<Content: View>: View {
     let title: String?
     let systemImage: String?
-    let tint: Color
+    let tint: Color?
     let content: Content
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     init(
         title: String? = nil,
         systemImage: String? = nil,
-        tint: Color = AccessibleColors.primaryInteractive,
+        tint: Color? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
@@ -30,29 +30,20 @@ struct FamilySharingCard<Content: View>: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     if let systemImage {
                         Image(systemName: systemImage)
-                            .foregroundStyle(tint)
+                            .foregroundStyle(tint ?? DesignSystemColors.info(colorScheme))
+                            .accessibilityHidden(true)
                     }
                     Text(title)
                         .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 0)
                 }
             }
 
             content
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.dashboardCardCornerRadius)
-                .fill(
-                    reduceTransparency
-                        ? AnyShapeStyle(SystemBackgrounds.secondary)
-                        : VisualComponentTokens.dashboardCardPrimaryFill
-                )
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: VisualComponentTokens.dashboardCardCornerRadius)
-                .stroke(VisualComponentTokens.dashboardCardStroke, lineWidth: 1)
-        )
+        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+        .designSystemCard()
     }
 }
 
@@ -60,20 +51,19 @@ struct FamilySharingBadge: View {
     let text: String
     let systemImage: String
     let tint: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Label {
             Text(text)
                 .font(.caption2.weight(.semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: systemImage)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
-        .background(reduceTransparency ? SystemBackgrounds.secondary : tint.opacity(0.10))
+        .background(DesignSystemColors.card(colorScheme))
         .foregroundStyle(tint)
         .clipShape(Capsule())
         .accessibilityElement(children: .combine)
@@ -86,7 +76,7 @@ struct FamilySharingStateBanner: View {
     let subtitle: String
     let systemImage: String
     let tint: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -100,18 +90,13 @@ struct FamilySharingStateBanner: View {
                     .font(.headline)
                 Text(subtitle)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
 
             Spacer(minLength: 0)
         }
-        .padding(14)
-        .background(reduceTransparency ? SystemBackgrounds.secondary : tint.opacity(0.10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(tint.opacity(0.22), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+        .designSystemCard()
         .accessibilityElement(children: .combine)
     }
 }
@@ -121,6 +106,7 @@ struct FamilySharingSectionHeader: View {
     let subtitle: String?
     let tint: Color
     var showsAccentIndicator: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -140,7 +126,7 @@ struct FamilySharingSectionHeader: View {
             if let subtitle {
                 Text(subtitle)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
         }
         .padding(.horizontal, 4)
@@ -181,25 +167,22 @@ enum FamilyShareIdentityDisplay {
 struct FamilyShareMetricPill: View {
     let title: String
     let value: String
-    let tint: Color
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var emphasizesAmount = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.caption2)
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.callout.weight(.semibold))
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            if emphasizesAmount {
+                Text(value).designSystemAmount(.title3.weight(.semibold))
+            } else {
+                Text(value).font(.callout.weight(.semibold))
+            }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(reduceTransparency ? SystemBackgrounds.secondary : tint.opacity(0.08))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(tint.opacity(0.14), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -213,7 +196,7 @@ struct FamilySharingStatusChip: View {
     let systemImage: String
     let tint: Color
     var mode: Mode = .full
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
@@ -221,8 +204,7 @@ struct FamilySharingStatusChip: View {
             case .full:
                 Label(text, systemImage: systemImage)
                     .labelStyle(.titleAndIcon)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.9)
+                    .fixedSize(horizontal: false, vertical: true)
             case .iconOnly:
                 Image(systemName: systemImage)
                     .accessibilityLabel(Text(text))
@@ -231,9 +213,9 @@ struct FamilySharingStatusChip: View {
             .font(.caption.weight(.semibold))
             .padding(.horizontal, mode == .full ? 10 : 8)
             .padding(.vertical, 6)
-            .background(reduceTransparency ? SystemBackgrounds.secondary : tint.opacity(0.12))
+            .background(DesignSystemColors.card(colorScheme))
             .foregroundStyle(tint)
             .clipShape(Capsule())
-            .fixedSize(horizontal: true, vertical: true)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }

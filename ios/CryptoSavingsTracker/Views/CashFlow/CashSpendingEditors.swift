@@ -6,6 +6,7 @@ struct CashEditorSheet<Content: View>: View {
     let title: String
     let action: String
     let error: String?
+    var isSaving = false
     let onSave: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -15,16 +16,19 @@ struct CashEditorSheet<Content: View>: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    content().designSystemCard(.groupedFields)
+                VStack(alignment: .leading, spacing: DesignSystemSpacing.section) {
+                    VStack(alignment: .leading, spacing: DesignSystemSpacing.row, content: content)
+                        .designSystemCard(.groupedFields)
                     if let error {
                         Label(error, systemImage: "exclamationmark.circle")
                             .foregroundStyle(DesignSystemColors.error(scheme))
                             .accessibilityAddTraits(.updatesFrequently)
                     }
-                    Button(action, action: onSave).buttonStyle(DesignSystemPrimaryButtonStyle())
+                    Button(action, action: onSave)
+                        .buttonStyle(DesignSystemPrimaryButtonStyle())
+                        .disabled(isSaving)
                 }
-                .padding(20)
+                .padding(DesignSystemLayout.contentInset)
                 .frame(maxWidth: 500)
                 .frame(maxWidth: .infinity)
             }
@@ -34,7 +38,9 @@ struct CashEditorSheet<Content: View>: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
-        #if os(macOS)
+        #if os(iOS)
+        .presentationCornerRadius(DesignSystemLayout.sheetCornerRadius)
+        #elseif os(macOS)
         .frame(minWidth: 440, minHeight: 330)
         #endif
     }

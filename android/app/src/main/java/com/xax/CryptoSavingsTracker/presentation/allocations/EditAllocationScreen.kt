@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -253,6 +254,7 @@ private fun EditAllocationContent(
 
         item {
             Button(
+                colors = VisualComponentDefaults.primaryActionColors(),
                 onClick = onSave,
                 enabled = !isSaving && availableBalance != null,
                 modifier = Modifier.fillMaxWidth()

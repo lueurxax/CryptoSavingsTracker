@@ -20,11 +20,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 
 @Composable
 fun UnallocatedAssetsSection(
@@ -55,19 +55,19 @@ fun UnallocatedAssetsSection(
                 Icon(
                     imageVector = Icons.Default.Warning,
                     contentDescription = null,
-                    tint = Color(0xFFFF9800)
+                    tint = DesignSystemColors.financial.warning
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Unallocated Assets",
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color(0xFFFF9800)
+                    color = DesignSystemColors.financial.warning
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = items.size.toString(),
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color(0xFFFF9800)
+                    color = DesignSystemColors.financial.warning
                 )
             }
 
@@ -122,7 +122,7 @@ private fun UnallocatedAssetCard(
                     Text(
                         text = "• ${item.unallocatedPercentage}% unallocated",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFFFF9800)
+                        color = DesignSystemColors.financial.warning
                     )
                 }
 
@@ -146,7 +146,7 @@ private fun UnallocatedAssetCard(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = null,
-                tint = Color(0xFFFF9800),
+                tint = DesignSystemColors.financial.warning,
                 modifier = Modifier.size(20.dp)
             )
         }

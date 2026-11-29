@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct GoalCompletionSettlementSheet: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     @Bindable var coordinator: GoalCompletionFlowCoordinator
     let onApply: () -> Void
     let onCancel: () -> Void
@@ -20,7 +22,7 @@ struct GoalCompletionSettlementSheet: View {
                 if let errorMessage {
                     Section("Couldn’t Finish Goal") {
                         Text(errorMessage)
-                            .foregroundStyle(AccessibleColors.error)
+                            .foregroundStyle(DesignSystemColors.error(colorScheme))
                         Button("Retry", action: onApply)
                             .disabled(coordinator.phase == .applying)
                             .accessibilityIdentifier("retryGoalCompletionSettlement")
@@ -31,7 +33,7 @@ struct GoalCompletionSettlementSheet: View {
                     ForEach(unresolvedItems) { item in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(amountDescription(for: item))
-                                .font(.headline)
+                                .designSystemAmount(.headline)
                             Picker(
                                 "Settlement",
                                 selection: settlementBinding(for: item.id)
@@ -57,7 +59,7 @@ struct GoalCompletionSettlementSheet: View {
                                 Text(amountDescription(for: item))
                                 Spacer()
                                 Text(settlementDescription(item.automaticSettlement))
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     .multilineTextAlignment(.trailing)
                             }
                         }
@@ -79,6 +81,9 @@ struct GoalCompletionSettlementSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DesignSystemColors.canvas(colorScheme))
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Finish Goal")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -94,6 +99,9 @@ struct GoalCompletionSettlementSheet: View {
             }
             .interactiveDismissDisabled(coordinator.phase == .applying)
         }
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 380)
+        #endif
         .accessibilityIdentifier("goalCompletionSettlementSheet")
     }
 

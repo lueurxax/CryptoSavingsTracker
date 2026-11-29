@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -42,7 +43,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.xax.CryptoSavingsTracker.presentation.navigation.Screen
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
+import com.xax.CryptoSavingsTracker.presentation.theme.withTabularDigits
 import com.patrykandpatrick.vico.compose.cartesian.CartesianChartHost
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberBottom
 import com.patrykandpatrick.vico.compose.cartesian.axis.rememberStart
@@ -102,11 +105,11 @@ fun DashboardScreen(
                             color = MaterialTheme.colorScheme.error
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Button(onClick = viewModel::refresh) {
+                        Button(onClick = viewModel::refresh, colors = VisualComponentDefaults.primaryActionColors()) {
                             Text("Retry")
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Button(onClick = { navController.navigate(Screen.Settings.route) }) {
+                        OutlinedButton(onClick = { navController.navigate(Screen.Settings.route) }) {
                             Text("Open Settings")
                         }
                     }
@@ -136,7 +139,8 @@ fun DashboardScreen(
                                 )
                                 Text(
                                     text = uiState.totalUsd?.let { "$${String.format("%,.2f", it)}" } ?: "—",
-                                    style = MaterialTheme.typography.headlineLarge
+                                    style = MaterialTheme.typography.headlineLarge.withTabularDigits,
+                                    color = DesignSystemColors.financial.amountEmphasis
                                 )
                                 uiState.financialDataIssue?.let { issue ->
                                     Spacer(modifier = Modifier.height(6.dp))
@@ -218,7 +222,7 @@ fun DashboardScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(8.dp))
-                            Button(onClick = { navController.navigate(Screen.AddAsset.route) }) {
+                            Button(onClick = { navController.navigate(Screen.AddAsset.route) }, colors = VisualComponentDefaults.primaryActionColors()) {
                                 Icon(Icons.Default.Add, contentDescription = "Add Asset")
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Add Asset")

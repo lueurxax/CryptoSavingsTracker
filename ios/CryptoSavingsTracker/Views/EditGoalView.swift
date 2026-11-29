@@ -10,6 +10,8 @@ import SwiftData
 import Foundation
 
 struct EditGoalView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     @StateObject private var viewModel: GoalEditViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -181,7 +183,7 @@ struct EditGoalView: View {
                                     Text(viewModel.goal.currency)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 8)
-                                        .background(AccessibleColors.lightBackground)
+                                        .background(DesignSystemColors.elevatedSurface(colorScheme))
                                         .cornerRadius(8)
                                         .font(.body.monospaced())
                                     
@@ -191,9 +193,7 @@ struct EditGoalView: View {
                                         format: .number.precision(.fractionLength(2))
                                     )
                                     .textFieldStyle(.roundedBorder)
-#if os(iOS)
-                                    .keyboardType(.decimalPad)
-#endif
+                                    .designSystemDecimalKeyboard()
                                     .accessibilityLabel("Target amount in \(viewModel.goal.currency)")
                                     .focused($focusedField, equals: .targetAmount)
                                 }
@@ -220,16 +220,16 @@ struct EditGoalView: View {
                                 if !viewModel.goal.allocatedAssets.isEmpty {
                                     HStack {
                                         Image(systemName: "info.circle.fill")
-                                            .foregroundColor(AccessibleColors.warning)
+                                            .foregroundColor(DesignSystemColors.warning(colorScheme))
                                             .font(.caption)
                                         Text("Cannot change start date when transactions exist")
                                             .font(.caption)
-                                            .foregroundColor(.accessibleSecondary)
+                                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                         Spacer()
                                     }
                                     .padding(.vertical, 4)
                                     .padding(.horizontal, 8)
-                                    .background(AccessibleColors.warning.opacity(0.1))
+                                    .background(DesignSystemColors.warning(colorScheme).opacity(0.1))
                                     .cornerRadius(6)
                                 }
                                 
@@ -273,10 +273,10 @@ struct EditGoalView: View {
                         // Days Remaining Display
                         HStack {
                             Image(systemName: "clock")
-                                .foregroundColor(.accessibleSecondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             Text("\(viewModel.goal.daysRemaining) days remaining")
                                 .font(.callout)
-                                .foregroundColor(.accessibleSecondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             Spacer()
                         }
                         .padding(.top, 8)
@@ -299,7 +299,7 @@ struct EditGoalView: View {
                     .padding(.horizontal)
                     .padding(.top, 16)
                 }
-                .scrollContentBackground(.hidden)
+                .background(DesignSystemColors.canvas(colorScheme))
                 .navigationTitle("Edit Goal")
 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -327,7 +327,6 @@ struct EditGoalView: View {
                         )
                         dismiss()
                     }
-                    .foregroundColor(.blue)
                 }
 
 #if !os(iOS)
@@ -352,7 +351,6 @@ struct EditGoalView: View {
                     }
                     .disabled(!viewModel.canSave)
                     .fontWeight(viewModel.canSave ? .semibold : .regular)
-                    .foregroundColor(viewModel.canSave ? .blue : .gray)
                 }
 #endif
                 }
@@ -372,6 +370,10 @@ struct EditGoalView: View {
 #endif
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 400)
+        #endif
+        .tint(DesignSystemColors.link(colorScheme))
         .overlay(alignment: .topLeading) {
             GoalFormUITestHooks(focusedFieldIdentifier: focusedFieldIdentifier)
         }
@@ -573,6 +575,8 @@ struct EditGoalView: View {
 
 // MARK: - Supporting Views
 struct FormSection<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let title: String
     let icon: String
     let content: Content
@@ -588,13 +592,15 @@ struct FormSection<Content: View>: View {
             // Section Header
             HStack {
                 Image(systemName: icon)
-                    .foregroundColor(.accessiblePrimary)
+                    .foregroundStyle(DesignSystemColors.info(colorScheme))
                     .font(.title3)
                     .frame(width: 20)
                 
                 Text(title)
                     .font(.headline)
                     .fontWeight(.semibold)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    .accessibilityAddTraits(.isHeader)
                 
                 Spacer()
             }
@@ -604,11 +610,13 @@ struct FormSection<Content: View>: View {
                 content
             }
         }
-        .padding(.vertical, 8)
+        .designSystemCard(.groupedFields)
     }
 }
 
 struct FormField<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let label: String
     let content: Content
     
@@ -622,7 +630,7 @@ struct FormField<Content: View>: View {
             Text(label)
                 .font(.subheadline)
                 .fontWeight(.medium)
-                .foregroundColor(.primary)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
             
             content
         }
@@ -630,19 +638,21 @@ struct FormField<Content: View>: View {
 }
 
 struct ValidationErrorsView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let errors: [String]
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(AccessibleColors.error)
+                    .foregroundColor(DesignSystemColors.error(colorScheme))
                     .font(.title3)
                 
                 Text("Please fix the following issues:")
                     .font(.subheadline)
                     .fontWeight(.medium)
-                    .foregroundColor(AccessibleColors.error)
+                    .foregroundColor(DesignSystemColors.error(colorScheme))
                 
                 Spacer()
             }
@@ -651,13 +661,13 @@ struct ValidationErrorsView: View {
                 ForEach(errors, id: \.self) { error in
                     HStack(alignment: .top) {
                         Image(systemName: "minus.circle.fill")
-                            .foregroundColor(AccessibleColors.error)
+                            .foregroundColor(DesignSystemColors.error(colorScheme))
                             .font(.caption)
                             .padding(.top, 2)
                         
                         Text(error)
                             .font(.callout)
-                            .foregroundColor(AccessibleColors.error)
+                            .foregroundColor(DesignSystemColors.error(colorScheme))
                             .multilineTextAlignment(.leading)
                         
                         Spacer()
@@ -665,20 +675,20 @@ struct ValidationErrorsView: View {
                 }
             }
         }
-        .padding(16)
-        .background(AccessibleColors.error.opacity(0.1))
-        .cornerRadius(12)
+        .designSystemCard(.groupedFields)
     }
 }
 
 struct ArchiveSection: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let onArchive: () -> Void
     
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Image(systemName: "archivebox")
-                    .foregroundColor(AccessibleColors.warning)
+                    .foregroundColor(DesignSystemColors.warning(colorScheme))
                     .font(.title3)
                 
                 Text("Archive Goal")
@@ -690,19 +700,17 @@ struct ArchiveSection: View {
             
             Text("Archive this goal to remove it from your active goals list. You can restore it anytime from the archived goals section.")
                 .font(.callout)
-                .foregroundColor(.accessibleSecondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 .multilineTextAlignment(.leading)
             
             Button("Archive Goal") {
                 onArchive()
             }
-            .foregroundColor(AccessibleColors.warning)
+            .designSystemSecondaryButton()
             .font(.callout.weight(.medium))
             .accessibilityLabel("Archive this goal")
             .accessibilityHint("Removes goal from active list but keeps all data")
         }
-        .padding(16)
-        .background(AccessibleColors.warning.opacity(0.1))
-        .cornerRadius(12)
+        .designSystemCard(.groupedFields)
     }
 }

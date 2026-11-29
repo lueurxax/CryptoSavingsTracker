@@ -9,6 +9,9 @@ struct FamilyShareParticipantsView: View {
     let participants: [FamilyShareParticipant]
     let onDismiss: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -21,9 +24,11 @@ struct FamilyShareParticipantsView: View {
                         }
                     }
                 }
-                .padding(16)
+                .frame(maxWidth: 620)
+                .padding(DesignSystemLayout.contentInset)
+                .frame(maxWidth: .infinity)
             }
-            .background(SystemBackgrounds.grouped)
+            .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
             .navigationTitle("Participants")
             #if !os(macOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -34,18 +39,29 @@ struct FamilyShareParticipantsView: View {
                 }
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 440, idealWidth: 540, minHeight: 360, idealHeight: 460)
+        #endif
     }
 
     private var emptyState: some View {
         FamilySharingCard(
             title: "No Participants Yet",
             systemImage: "person.3",
-            tint: AccessibleColors.secondaryInteractive
+            tint: DesignSystemColors.info(colorScheme)
         ) {
             Text("Invite a family member to see the read-only shared goals list.")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var participantLayout: AnyLayout {
+        if dynamicTypeSize.isAccessibilitySize {
+            AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        } else {
+            AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         }
     }
 
@@ -53,36 +69,38 @@ struct FamilyShareParticipantsView: View {
         FamilySharingCard(
             title: participant.displayName,
             systemImage: participant.state.systemImage,
-            tint: participant.state.tint
+            tint: participant.state.tint(in: colorScheme)
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 12) {
+                participantLayout {
                     Circle()
-                        .fill(participant.state.tint.opacity(0.15))
+                        .fill(participant.state.tint(in: colorScheme).opacity(0.15))
                         .frame(width: 40, height: 40)
                         .overlay(
                             Text(participant.initials)
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(participant.state.tint)
+                                .foregroundStyle(participant.state.tint(in: colorScheme))
                         )
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text(participant.emailOrAlias ?? "No address available")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         if let lastUpdatedAt = participant.lastUpdatedAt {
                             Text("Updated \(lastUpdatedAt.formatted(date: .abbreviated, time: .shortened))")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
                     }
 
-                    Spacer(minLength: 0)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Spacer(minLength: 0)
+                    }
 
                     FamilySharingStatusChip(
                         text: participant.state.displayTitle,
                         systemImage: participant.state.systemImage,
-                        tint: participant.state.tint
+                        tint: participant.state.tint(in: colorScheme)
                     )
                 }
             }

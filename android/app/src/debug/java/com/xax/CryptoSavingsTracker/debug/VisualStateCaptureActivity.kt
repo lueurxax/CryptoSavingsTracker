@@ -29,11 +29,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleBlue
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleGreen
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleRed
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleYellow
 import com.xax.CryptoSavingsTracker.presentation.theme.CryptoSavingsTrackerTheme
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 import com.xax.CryptoSavingsTracker.presentation.theme.Elevation
 
 private enum class VisualState(val raw: String) {
@@ -253,15 +250,16 @@ private fun StateFooter(state: VisualState, tint: Color) {
     }
 }
 
+@Composable
 private fun stateTint(state: VisualState): Color {
     return when (state) {
-        VisualState.Error -> AccessibleRed
-        VisualState.Stale -> AccessibleYellow
-        VisualState.Recovery -> AccessibleGreen
-        VisualState.Pressed -> AccessibleBlue
-        VisualState.Loading -> AccessibleBlue
+        VisualState.Error -> DesignSystemColors.financial.error
+        VisualState.Stale -> DesignSystemColors.financial.warning
+        VisualState.Recovery -> DesignSystemColors.financial.success
+        VisualState.Pressed -> DesignSystemColors.financial.information
+        VisualState.Loading -> DesignSystemColors.financial.information
         VisualState.Disabled -> Color(0xFF9E9E9E)
         VisualState.Empty -> Color(0xFF757575)
-        VisualState.Default -> AccessibleBlue
+        VisualState.Default -> DesignSystemColors.financial.information
     }
 }

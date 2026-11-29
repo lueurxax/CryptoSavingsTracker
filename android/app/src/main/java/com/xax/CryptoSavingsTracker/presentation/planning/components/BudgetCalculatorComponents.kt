@@ -54,9 +54,7 @@ import com.xax.CryptoSavingsTracker.domain.model.FeasibilityLevel
 import com.xax.CryptoSavingsTracker.domain.model.FeasibilityResult
 import com.xax.CryptoSavingsTracker.domain.model.InfeasibleGoal
 import com.xax.CryptoSavingsTracker.domain.model.ScheduledGoalBlock
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleGreen
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleRed
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleYellow
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 import java.text.NumberFormat
 import java.util.Currency
@@ -108,7 +106,7 @@ fun BudgetEntryCard(
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Button(onClick = onSetBudget) {
+            Button(onClick = onSetBudget, colors = VisualComponentDefaults.primaryActionColors()) {
                 Text("Set Budget")
             }
         }
@@ -247,7 +245,7 @@ fun BudgetNoticeCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onPrimaryAction) {
+                Button(onClick = onPrimaryAction, colors = VisualComponentDefaults.primaryActionColors()) {
                     Text(primaryActionLabel)
                 }
                 if (secondaryActionLabel != null && onSecondaryAction != null) {
@@ -560,7 +558,7 @@ fun BudgetCalculatorDialog(
                                                 Icon(
                                                     imageVector = Icons.Default.CheckCircle,
                                                     contentDescription = null,
-                                                    tint = AccessibleGreen,
+                                                    tint = DesignSystemColors.financial.success,
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                             }
@@ -634,7 +632,7 @@ fun BudgetCalculatorDialog(
                 Text(
                     text = "Resolve budget shortfall to save",
                     style = MaterialTheme.typography.labelSmall,
-                    color = AccessibleYellow,
+                    color = DesignSystemColors.financial.warning,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
@@ -676,6 +674,7 @@ fun BudgetCalculatorDialog(
                     Text("Cancel")
                 }
                 Button(
+                    colors = VisualComponentDefaults.primaryActionColors(),
                     onClick = {
                         val amount = parsedAmount ?: 0.0
                         if (amount > 0) onApply(amount, selectedCurrency)
@@ -834,8 +833,8 @@ private fun TimelineBar(
 private fun timelineColor(index: Int): Color {
     val palette = listOf(
         MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
-        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f),
-        MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f),
+        DesignSystemColors.financial.success.copy(alpha = 0.6f),
+        DesignSystemColors.financial.warning.copy(alpha = 0.6f),
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
     )
     return palette[index % palette.size]
@@ -851,10 +850,11 @@ private fun feasibilityIcon(level: FeasibilityLevel) = when (level) {
     FeasibilityLevel.CRITICAL -> Icons.Default.Cancel
 }
 
+@Composable
 private fun feasibilityColor(level: FeasibilityLevel): Color = when (level) {
-    FeasibilityLevel.ACHIEVABLE -> AccessibleGreen
-    FeasibilityLevel.AT_RISK -> AccessibleYellow
-    FeasibilityLevel.CRITICAL -> AccessibleRed
+    FeasibilityLevel.ACHIEVABLE -> DesignSystemColors.financial.success
+    FeasibilityLevel.AT_RISK -> DesignSystemColors.financial.warning
+    FeasibilityLevel.CRITICAL -> DesignSystemColors.financial.error
 }
 
 private fun suggestionIcon(suggestion: FeasibilitySuggestion) = when (suggestion) {
@@ -963,13 +963,13 @@ fun GoalPaymentScheduleSheet(
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
                                     contentDescription = null,
-                                    tint = AccessibleGreen,
+                                    tint = DesignSystemColors.financial.success,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     text = "Completes",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = AccessibleGreen
+                                    color = DesignSystemColors.financial.success
                                 )
                             }
                         }
@@ -1096,10 +1096,10 @@ private fun PaymentScheduleRow(
                         Text(
                             text = "Complete",
                             style = MaterialTheme.typography.labelSmall,
-                            color = AccessibleGreen,
+                            color = DesignSystemColors.financial.success,
                             modifier = Modifier
                                 .background(
-                                    color = AccessibleGreen.copy(alpha = 0.1f),
+                                    color = DesignSystemColors.statusContainer(DesignSystemColors.financial.success),
                                     shape = RoundedCornerShape(4.dp)
                                 )
                                 .padding(horizontal = 6.dp, vertical = 2.dp)

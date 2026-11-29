@@ -34,12 +34,12 @@ enum FamilyShareParticipantState: String, CaseIterable, Identifiable, Codable, S
         }
     }
 
-    var tint: Color {
+    func tint(in colorScheme: ColorScheme) -> Color {
         switch self {
-        case .pending: return AccessibleColors.warning
-        case .active: return AccessibleColors.success
-        case .revoked: return AccessibleColors.secondaryInteractive
-        case .failed: return AccessibleColors.error
+        case .pending: return DesignSystemColors.warning(colorScheme)
+        case .active: return DesignSystemColors.success(colorScheme)
+        case .revoked: return DesignSystemColors.info(colorScheme)
+        case .failed: return DesignSystemColors.error(colorScheme)
         }
     }
 }
@@ -79,15 +79,15 @@ enum FamilyShareSurfaceState: String, CaseIterable, Identifiable, Codable, Senda
         }
     }
 
-    var tint: Color {
+    func tint(in colorScheme: ColorScheme) -> Color {
         switch self {
-        case .invitePendingAcceptance: return AccessibleColors.warning
-        case .emptySharedDataset: return AccessibleColors.secondaryInteractive
-        case .active: return AccessibleColors.success
-        case .stale: return AccessibleColors.warning
-        case .temporarilyUnavailable: return AccessibleColors.error
-        case .revoked: return AccessibleColors.secondaryInteractive
-        case .removedOrNoLongerShared: return AccessibleColors.error
+        case .invitePendingAcceptance: return DesignSystemColors.warning(colorScheme)
+        case .emptySharedDataset: return DesignSystemColors.info(colorScheme)
+        case .active: return DesignSystemColors.success(colorScheme)
+        case .stale: return DesignSystemColors.warning(colorScheme)
+        case .temporarilyUnavailable: return DesignSystemColors.error(colorScheme)
+        case .revoked: return DesignSystemColors.info(colorScheme)
+        case .removedOrNoLongerShared: return DesignSystemColors.error(colorScheme)
         }
     }
 
@@ -140,13 +140,13 @@ enum FamilyShareGoalLifecycleState: String, CaseIterable, Codable, Sendable {
         }
     }
 
-    var tint: Color {
+    func tint(in colorScheme: ColorScheme) -> Color {
         switch self {
-        case .current: return AccessibleColors.primaryInteractive
-        case .onTrack: return AccessibleColors.secondaryInteractive
-        case .justStarted: return AccessibleColors.primaryInteractive
-        case .achieved: return AccessibleColors.success
-        case .expired: return AccessibleColors.error
+        case .current: return DesignSystemColors.info(colorScheme)
+        case .onTrack: return DesignSystemColors.success(colorScheme)
+        case .justStarted: return DesignSystemColors.info(colorScheme)
+        case .achieved: return DesignSystemColors.success(colorScheme)
+        case .expired: return DesignSystemColors.error(colorScheme)
         }
     }
 

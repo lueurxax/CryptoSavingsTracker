@@ -41,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -51,8 +50,8 @@ import com.xax.CryptoSavingsTracker.domain.model.Transaction
 import com.xax.CryptoSavingsTracker.domain.model.TransactionSource
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
 import com.xax.CryptoSavingsTracker.presentation.navigation.Screen
-import com.xax.CryptoSavingsTracker.presentation.theme.DepositGreen
-import com.xax.CryptoSavingsTracker.presentation.theme.WithdrawalRed
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,12 +95,16 @@ fun TransactionHistoryScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    navController.navigate(Screen.AddTransaction.createRoute(viewModel.getAssetId()))
+            if (state.transactions.isNotEmpty()) {
+                FloatingActionButton(
+                    containerColor = VisualComponentDefaults.primaryActionContainer,
+                    contentColor = VisualComponentDefaults.primaryActionContent,
+                    onClick = {
+                        navController.navigate(Screen.AddTransaction.createRoute(viewModel.getAssetId()))
+                    }
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Transaction")
                 }
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Transaction")
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -222,8 +225,8 @@ private fun SummaryCard(
                 fontWeight = FontWeight.Bold,
                 color = when {
                     totalBalance == null -> MaterialTheme.colorScheme.error
-                    totalBalance >= 0 -> DepositGreen
-                    else -> WithdrawalRed
+                    totalBalance >= 0 -> DesignSystemColors.financial.success
+                    else -> DesignSystemColors.financial.error
                 }
             )
             balanceIssue?.let { issue ->
@@ -243,7 +246,7 @@ private fun SummaryCard(
                     Icon(
                         Icons.Default.ArrowDownward,
                         contentDescription = null,
-                        tint = DepositGreen,
+                        tint = DesignSystemColors.financial.success,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -255,7 +258,7 @@ private fun SummaryCard(
                     Icon(
                         Icons.Default.ArrowUpward,
                         contentDescription = null,
-                        tint = WithdrawalRed,
+                        tint = DesignSystemColors.financial.error,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -276,7 +279,7 @@ private fun TransactionCard(
     onEdit: () -> Unit
 ) {
     val isDeposit = transaction.isDeposit
-    val amountColor = if (isDeposit) DepositGreen else WithdrawalRed
+    val amountColor = if (isDeposit) DesignSystemColors.financial.success else DesignSystemColors.financial.error
     val icon = if (isDeposit) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward
 
     Card(
@@ -406,6 +409,8 @@ private fun EmptyTransactionsState(onAddTransaction: () -> Unit) {
         )
         Spacer(modifier = Modifier.height(24.dp))
         FloatingActionButton(
+            containerColor = VisualComponentDefaults.primaryActionContainer,
+            contentColor = VisualComponentDefaults.primaryActionContent,
             onClick = onAddTransaction
         ) {
             Row(

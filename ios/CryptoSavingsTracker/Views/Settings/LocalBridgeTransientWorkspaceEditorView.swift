@@ -6,6 +6,7 @@ struct LocalBridgeTransientWorkspaceEditorView: View {
     let onExport: (SnapshotEnvelope) -> Void
     let onDiscard: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @State private var draftText: String
     @State private var validationMessage: String?
@@ -25,57 +26,82 @@ struct LocalBridgeTransientWorkspaceEditorView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("This editor works on an isolated transient snapshot workspace. Saving or exporting here does not mutate the live CloudKit-backed store.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("""
+                        This editor works on an isolated transient snapshot workspace. \
+                        Saving or exporting here does not mutate the live CloudKit-backed store.
+                        """)
+                        .font(.footnote)
+                    Text(artifact.fileURL.path)
+                        .font(.caption2.monospaced())
+                        .textSelection(.enabled)
+                }
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                .designSystemCard()
 
-            Text(artifact.fileURL.path)
-                .font(.caption2.monospaced())
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
+                TextEditor(text: $draftText)
+                    .font(.system(.body, design: .monospaced))
+                    .accessibilityLabel("Bridge workspace JSON")
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 420)
+                    .designSystemCard(.groupedFields)
 
-            TextEditor(text: $draftText)
-                .font(.system(.body, design: .monospaced))
-                .frame(minHeight: 420)
+                if let validationMessage {
+                    Label(validationMessage, systemImage: "exclamationmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(DesignSystemColors.error(colorScheme))
+                }
 
-            if let validationMessage {
-                Text(validationMessage)
-                    .font(.footnote)
-                    .foregroundStyle(AccessibleColors.error)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        actions
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        actions
+                    }
+                }
             }
+            .frame(maxWidth: 760)
+            .padding(DesignSystemLayout.contentInset)
+            .frame(maxWidth: .infinity)
+        }
+        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+        .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
+        .navigationTitle("Bridge Workspace")
+    }
 
-            HStack {
-                Button("Discard Workspace", role: .destructive) {
-                    onDiscard()
-                    dismiss()
-                }
+    @ViewBuilder
+    private var actions: some View {
+        Button("Discard Workspace", role: .destructive) {
+            onDiscard()
+            dismiss()
+        }
+        .buttonStyle(.bordered)
 
-                Spacer()
-
-                Button("Save Workspace") {
-                    do {
-                        onSave(try decodeDraft())
-                        validationMessage = nil
-                    } catch {
-                        validationMessage = error.localizedDescription
-                    }
-                }
-
-                Button("Export Signed Package") {
-                    do {
-                        let snapshot = try decodeDraft()
-                        onExport(snapshot)
-                        validationMessage = nil
-                    } catch {
-                        validationMessage = error.localizedDescription
-                    }
-                }
-                .buttonStyle(.borderedProminent)
+        Button("Save Workspace") {
+            do {
+                onSave(try decodeDraft())
+                validationMessage = nil
+            } catch {
+                validationMessage = error.localizedDescription
             }
         }
-        .padding()
-        .navigationTitle("Bridge Workspace")
+        .designSystemSecondaryButton()
+
+        Button("Export Signed Package") {
+            do {
+                let snapshot = try decodeDraft()
+                onExport(snapshot)
+                validationMessage = nil
+            } catch {
+                validationMessage = error.localizedDescription
+            }
+        }
+        .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
     }
 
     private func decodeDraft() throws -> SnapshotEnvelope {

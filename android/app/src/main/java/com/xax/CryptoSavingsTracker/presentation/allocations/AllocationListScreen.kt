@@ -54,6 +54,7 @@ import com.xax.CryptoSavingsTracker.presentation.navigation.Screen
 import com.xax.CryptoSavingsTracker.presentation.theme.BitcoinOrange
 import com.xax.CryptoSavingsTracker.presentation.theme.EthereumBlue
 import com.xax.CryptoSavingsTracker.presentation.theme.StablecoinGreen
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 import kotlin.math.min
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,6 +88,8 @@ fun AllocationListScreen(
         floatingActionButton = {
             uiState.goal?.let { goal ->
                 FloatingActionButton(
+                    containerColor = VisualComponentDefaults.primaryActionContainer,
+                    contentColor = VisualComponentDefaults.primaryActionContent,
                     onClick = {
                         navController.navigate(Screen.AddAllocation.createRoute(goal.id))
                     }

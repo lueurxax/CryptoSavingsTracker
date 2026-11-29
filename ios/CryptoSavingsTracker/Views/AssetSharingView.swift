@@ -7,6 +7,7 @@ import SwiftUI
 import SwiftData
 
 struct AssetSharingView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Goal.name)
@@ -225,8 +226,10 @@ struct AssetSharingView: View {
                     pendingReviewSection
                     reservedAsSpentSection
                 }
-                .padding(.vertical)
+                .padding(DesignSystemLayout.contentInset)
             }
+            .background(DesignSystemColors.canvas(colorScheme))
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Manage Allocations")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -248,6 +251,9 @@ struct AssetSharingView: View {
                 }
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 480, minHeight: 440)
+        #endif
         .alert("Could not save allocations", isPresented: Binding(
             get: { saveError != nil },
             set: { if !$0 { saveError = nil } }
@@ -296,7 +302,7 @@ struct AssetSharingView: View {
             if let address = asset.address {
                 Text(address)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .monospaced()
@@ -312,28 +318,24 @@ struct AssetSharingView: View {
                 unallocatedChartPercentage: pieData.unallocatedChart
             )
         }
-        .padding()
-        .background(Color.gray.opacity(0.05))
-        .cornerRadius(15)
+        .frame(maxWidth: .infinity)
+        .designSystemCard(.featured)
     }
 
     private var instructionsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("How to allocate this asset:", systemImage: "info.circle.fill")
                 .font(.headline)
-                .foregroundColor(.blue)
+                .foregroundStyle(DesignSystemColors.info(colorScheme))
 
             Text(
                 "Assign fixed amounts in \(asset.currency) to each active goal. "
                     + "The total cannot exceed the available balance."
             )
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.blue.opacity(0.05))
-        .cornerRadius(10)
+        .designSystemCard(.groupedFields)
     }
 
     private var goalsAllocationSection: some View {
@@ -344,12 +346,9 @@ struct AssetSharingView: View {
             if orderedGoals.isEmpty {
                 Text("No goals available. Create a goal first to allocate this asset.")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .italic()
-                    .padding()
-                    .frame(maxWidth: .infinity)
-                    .background(Color.gray.opacity(0.05))
-                    .cornerRadius(10)
+                    .designSystemCard()
             } else {
                 ForEach(orderedGoals) { goal in
                     GoalAllocationCard(
@@ -363,30 +362,25 @@ struct AssetSharingView: View {
                 }
             }
         }
-        .padding(.horizontal)
     }
 
     private var quickActionsSection: some View {
         VStack(spacing: 12) {
-            Button(action: clearAll) {
+            Button(role: .destructive, action: clearAll) {
                 Label("Clear Active Allocations", systemImage: "xmark.circle")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
-            .tint(.red)
+            .tint(DesignSystemColors.error(colorScheme))
         }
-        .padding(.horizontal)
     }
 
     private var overAllocationWarning: some View {
         Label(overAllocationWarningText, systemImage: "exclamationmark.triangle.fill")
             .font(.caption)
-            .foregroundColor(.red)
-            .padding()
-            .background(AccessibleColors.error.opacity(0.1))
-            .cornerRadius(10)
-            .padding(.horizontal)
-    }
+            .foregroundStyle(DesignSystemColors.error(colorScheme))
+            .designSystemCard(.groupedFields)
+        }
 
     private var overAllocationWarningText: String {
         switch editorWarning {
@@ -408,15 +402,13 @@ struct AssetSharingView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Pending review", systemImage: "exclamationmark.triangle.fill")
                     .font(.headline)
-                    .foregroundStyle(AccessibleColors.error)
+                    .foregroundStyle(DesignSystemColors.error(colorScheme))
 
                 Text(
                     "\(formattedAllocationAmount(breakdown.pendingReviewAmount)) "
                         + "\(asset.currency) affected"
                 )
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
+                    .designSystemAmount(.subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
 
                 Text(
@@ -424,14 +416,14 @@ struct AssetSharingView: View {
                         + "of each affected goal has been reviewed."
                 )
                     .font(.caption)
-                    .foregroundStyle(AccessibleColors.secondaryText)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
 
                 Button(action: reviewFinishedAllocations) {
                     Label("Review finished allocations", systemImage: "checklist")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(DesignSystemPrimaryButtonStyle())
                 .accessibilityIdentifier("reviewFinishedAllocations")
 
                 VStack(spacing: 8) {
@@ -442,17 +434,12 @@ struct AssetSharingView: View {
                                 .fontWeight(.medium)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text("\(formattedAllocationAmount(entry.amount)) \(asset.currency)")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .monospacedDigit()
+                                .designSystemAmount(.subheadline.weight(.semibold))
                             Text("Finished · Decision required")
                                 .font(.caption2)
-                                .foregroundStyle(AccessibleColors.secondaryText)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.gray.opacity(0.05))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .designSystemCard()
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier(
                             "pendingReviewAllocation-\(entry.goalID.uuidString)-"
@@ -461,11 +448,8 @@ struct AssetSharingView: View {
                     }
                 }
             }
-            .padding()
-            .background(AccessibleColors.errorBackground.opacity(0.5))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal)
-            .accessibilityIdentifier("pendingReviewAllocationsSection")
+            .designSystemCard(.groupedFields)
+                .accessibilityIdentifier("pendingReviewAllocationsSection")
         }
     }
 
@@ -475,15 +459,13 @@ struct AssetSharingView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Reserved as spent", systemImage: "lock.fill")
                     .font(.headline)
-                    .foregroundStyle(AccessibleColors.warning)
+                    .foregroundStyle(DesignSystemColors.warning(colorScheme))
 
                 Text(
                     "\(formattedAllocationAmount(breakdown.finishedReservedAmount)) "
                         + "\(asset.currency) reserved"
                 )
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
+                    .designSystemAmount(.subheadline.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
 
                 Text(
@@ -491,7 +473,7 @@ struct AssetSharingView: View {
                         + "remain unavailable for new allocations."
                 )
                     .font(.caption)
-                    .foregroundStyle(AccessibleColors.secondaryText)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
 
                 VStack(spacing: 8) {
@@ -502,17 +484,12 @@ struct AssetSharingView: View {
                                 .fontWeight(.medium)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text("\(formattedAllocationAmount(entry.amount)) \(asset.currency)")
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .monospacedDigit()
+                                .designSystemAmount(.subheadline.weight(.semibold))
                             Text("Finished · Read-only")
                                 .font(.caption2)
-                                .foregroundStyle(AccessibleColors.secondaryText)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.gray.opacity(0.05))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .designSystemCard()
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier(
                             "reservedAsSpentAllocation-\(entry.goalID.uuidString)-"
@@ -521,11 +498,8 @@ struct AssetSharingView: View {
                     }
                 }
             }
-            .padding()
-            .background(AccessibleColors.warningBackground.opacity(0.5))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal)
-            .accessibilityIdentifier("reservedAsSpentAllocationsSection")
+            .designSystemCard(.groupedFields)
+                .accessibilityIdentifier("reservedAsSpentAllocationsSection")
         }
     }
 

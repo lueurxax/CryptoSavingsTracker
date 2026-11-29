@@ -3,6 +3,7 @@ package com.xax.CryptoSavingsTracker.presentation.dashboard
 import android.provider.Settings
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -55,7 +57,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
 import com.xax.CryptoSavingsTracker.presentation.navigation.Screen
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
+import com.xax.CryptoSavingsTracker.presentation.theme.withTabularDigits
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -319,7 +323,7 @@ private fun ErrorView(
             text = message,
             color = MaterialTheme.colorScheme.error
         )
-        Button(onClick = onRetry) {
+        Button(onClick = onRetry, colors = VisualComponentDefaults.primaryActionColors()) {
             Text("Retry")
         }
     }
@@ -374,7 +378,12 @@ private fun SnapshotModule(
                 isCrypto = false
             )
 
-            Text("$funded of $target", fontWeight = FontWeight.SemiBold)
+            Text(
+                text = "$funded of $target",
+                style = MaterialTheme.typography.titleLarge.withTabularDigits,
+                fontWeight = FontWeight.SemiBold,
+                color = DesignSystemColors.financial.amountEmphasis
+            )
             Text(
                 text = "Remaining: $remaining",
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -405,6 +414,7 @@ private fun NextActionModule(
     Spacer(modifier = Modifier.height(8.dp))
 
     Button(
+        colors = VisualComponentDefaults.primaryActionColors(),
         onClick = onPrimaryTapped,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -585,13 +595,13 @@ private fun AllocationModule(
             if (allocation.overAllocated) {
                 Text(
                     text = "Some assets are over-allocated.",
-                    color = VisualComponentDefaults.statusWarningColor(),
+                    color = DesignSystemColors.financial.warning,
                     fontWeight = FontWeight.SemiBold
                 )
             } else if ((allocation.concentrationRatio ?: 0.0) > 0.7) {
                 Text(
                     text = "Allocation is concentrated in a single asset.",
-                    color = VisualComponentDefaults.statusWarningColor()
+                    color = DesignSystemColors.financial.warning
                 )
             } else {
                 Text(
@@ -641,7 +651,7 @@ private fun UtilitiesModule(
 
         GoalDashboardModuleState.READY -> {
             utilities.actions.forEach { action ->
-                Button(
+                OutlinedButton(
                     onClick = { onAction(action.id) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -676,31 +686,30 @@ private fun ForecastExplainabilityRows(
 
 @Composable
 private fun StatusChip(status: GoalDashboardRiskStatus) {
-    val iconToken: String
     val text: String
     val color: Color
     val accessibilityLabel: String
     val icon = when (status) {
         GoalDashboardRiskStatus.ON_TRACK -> {
-            iconToken = "checkmark.circle.fill"
+            // iOS counterpart: checkmark.circle.fill
             text = "On Track"
-            color = VisualComponentDefaults.statusSuccessColor()
+            color = DesignSystemColors.financial.success
             accessibilityLabel = "On track: current pace can reach deadline"
             Icons.Default.CheckCircle
         }
 
         GoalDashboardRiskStatus.AT_RISK -> {
-            iconToken = "exclamationmark.triangle.fill"
+            // iOS counterpart: exclamationmark.triangle.fill
             text = "At Risk"
-            color = VisualComponentDefaults.statusWarningColor()
+            color = DesignSystemColors.financial.warning
             accessibilityLabel = "At risk: current pace may miss deadline"
             Icons.Default.Warning
         }
 
         GoalDashboardRiskStatus.OFF_TRACK -> {
-            iconToken = "xmark.octagon.fill"
+            // iOS counterpart: xmark.octagon.fill
             text = "Off Track"
-            color = VisualComponentDefaults.statusErrorColor()
+            color = DesignSystemColors.financial.error
             accessibilityLabel = "Off track: current pace will miss deadline"
             Icons.Default.Error
         }
@@ -712,6 +721,8 @@ private fun StatusChip(status: GoalDashboardRiskStatus) {
         modifier = Modifier
             .semantics { contentDescription = accessibilityLabel }
             .testTag("goal_dashboard.status_chip.${status.wireId}")
+            .background(DesignSystemColors.statusContainer(color), MaterialTheme.shapes.small)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
         Icon(
             imageVector = icon,
@@ -722,11 +733,6 @@ private fun StatusChip(status: GoalDashboardRiskStatus) {
             text = text,
             color = color,
             fontWeight = FontWeight.SemiBold
-        )
-        Text(
-            text = iconToken,
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.Transparent
         )
     }
 }

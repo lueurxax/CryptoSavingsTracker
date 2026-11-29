@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 
 @Composable
 fun EmptyState(
@@ -57,7 +58,7 @@ fun EmptyState(
 
         if (actionLabel != null && onAction != null) {
             Spacer(modifier = Modifier.height(24.dp))
-            Button(onClick = onAction) {
+            Button(onClick = onAction, colors = VisualComponentDefaults.primaryActionColors()) {
                 Text(actionLabel)
             }
         }

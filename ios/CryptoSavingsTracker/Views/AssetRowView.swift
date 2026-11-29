@@ -76,7 +76,6 @@ struct AssetRowView: View {
     @State private var onChainTransactions: [TatumTransaction] = []
     @State private var transactionSyncError: String?
     @State private var isRefreshing = false
-    @State private var hoveredTransactionId: UUID? = nil
     @State private var showingAddTransaction = false
     @State private var showingAllocationView = false
     @State private var exchangeRates: [String: Double] = [:]
@@ -169,121 +168,8 @@ struct AssetRowView: View {
             // Expanded Content
             if isExpanded {
                 VStack(alignment: .leading, spacing: 12) {
-                    // Action Buttons
-                    #if os(macOS)
-                    desktopAssetActions
-                    #else
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            // Add Transaction Button
-                            Button(action: {
-                                showingAddTransaction = true
-                            }) {
-                                VStack(spacing: 4) {
-                                    Image(systemName: "plus.circle.fill")
-                                        .font(.title3)
-                                        .foregroundColor(.blue)
-                                    Text("Add")
-                                        .font(.caption2)
-                                        .foregroundColor(.primary)
-                                }
-                                .frame(width: 60, height: 50)
-                                .background(Color.blue.opacity(0.1))
-                                .cornerRadius(10)
-                            }
-                            .accessibilityIdentifier("addTransactionButton")
-                            .buttonStyle(PlainButtonStyle())
-                            
-                            // Manage Allocations Button
-                            Button(action: {
-                                showingAllocationView = true
-                            }) {
-                                VStack(spacing: 4) {
-                                    Image(systemName: "chart.pie.fill")
-                                        .font(.title3)
-                                        .foregroundColor(.purple)
-                                    Text("Allocate")
-                                        .font(.caption2)
-                                        .foregroundColor(.primary)
-                                }
-                                .frame(width: 60, height: 50)
-                                .background(Color.purple.opacity(0.1))
-                                .cornerRadius(10)
-                            }
-                            .accessibilityIdentifier("manageAllocationButton")
-                            .buttonStyle(PlainButtonStyle())
+                    assetActions
 
-                            if let goal, unallocatedAmountForAllocationUI > 0.0000001 {
-                                Button(action: {
-                                    allocateAllUnallocated(to: goal)
-                                }) {
-                                    VStack(spacing: 4) {
-                                        Image(systemName: "arrow.down.right.circle.fill")
-                                            .font(.title3)
-                                            .foregroundColor(.mint)
-                                        Text("All")
-                                            .font(.caption2)
-                                            .foregroundColor(.primary)
-                                    }
-                                    .frame(width: 60, height: 50)
-                                    .background(Color.mint.opacity(0.12))
-                                    .cornerRadius(10)
-                                }
-                                .accessibilityIdentifier("allocateAllUnallocatedButton")
-                                .buttonStyle(PlainButtonStyle())
-                            }
-                            
-                            if hasOnChainAddress {
-                                // Update Transactions Button
-                                Button(action: {
-                                    Task {
-                                        await fetchOnChainTransactions(
-                                            address: safeAssetAddress!,
-                                            chainId: safeAssetChainId!,
-                                            forceRefresh: true
-                                        )
-                                    }
-                                }) {
-                                    VStack(spacing: 4) {
-                                        Image(systemName: "arrow.triangle.2.circlepath")
-                                            .font(.title3)
-                                            .foregroundColor(.orange)
-                                        Text("Refresh")
-                                            .font(.caption2)
-                                            .foregroundColor(.primary)
-                                    }
-                                    .frame(width: 60, height: 50)
-                                    .background(AccessibleColors.warning.opacity(0.1))
-                                    .cornerRadius(10)
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
-                            
-                            Spacer()
-                            
-                            if let onDelete = onDelete {
-                                // Delete Button
-                                Button(action: onDelete) {
-                                    VStack(spacing: 4) {
-                                        Image(systemName: "trash.fill")
-                                            .font(.title3)
-                                            .foregroundColor(.red)
-                                        Text("Delete")
-                                            .font(.caption2)
-                                            .foregroundColor(.primary)
-                                    }
-                                    .frame(width: 60, height: 50)
-                                    .background(AccessibleColors.error.opacity(0.1))
-                                    .cornerRadius(10)
-                                }
-                                .buttonStyle(PlainButtonStyle())
-                            }
-                        }
-                    }
-                    .padding(.horizontal)
-                    .padding(.top, 8)
-                    #endif
-                    
                     Divider()
                     
                     // Transactions List
@@ -291,17 +177,17 @@ struct AssetRowView: View {
                         Text("Recent Transactions")
                             .font(.caption)
                             .fontWeight(.semibold)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             .padding(.horizontal)
 
                         if let transactionSyncError {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("Transaction history could not be updated. Retained history is still shown.")
                                     .font(.caption)
-                                    .foregroundStyle(AccessibleColors.error)
+                                    .foregroundStyle(DesignSystemColors.error(colorScheme))
                                 Text(transactionSyncError)
                                     .font(.caption2)
-                                    .foregroundStyle(AccessibleColors.secondaryText)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     .lineLimit(2)
                                 Button("Retry") {
                                     guard
@@ -325,7 +211,7 @@ struct AssetRowView: View {
                         if assetTransactions.isEmpty && onChainTransactions.isEmpty {
                             Text("No transactions yet")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 .italic()
                                 .padding()
                                 .frame(maxWidth: .infinity)
@@ -339,25 +225,27 @@ struct AssetRowView: View {
                                                 HStack {
                                                     Text("\(transaction.amount >= 0 ? "+" : "")\(transaction.amount, specifier: "%.6f")")
                                                         .font(.system(.caption, design: .monospaced))
-                                                        .foregroundColor(transaction.amount >= 0 ? .green : .red)
+                                                        .foregroundStyle(transaction.amount >= 0
+                                                            ? DesignSystemColors.success(colorScheme)
+                                                            : DesignSystemColors.error(colorScheme))
                                                     
                                                     Text("Manual")
                                                         .font(.caption2)
                                                         .padding(.horizontal, 4)
                                                         .padding(.vertical, 1)
-                                                        .background(Color.blue.opacity(0.1))
-                                                        .foregroundColor(.blue)
+                                                        .background(DesignSystemColors.info(colorScheme).opacity(0.1))
+                                                        .foregroundStyle(DesignSystemColors.info(colorScheme))
                                                         .cornerRadius(4)
                                                 }
                                                 
                                                 Text(transaction.date, format: .dateTime.day().month().year())
                                                     .font(.caption2)
-                                                    .foregroundColor(.secondary)
+                                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                                 
                                                 if let comment = transaction.comment, !comment.isEmpty {
                                                     Text(comment)
                                                         .font(.caption2)
-                                                        .foregroundColor(.secondary)
+                                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                                         .italic()
                                                         .lineLimit(1)
                                                 }
@@ -365,23 +253,23 @@ struct AssetRowView: View {
                                             
                                             Spacer()
                                             
-                                            Button(action: {
+                                            Button(role: .destructive) {
                                                 deleteTransaction(transaction)
-                                            }) {
-                                                Image(systemName: "trash")
+                                            } label: {
+                                                Label("Delete transaction", systemImage: "trash")
+                                                    .labelStyle(.iconOnly)
                                                     .font(.caption)
-                                                    .foregroundColor(.red.opacity(0.7))
                                             }
-                                            .buttonStyle(PlainButtonStyle())
-                                            .onHover { hovering in
-                                                hoveredTransactionId = hovering ? transaction.id : nil
-                                            }
-                                            .opacity(hoveredTransactionId == transaction.id ? 1 : 0.5)
+                                            .buttonStyle(.borderless)
+                                            .tint(DesignSystemColors.error(colorScheme))
+                                            .platformTouchTarget()
                                         }
                                         .padding(.horizontal)
                                         .padding(.vertical, 4)
-                                        .background(Color.gray.opacity(0.02))
-                                        .cornerRadius(6)
+                                        .background(
+                                            DesignSystemColors.elevatedSurface(colorScheme),
+                                            in: RoundedRectangle(cornerRadius: 6)
+                                        )
                                     }
                                 }
                                 .padding(.horizontal, 8)
@@ -393,7 +281,7 @@ struct AssetRowView: View {
                                     Text("On-chain")
                                         .font(.caption2)
                                         .fontWeight(.medium)
-                                        .foregroundColor(.orange)
+                                        .foregroundStyle(DesignSystemColors.info(colorScheme))
                                         .padding(.horizontal)
                                         .padding(.top, 4)
                                     
@@ -404,20 +292,22 @@ struct AssetRowView: View {
                                                     let amount = Double(tx.amount ?? "0") ?? 0
                                                     Text("\(amount >= 0 ? "+" : "")\(amount, specifier: "%.6f")")
                                                         .font(.system(.caption, design: .monospaced))
-                                                        .foregroundColor(amount >= 0 ? .green : .red)
+                                                        .foregroundStyle(amount >= 0
+                                                            ? DesignSystemColors.success(colorScheme)
+                                                            : DesignSystemColors.error(colorScheme))
                                                     
                                                     Text("On-chain")
                                                         .font(.caption2)
                                                         .padding(.horizontal, 4)
                                                         .padding(.vertical, 1)
-                                                        .background(AccessibleColors.warning.opacity(0.1))
-                                                        .foregroundColor(.orange)
+                                                        .background(DesignSystemColors.info(colorScheme).opacity(0.1))
+                                                        .foregroundStyle(DesignSystemColors.info(colorScheme))
                                                         .cornerRadius(4)
                                                 }
                                                 
                                                 Text(tx.date, format: .dateTime.day().month().year())
                                                     .font(.caption2)
-                                                    .foregroundColor(.secondary)
+                                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                             }
                                             
                                             Spacer()
@@ -432,9 +322,8 @@ struct AssetRowView: View {
                     }
                     .padding(.bottom, 8)
                 }
-                .background(Color.gray.opacity(0.02))
-                .cornerRadius(8)
-                .padding(.top, 4)
+                .designSystemCard(.groupedFields)
+                .padding(.top, DesignSystemSpacing.compact)
             }
         }
         .task {
@@ -470,24 +359,40 @@ struct AssetRowView: View {
         }
     }
 
-    #if os(macOS)
-    private var desktopAssetActions: some View {
+    private var assetActions: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Button { showingAddTransaction = true } label: {
+                    #if os(macOS)
                     Label("Add Transaction", systemImage: "plus")
+                    #else
+                    Label("Add", systemImage: "plus")
+                    #endif
                 }
+                .designSystemSecondaryButton()
+                .accessibilityLabel("Add Transaction")
                 .accessibilityIdentifier("addTransactionButton")
 
                 Button { showingAllocationView = true } label: {
-                    Label("Allocate", systemImage: "chart.pie")
+                    Label {
+                        Text("Allocate")
+                    } icon: {
+                        Image(systemName: "chart.pie")
+                    }
                 }
+                .designSystemSecondaryButton()
                 .accessibilityIdentifier("manageAllocationButton")
 
                 if let goal, unallocatedAmountForAllocationUI > 0.0000001 {
                     Button { allocateAllUnallocated(to: goal) } label: {
+                        #if os(macOS)
                         Label("Allocate All", systemImage: "arrow.down.right")
+                        #else
+                        Label("All", systemImage: "arrow.down.right")
+                        #endif
                     }
+                    .designSystemSecondaryButton()
+                    .accessibilityLabel("Allocate All")
                     .accessibilityIdentifier("allocateAllUnallocatedButton")
                 }
 
@@ -497,25 +402,36 @@ struct AssetRowView: View {
                             await fetchOnChainTransactions(address: address, chainId: chainID, forceRefresh: true)
                         }
                     } label: {
+                        #if os(macOS)
                         Label("Refresh History", systemImage: "arrow.clockwise")
+                        #else
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                        #endif
                     }
+                    .designSystemSecondaryButton()
+                    .accessibilityLabel("Refresh History")
+                    #if os(macOS)
                     .disabled(isLoadingTransactions || isRefreshing)
+                    #endif
                 }
 
                 if let onDelete {
                     Button(role: .destructive, action: onDelete) {
                         Label("Delete", systemImage: "trash")
                     }
+                    .buttonStyle(.bordered)
+                    .tint(DesignSystemColors.error(colorScheme))
+                    .platformTouchTarget()
                 }
             }
-            .buttonStyle(.bordered)
+            #if os(macOS)
             .controlSize(.small)
+            #endif
             .padding(.vertical, 2)
         }
         .padding(.horizontal)
         .padding(.top, 8)
     }
-    #endif
 
     private func allocateAllUnallocated(to goal: Goal) {
         performMutation(.allocateAll(goal))

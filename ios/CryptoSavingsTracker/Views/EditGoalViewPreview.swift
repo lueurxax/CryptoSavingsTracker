@@ -96,6 +96,8 @@ struct CustomizationSection: View {
 
 // MARK: - Emoji Picker Field
 struct EmojiPickerField: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     @ObservedObject var viewModel: GoalEditViewModel
     
     var body: some View {
@@ -108,14 +110,14 @@ struct EmojiPickerField: View {
                     Text(emoji)
                         .font(.largeTitle)
                         .frame(width: 60, height: 60)
-                        .background(Color.gray.opacity(0.1))
+                        .background(DesignSystemColors.elevatedSurface(colorScheme))
                         .cornerRadius(12)
                 } else {
                     Image(systemName: "face.smiling")
                         .font(.largeTitle)
-                        .foregroundColor(.accessibleSecondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .frame(width: 60, height: 60)
-                        .background(Color.gray.opacity(0.1))
+                        .background(DesignSystemColors.elevatedSurface(colorScheme))
                         .cornerRadius(12)
                 }
             }
@@ -124,7 +126,7 @@ struct EmojiPickerField: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Tap to select emoji")
                     .font(.caption)
-                    .foregroundColor(.accessibleSecondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 
                 if let suggestion = Goal.suggestEmoji(for: viewModel.goal.name) {
                     Button(action: {
@@ -137,7 +139,7 @@ struct EmojiPickerField: View {
                             Text(suggestion)
                                 .font(.body)
                         }
-                        .foregroundColor(.accessiblePrimary)
+                        .foregroundStyle(DesignSystemColors.link(colorScheme))
                     }
                     .buttonStyle(PlainButtonStyle())
                 }
@@ -152,9 +154,9 @@ struct EmojiPickerField: View {
                 }) {
                     Text("Clear")
                         .font(.caption)
-                        .foregroundColor(.accessibleSecondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
-                .buttonStyle(.bordered)
+                .designSystemSecondaryButton()
             }
         }
     }
@@ -162,6 +164,8 @@ struct EmojiPickerField: View {
 
 // MARK: - Description Field
 struct DescriptionField: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     @ObservedObject var viewModel: GoalEditViewModel
     
     var body: some View {
@@ -174,7 +178,7 @@ struct DescriptionField: View {
             .padding(4)
             .overlay(
                 RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.gray.opacity(0.3), lineWidth: 1)
+                    .stroke(DesignSystemColors.surfaceStroke(colorScheme), lineWidth: 1)
             )
             .onChange(of: viewModel.goal.goalDescription ?? "") { _, newValue in
                 if newValue.count > 140 {
@@ -185,20 +189,22 @@ struct DescriptionField: View {
             
             Text("\((viewModel.goal.goalDescription ?? "").count)/140")
                 .font(.caption2)
-                .foregroundColor(.accessibleSecondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
     }
 }
 
 // MARK: - Link Field
 struct LinkField: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     @ObservedObject var viewModel: GoalEditViewModel
     
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Image(systemName: "link")
-                    .foregroundColor(.accessibleSecondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 
                 TextField("https://example.com", text: Binding(
                     get: { viewModel.goal.link ?? "" },
@@ -221,24 +227,30 @@ struct LinkField: View {
             
             Text("Add a link to the product or service you're saving for")
                 .font(.caption2)
-                .foregroundColor(.accessibleSecondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
     }
 }
 
 // MARK: - URL Validation View
 struct URLValidationView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let link: String
     let isValid: Bool
     
     var body: some View {
         HStack {
             Image(systemName: isValid ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundColor(isValid ? AccessibleColors.success : AccessibleColors.warning)
+                .foregroundStyle(isValid
+                    ? DesignSystemColors.success(colorScheme)
+                    : DesignSystemColors.warning(colorScheme))
                 .font(.caption)
             Text(isValid ? "Valid URL" : "Please enter a valid URL")
                 .font(.caption)
-                .foregroundColor(isValid ? AccessibleColors.success : AccessibleColors.warning)
+                .foregroundStyle(isValid
+                    ? DesignSystemColors.success(colorScheme)
+                    : DesignSystemColors.warning(colorScheme))
             Spacer()
         }
     }

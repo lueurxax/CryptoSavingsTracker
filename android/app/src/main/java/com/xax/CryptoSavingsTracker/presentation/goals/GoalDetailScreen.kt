@@ -64,10 +64,7 @@ import com.xax.CryptoSavingsTracker.domain.model.GoalLifecycleStatus
 import com.xax.CryptoSavingsTracker.presentation.navigation.NavigationRuntimeViewModel
 import com.xax.CryptoSavingsTracker.presentation.common.AmountFormatters
 import com.xax.CryptoSavingsTracker.presentation.navigation.Screen
-import com.xax.CryptoSavingsTracker.presentation.theme.GoalAtRisk
-import com.xax.CryptoSavingsTracker.presentation.theme.GoalBehind
-import com.xax.CryptoSavingsTracker.presentation.theme.GoalCompleted
-import com.xax.CryptoSavingsTracker.presentation.theme.GoalOnTrack
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 import com.xax.CryptoSavingsTracker.presentation.theme.IconSize
 import com.xax.CryptoSavingsTracker.presentation.theme.Spacing
 import java.time.format.DateTimeFormatter
@@ -404,10 +401,10 @@ private fun GoalDetailContent(
     val dateFormatter = remember { DateTimeFormatter.ofPattern("MMMM d, yyyy") }
     val daysRemaining = goal.daysRemaining()
     val statusColor = when {
-        goal.lifecycleStatus == GoalLifecycleStatus.FINISHED -> GoalCompleted
-        goal.isOverdue() -> GoalAtRisk
-        daysRemaining < 30 -> GoalBehind
-        else -> GoalOnTrack
+        goal.lifecycleStatus == GoalLifecycleStatus.FINISHED -> DesignSystemColors.financial.success
+        goal.isOverdue() -> DesignSystemColors.financial.error
+        daysRemaining < 30 -> DesignSystemColors.financial.warning
+        else -> DesignSystemColors.financial.success
     }
 
     Column(
@@ -441,7 +438,7 @@ private fun GoalDetailContent(
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold
                 )
-                StatusChip(status = goal.lifecycleStatus)
+                GoalLifecycleStatusBadge(status = goal.lifecycleStatus)
             }
         }
 
@@ -505,7 +502,7 @@ private fun GoalDetailContent(
                                     "${goal.name} progress: $progressPercent percent complete"
                             },
                         color = statusColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        trackColor = DesignSystemColors.progressTrack()
                     )
                     Spacer(modifier = Modifier.height(Spacing.xs))
                     Row(
@@ -674,29 +671,6 @@ private fun GoalDetailContent(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun StatusChip(status: GoalLifecycleStatus) {
-    val (text, color) = when (status) {
-        GoalLifecycleStatus.ACTIVE -> "Active" to GoalCompleted  // Blue to avoid conflict with green progress bars
-        GoalLifecycleStatus.FINISHED -> "Finished" to GoalOnTrack  // Green for completed
-        GoalLifecycleStatus.CANCELLED -> "Cancelled" to GoalAtRisk
-        GoalLifecycleStatus.DELETED -> "Deleted" to GoalBehind
-    }
-
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = color.copy(alpha = 0.15f)
-        )
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            modifier = Modifier.padding(horizontal = Spacing.xs, vertical = Spacing.xxs)
-        )
     }
 }
 

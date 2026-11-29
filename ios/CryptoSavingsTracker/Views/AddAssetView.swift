@@ -17,6 +17,7 @@ private enum AssetKind: String, CaseIterable, Identifiable {
 }
 
 struct AddAssetView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @StateObject private var currencyViewModel = CurrencyViewModel()
@@ -76,7 +77,7 @@ struct AddAssetView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Tracking states you'll see after adding a wallet:")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
             ForEach(BalanceState.CryptoTrackingStatus.allCases, id: \.self) { status in
                 VStack(alignment: .leading, spacing: 2) {
@@ -85,13 +86,13 @@ struct AddAssetView: View {
                         .fontWeight(.semibold)
                     Text(status.addAssetDescription)
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
             }
 
             Text("Wallet addresses are optional and stay read-only once saved for tracking. If a refresh fails, the last successful balance stays visible while the status changes to Needs Attention.")
                 .font(.caption2)
-                .foregroundColor(.secondary)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
     }
     
@@ -116,9 +117,9 @@ struct AddAssetView: View {
                         if let errorMessage = errorMessage {
                             HStack {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundColor(.accessibleStreak)
+                                    .foregroundStyle(DesignSystemColors.error(colorScheme))
                                 Text(errorMessage)
-                                    .foregroundColor(.primary)
+                                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                                 Spacer()
                                 Button("Dismiss") { self.errorMessage = nil }
                                     .font(.caption)
@@ -126,9 +127,8 @@ struct AddAssetView: View {
                                     .contentShape(Rectangle())
                             }
                             .padding(12)
-                            .background(AccessibleColors.streakBackground)
+                            .background(DesignSystemColors.error(colorScheme).opacity(0.09))
                             .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .visualElevation(.assetOption)
                         }
 
                         // MARK: Asset type
@@ -144,7 +144,7 @@ struct AddAssetView: View {
                             if assetKind == .fiat {
                                 Text("Fiat assets are tracked manually and do not use blockchain addresses.")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
                         }
 
@@ -152,12 +152,12 @@ struct AddAssetView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
                                 Text("Currency:")
-                                Text("*").foregroundColor(AccessibleColors.error)
+                                Text("*").foregroundColor(DesignSystemColors.error(colorScheme))
                                 Spacer()
                                 Button(action: { showingHelp = true }) {
                                     Image(systemName: "questionmark.circle")
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                         .frame(minWidth: 44, minHeight: 44)
                                         .contentShape(Rectangle())
                                 }
@@ -168,23 +168,20 @@ struct AddAssetView: View {
                                 }) {
                                     HStack {
                                         Text(currency.isEmpty ? "Select Currency" : currency)
-                                            .foregroundColor(currency.isEmpty ? .secondary : .primary)
+                                            .foregroundStyle(currency.isEmpty
+                                            ? DesignSystemColors.secondaryText(colorScheme)
+                                            : DesignSystemColors.primaryText(colorScheme))
                                         Image(systemName: "chevron.down")
                                             .font(.caption)
-                                            .foregroundColor(.secondary)
+                                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
-                                    .background(.regularMaterial)
-                                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                                    .visualElevation(.assetOption)
                                 }
-                                .buttonStyle(.plain)
+                                .designSystemSecondaryButton()
                             }
                             if showCurrencyError {
                                 Text("Please select a currency")
                                     .font(.caption)
-                                    .foregroundColor(AccessibleColors.error)
+                                    .foregroundColor(DesignSystemColors.error(colorScheme))
                             }
                         }
 
@@ -234,7 +231,7 @@ struct AddAssetView: View {
                                         if showChainError {
                                             Text("Please select a blockchain network")
                                                 .font(.caption)
-                                                .foregroundColor(AccessibleColors.error)
+                                                .foregroundColor(DesignSystemColors.error(colorScheme))
                                         }
                                     }
                                 }
@@ -246,7 +243,7 @@ struct AddAssetView: View {
                         // MARK: Footer note
                         Text("This asset will be tracked against your goal of \(goal.targetAmount, specifier: "%.2f") \(goal.currency).")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                     .padding(.horizontal, 24)
                 }
@@ -270,8 +267,11 @@ struct AddAssetView: View {
                             Text("Save")
                         }
                     }
+                    .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
                     .disabled(!isValidInput || isLoading)
                     .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("saveAssetButton")
+                    .accessibilityLabel(isValidInput ? "Save asset" : "Save disabled: \(validationMessage)")
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
@@ -283,7 +283,7 @@ struct AddAssetView: View {
                     // Search field
                     HStack {
                         Image(systemName: "magnifyingglass")
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         TextField("Search currencies...", text: $currencySearchText)
                             .textFieldStyle(.plain)
                     }
@@ -304,15 +304,15 @@ struct AddAssetView: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(coin.symbol.uppercased())
                                                 .font(.system(.body, design: .monospaced))
-                                                .foregroundColor(.primary)
+                                                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                                             Text(coin.name)
                                                 .font(.caption)
-                                                .foregroundColor(.secondary)
+                                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                         }
                                         Spacer()
                                         if coin.symbol.uppercased() == currency {
                                             Image(systemName: "checkmark")
-                                                .foregroundColor(.accessiblePrimary)
+                                                .foregroundStyle(DesignSystemColors.link(colorScheme))
                                         }
                                     }
                                     .padding(.horizontal, 12)
@@ -320,7 +320,9 @@ struct AddAssetView: View {
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
-                                .background(coin.symbol.uppercased() == currency ? AccessibleColors.primaryInteractiveBackground : Color.clear)
+                                .background(coin.symbol.uppercased() == currency
+                                    ? DesignSystemColors.info(colorScheme).opacity(0.12)
+                                    : Color.clear)
                                 
                                 Divider()
                                     .padding(.leading, 12)
@@ -339,10 +341,10 @@ struct AddAssetView: View {
                         Section {
                             HStack {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundColor(.accessibleStreak)
+                                    .foregroundStyle(DesignSystemColors.error(colorScheme))
                                 VStack(alignment: .leading) {
                                     Text(errorMessage)
-                                        .foregroundColor(.primary)
+                                        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                                     Button("Dismiss") {
                                         self.errorMessage = nil
                                     }
@@ -352,7 +354,7 @@ struct AddAssetView: View {
                             }
                             .padding(.vertical, 8)
                             .padding(.horizontal, 12)
-                            .background(AccessibleColors.streakBackground)
+                            .background(DesignSystemColors.error(colorScheme).opacity(0.09))
                             .cornerRadius(8)
                         }
                         .padding(.horizontal, 4)
@@ -364,7 +366,7 @@ struct AddAssetView: View {
                         Button(action: { showingHelp = true }) {
                             Image(systemName: "questionmark.circle")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 .frame(minWidth: 44, minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -388,7 +390,7 @@ struct AddAssetView: View {
                         if assetKind == .fiat {
                             Text("Fiat assets are tracked manually and do not use blockchain addresses.")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 .accessibilityLabel("Fiat assets are tracked manually and do not use blockchain addresses")
                         }
 
@@ -396,7 +398,7 @@ struct AddAssetView: View {
                             Text("Currency:")
                                 .accessibilityLabel("Currency selection")
                             Text("*")
-                                .foregroundColor(AccessibleColors.error)
+                                .foregroundColor(DesignSystemColors.error(colorScheme))
                                 .accessibilityHidden(true)
                             Spacer()
                             Button(action: { 
@@ -405,10 +407,12 @@ struct AddAssetView: View {
                             }) {
                                 HStack {
                                     Text(currency.isEmpty ? "Select Currency" : currency)
-                                        .foregroundColor(currency.isEmpty ? .secondary : .primary)
+                                        .foregroundStyle(currency.isEmpty
+                                            ? DesignSystemColors.secondaryText(colorScheme)
+                                            : DesignSystemColors.primaryText(colorScheme))
                                     Image(systemName: "chevron.right")
                                         .font(.caption)
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                 }
                             }
                             .accessibilityIdentifier("assetCurrencyButton")
@@ -430,25 +434,26 @@ struct AddAssetView: View {
                         if showCurrencyError {
                             Text("Please select a currency")
                                 .font(.caption)
-                                .foregroundColor(AccessibleColors.error)
+                                .foregroundColor(DesignSystemColors.error(colorScheme))
                                 .accessibilityLabel("Validation error: Please select a currency")
                         }
                     }
                     .padding(.horizontal, 4)
+                    .listRowBackground(DesignSystemColors.card(colorScheme))
                     
                     if assetKind == .crypto {
                         Section(header: HStack {
                             Text("On-Chain Tracking")
                             Text("(Optional)")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             Spacer()
                         }, footer: VStack(alignment: .leading, spacing: 8) {
                             Text("Add a blockchain address to automatically track balance and transactions.")
                             if !address.isEmpty {
                                 Text("Format: \(addressFormatHint)")
                                     .font(.caption)
-                                    .foregroundColor(.secondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
                             trackingStatusGuide
                         }) {
@@ -511,12 +516,13 @@ struct AddAssetView: View {
                                 if showChainError {
                                     Text("Please select a blockchain network")
                                         .font(.caption)
-                                        .foregroundColor(AccessibleColors.error)
+                                        .foregroundColor(DesignSystemColors.error(colorScheme))
                                         .accessibilityLabel("Validation error: Please select a blockchain network")
                                 }
                             }
                         }
                         .padding(.horizontal, 4)
+                        .listRowBackground(DesignSystemColors.card(colorScheme))
                     }
                     
                     Section(footer: Text("This asset will be tracked against your goal of \(goal.targetAmount, specifier: "%.2f") \(goal.currency).")) {
@@ -524,6 +530,8 @@ struct AddAssetView: View {
                     }
                     .padding(.horizontal, 4)
                 }
+                .scrollContentBackground(.hidden)
+                .background(DesignSystemColors.canvas(colorScheme))
                 .padding(.top, 8)
                 .navigationTitle("New Asset")
                 .navigationBarTitleDisplayMode(.inline)
@@ -562,6 +570,8 @@ struct AddAssetView: View {
 #endif
             }
         }
+        .background(DesignSystemColors.canvas(colorScheme))
+        .tint(DesignSystemColors.link(colorScheme))
         .task {
             validateWritableContext()
             if assetKind == .fiat {

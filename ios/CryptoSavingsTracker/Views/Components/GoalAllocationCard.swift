@@ -6,6 +6,8 @@
 import SwiftUI
 
 struct GoalAllocationCard: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let goal: Goal
     /// Fixed allocation amount in the asset's native currency
     @Binding var allocation: Double
@@ -45,7 +47,7 @@ struct GoalAllocationCard: View {
                         .font(.headline)
                     Text("Target: \(goal.currency) \(Int(goal.targetAmount))")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
                 
                 Spacer()
@@ -53,12 +55,14 @@ struct GoalAllocationCard: View {
                 // Current allocation amount
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("\(allocation, specifier: "%.4f") \(assetCurrency)")
-                        .font(.title3)
-                        .fontWeight(.bold)
-                        .foregroundColor(allocation > 0 ? .blue : .secondary)
+                        .font(.title3.bold())
+                        .monospacedDigit()
+                        .foregroundStyle(allocation > 0
+                            ? DesignSystemColors.emphasis(colorScheme)
+                            : DesignSystemColors.secondaryText(colorScheme))
                     Text("of \(assetBalance, specifier: "%.4f") \(assetCurrency)")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
             }
             
@@ -67,14 +71,12 @@ struct GoalAllocationCard: View {
                 Text("Amount")
                     .font(.callout)
                 TextField("0", value: $allocation, format: .number)
-#if os(iOS)
-                    .keyboardType(.decimalPad)
-#endif
+                    .designSystemDecimalKeyboard()
                     .textFieldStyle(RoundedBorderTextFieldStyle())
                     .multilineTextAlignment(.trailing)
                     .accessibilityIdentifier("allocGoalAmountField-\(goal.name)")
                 Text(assetCurrency)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .font(.callout)
             }
 
@@ -87,7 +89,7 @@ struct GoalAllocationCard: View {
                     )
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .designSystemSecondaryButton()
                 .controlSize(.small)
                 .accessibilityIdentifier("allocateRemaining-\(goal.name)")
             }
@@ -102,14 +104,12 @@ struct GoalAllocationCard: View {
                         )
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .designSystemSecondaryButton()
                     .controlSize(.small)
                     .accessibilityIdentifier("closeMonthAllocation-\(goal.name)")
                 }
             }
         }
-        .padding()
-        .background(Color.gray.opacity(0.05))
-        .cornerRadius(10)
+        .designSystemCard()
     }
 }

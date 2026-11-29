@@ -3,6 +3,8 @@ package com.xax.CryptoSavingsTracker.presentation.planning
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,10 +73,9 @@ import com.xax.CryptoSavingsTracker.presentation.planning.components.BudgetCalcu
 import com.xax.CryptoSavingsTracker.presentation.planning.components.BudgetEntryCard
 import com.xax.CryptoSavingsTracker.presentation.planning.components.BudgetNoticeCard
 import com.xax.CryptoSavingsTracker.presentation.planning.components.BudgetSummaryCard
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleGreen
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleRed
-import com.xax.CryptoSavingsTracker.presentation.theme.AccessibleYellow
+import com.xax.CryptoSavingsTracker.presentation.theme.DesignSystemColors
 import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
+import com.xax.CryptoSavingsTracker.presentation.theme.withTabularDigits
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -521,14 +522,14 @@ private fun TotalRequirementCard(
                 Icon(
                     imageVector = Icons.Default.CalendarMonth,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Monthly Total",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -536,9 +537,13 @@ private fun TotalRequirementCard(
                 text = totalRequired?.let {
                     "$displayCurrency ${String.format("%,.2f", it)}"
                 } ?: "Monthly total unavailable",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineMedium.withTabularDigits,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                color = if (totalRequired != null) {
+                    DesignSystemColors.financial.amountEmphasis
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
             )
             if (
                 totalRequired != null &&
@@ -549,7 +554,7 @@ private fun TotalRequirementCard(
                 Text(
                     text = "Base: $displayCurrency ${String.format("%,.2f", baseTotalRequired)}",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(modifier = Modifier.height(8.dp))
@@ -557,14 +562,14 @@ private fun TotalRequirementCard(
                 Text(
                     text = "Payment day: ${paymentDay.toOrdinal()} of each month",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "$activeCount active goals, $completedCount completed",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -577,7 +582,7 @@ private fun TotalRequirementCard(
                 text = flexLabel,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                color = MaterialTheme.colorScheme.onSurface
             )
             Slider(
                 value = flexAdjustment.toFloat(),
@@ -588,6 +593,7 @@ private fun TotalRequirementCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatusSummaryRow(requirements: List<MonthlyRequirementRow>) {
     val criticalCount = requirements.count { it.requirement.status == RequirementStatus.CRITICAL }
@@ -595,15 +601,16 @@ private fun StatusSummaryRow(requirements: List<MonthlyRequirementRow>) {
     val onTrackCount = requirements.count { it.requirement.status == RequirementStatus.ON_TRACK }
     val completedCount = requirements.count { it.requirement.status == RequirementStatus.COMPLETED }
 
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (criticalCount > 0) {
             StatusChip(
                 count = criticalCount,
                 label = "Critical",
-                color = AccessibleRed,
+                color = DesignSystemColors.financial.error,
                 icon = Icons.Default.Error
             )
         }
@@ -611,7 +618,7 @@ private fun StatusSummaryRow(requirements: List<MonthlyRequirementRow>) {
             StatusChip(
                 count = attentionCount,
                 label = "Attention",
-                color = AccessibleYellow,
+                color = DesignSystemColors.financial.warning,
                 icon = Icons.Default.Warning
             )
         }
@@ -619,7 +626,7 @@ private fun StatusSummaryRow(requirements: List<MonthlyRequirementRow>) {
             StatusChip(
                 count = onTrackCount,
                 label = "On Track",
-                color = AccessibleGreen,
+                color = DesignSystemColors.financial.success,
                 icon = Icons.Default.Flag
             )
         }
@@ -627,7 +634,7 @@ private fun StatusSummaryRow(requirements: List<MonthlyRequirementRow>) {
             StatusChip(
                 count = completedCount,
                 label = "Done",
-                color = MaterialTheme.colorScheme.primary,
+                color = DesignSystemColors.financial.success,
                 icon = Icons.Default.CheckCircle
             )
         }
@@ -643,7 +650,7 @@ private fun StatusChip(
 ) {
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = color.copy(alpha = 0.15f)
+            containerColor = DesignSystemColors.statusContainer(color)
         )
     ) {
         Row(
@@ -678,10 +685,10 @@ private fun RequirementCard(
 ) {
     val requirement = row.requirement
     val statusColor = when (requirement.status) {
-        RequirementStatus.COMPLETED -> AccessibleGreen
-        RequirementStatus.ON_TRACK -> AccessibleGreen
-        RequirementStatus.ATTENTION -> AccessibleYellow
-        RequirementStatus.CRITICAL -> AccessibleRed
+        RequirementStatus.COMPLETED -> DesignSystemColors.financial.success
+        RequirementStatus.ON_TRACK -> DesignSystemColors.financial.success
+        RequirementStatus.ATTENTION -> DesignSystemColors.financial.warning
+        RequirementStatus.CRITICAL -> DesignSystemColors.financial.error
     }
 
     val statusIcon = when (requirement.status) {

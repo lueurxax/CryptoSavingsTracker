@@ -1,21 +1,21 @@
 # Design System Adoption Review
 
-Reviewed 2026-11-28 against the Apple app and the restored v1 checks on main. The target design contract and browser kit provide the reference for each native flow.
+Reviewed 2026-11-29 against the Apple and Android app sources. The design contract and browser kit provide the reference for each native flow.
 
 ## Current adoption
 
 | Surface | Observed implementation | Migration work |
 |---|---|---|
 | Apple navigation | `ContentView` uses Dashboard, Goals, Planning, and Settings in native tabs or in the macOS split view. | Keep the native shell. Apply branded content roles within the destinations and verify narrow window and iPad layouts. |
-| Goals | The active list, savings summary, progress and status rows, empty state, and archived rows use the shared roles. On macOS the summary sits above native sidebar rows with system selection. | Migrate the remaining goal detail screens and check larger text and additional accessibility states. |
-| Log Contribution | `AddTransactionView` is the first form migrated to shared SwiftUI surfaces and controls. It keeps the selected asset visible, uses one amber Save action, and retains native `DatePicker`, focus, and Cancel. The flow from goal details passed on iOS and macOS. | Cover the remaining entry routes and accessibility states during wider adoption. |
-| Goal Dashboard and goal detail | The toolbar opens the Goal Dashboard from details. The dashboard uses shared cards, a progress ring, and primary and secondary actions. Existing scene-model states provide the copy and recovery routes. | Migrate the remaining detail forms. |
+| Goals | The active list, savings summary, progress and status rows, empty state, and archived rows use the shared roles. On macOS the summary sits above native sidebar rows with system selection. | Verify larger text sizes and additional accessibility states. |
+| Log Contribution | `AddTransactionView` is the first form migrated to shared SwiftUI surfaces and controls. It keeps the selected asset visible, uses one amber Save action, and retains native `DatePicker`, focus, and Cancel. The flow from goal details passed on iOS and macOS in the prior migration slice. | Cover the remaining entry routes and accessibility states during wider adoption. |
+| Goal Dashboard and goal detail | The toolbar opens the Goal Dashboard from details. The dashboard uses shared cards, a progress ring, and primary and secondary actions. Existing scene-model states provide copy and recovery routes. Goal detail, creation and editing, asset allocation and sharing, settlement, and transaction history use the named SwiftUI roles. Transaction History opens in a native sheet on both platforms. | Check the forms and history at each supported window and text size. |
 | Planning and execution | Monthly Planning uses shared SwiftUI roles for budget and tracking controls. Monthly Execution uses the featured summary, shared goal progress and contribution actions. Plan History uses the same roles for frozen month totals, goal progress, and completion events. | Verify additional history states and accessibility configurations on Apple platforms. |
-| Portfolio Dashboard and Cash Flow | The portfolio opens with a featured balance summary and a contextual next step. Cash, goal, trend, and activity cards use shared SwiftUI roles. The cash plan action sits in its own card. | Verify further Cash Flow edit and recovery states. |
+| Portfolio Dashboard and Cash Flow | The portfolio opens with a featured balance summary and a contextual next step. Cash, goal, trend, and activity cards use shared SwiftUI roles. The cash plan action sits in its own card. | The Cash Flow sheets, spending editors, own-account transfer, and operation history now use shared roles. Exercise save, retry, and history actions. |
 | Settings | Preferences, Sync & Sharing, and About use shared flat groups and rows. Currency and appearance use native pickers, and the root links retain their existing destinations. | Verify additional accessibility configurations. |
-| Family Access and Local Bridge Sync | Sharing status, scope, participants, bridge availability, and import review use shared cards, semantic state colors, and action styles. | Verify live CloudKit sharing and device-to-device transport separately. |
-| Onboarding, assets, and history | Existing form, row, dialog, and status treatments vary by feature. | Apply the component roles to these flows and their reachable subflows. |
-| Android | The app uses Material 3. With dynamic color enabled, the scheme follows the system. The fixed scheme uses blue primary. The tracked `origin/main` fixed the conflated Goal Dashboard status colors found in the local checkout. | Adapt the shared roles in the Android theme and reusable components. Keep distinct financial statuses in both fixed and dynamic modes. Verify the core flows on Android as a follow-up. |
+| Family Access and Local Bridge Sync | Owner and recipient views, participant freshness, bridge status, import review, and the Mac workspace editor use shared card and status roles. | Verify live CloudKit sharing and device-to-device transport with participating devices. |
+| Onboarding, assets, and history | Onboarding uses shared progress, choice, action, and text roles. Asset forms, the currency picker, and transaction history use shared surfaces and feedback. | Verify onboarding retry, asset creation, and history dismissal through the native routes. |
+| Android | Material 3 provides native controls and layout. Branded actions use amber, and financial statuses and featured amounts adapt to appearance in both fixed and dynamic color modes. Fixed mode uses Midnight surfaces, and dynamic mode follows the system surfaces and interaction palette. | Verify rendered screens in fixed and dynamic color, including dark and light appearances. |
 
 ## Findings addressed in the design contract
 
@@ -34,9 +34,11 @@ A flow counts as migrated when its reachable screen states use the shared roles 
 
 ## Verification boundaries
 
-The v1 manifest, state matrix, and iOS literal baseline cover four legacy components on iOS and Android. The v1 JSON parity check compares declarations, and the historical certification bundle covers an earlier source revision. Evidence for Midnight and Amber needs a new state matrix and current native captures, with checks that exercise the actual migrated appearance and behavior.
+The v1 manifest, state matrix, and iOS literal baseline cover four legacy components on iOS and Android. The historical certification bundle covers an earlier source revision. The [Midnight and Amber check](../../scripts/check_midnight_amber.py) compares current Swift and Kotlin color roles with CSS and calculates text contrast for reference surfaces. The release evidence also needs current native captures, assistive-technology checks, and TestFlight validation.
 
 The browser check covered both appearances, goal navigation by keyboard, the contribution amount input, and live plan totals. The tested planning button cleared the tab bar in both appearances. A static sRGB calculation found at least 5.97:1 for the primary button label at the gradient stops and 4.69:1 for status labels over the tested reference fills and tints. Native adoption, assistive technology, and contrast over real app backgrounds require separate evidence.
+
+The results below are from the previously published migration slices. Candidate verification is tracked with the migration proposal.
 
 ### Log Contribution
 

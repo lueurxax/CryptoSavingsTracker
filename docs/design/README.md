@@ -1,12 +1,12 @@
 # CryptoSavingsTracker Design System
 
-Midnight and Amber is the target design system for CryptoSavingsTracker. It uses a quiet canvas, legible financial data, and a clear primary action. The public release track covers Apple. iOS and macOS share the content roles below. Android adopts those roles in a follow-up suited to Material 3.
+Midnight and Amber is the target design system for CryptoSavingsTracker. It uses a quiet canvas, legible financial data, and a clear primary action. The public release track covers Apple. iOS and macOS share the content roles below. Android maps the shared roles onto Material 3.
 
 - [Design tokens](colors_and_type.css) define the design values and drive the assembled kit.
 - [iOS UI kit](ui_kits/ios/index.html) illustrates Goals, Goal Dashboard, Monthly Planning, and Log Contribution in both appearances. Its controls use sample data.
 - [Adoption review](ADOPTION_REVIEW.md) records native coverage, gaps, and release criteria.
 - [Migration proposal](../proposals/NEW_DESIGN_SYSTEM_MIGRATION_PROPOSAL.md) records the adopted direction and initial flow slices.
-- [Visual System Unification](../VISUAL_SYSTEM_UNIFICATION.md) describes checks for the current iOS and Android implementations under the v1 contract.
+- [Visual System Unification](../VISUAL_SYSTEM_UNIFICATION.md) describes the v1 compatibility checks for iOS and Android.
 
 ## Color and surfaces
 
@@ -59,13 +59,13 @@ Use sentence case and concise, consequence-aware language. Use the [financial co
 
 ## Native token mapping
 
-| Role | Apple implementation | Remaining adoption |
+| Role | SwiftUI | Material 3 |
 |---|---|---|
-| Primary action and amount emphasis | Cash Flow uses shared SwiftUI actions and amount emphasis. Log Contribution uses the same filled amber action for Save. | Migrate callers by action intent. Other flows still commonly use `AccessibleColors.primaryInteractive` for general interaction. |
-| Link, focus, and selection | `AccessibleColors` and native tint/selection | Give custom content named link and focus roles. Keep native selection and toolbar treatment where the platform owns them. |
-| Canvas, standard card, and dense row | Cash Flow and Log Contribution draw on the shared SwiftUI content surfaces. Other screens use `SystemBackgrounds`, `VisualComponentTokens`, and native materials. | Apply the shared surface roles to remaining cards and rows. |
-| Featured summary and sheet | Cash Flow uses the shared featured summary treatment. Log Contribution uses shared sheet and grouped field surfaces inside native presentation. | Apply the shared treatments to remaining financial summaries and sheets. |
-| Status and text | `AccessibleColors`, `VisualComponentTokens`, and SwiftUI text styles | Apply separate adaptive brand roles and paired tints to migrated content. Retain semantic typography and tabular digits. |
-| Geometry, elevation, and motion | Shared component constants, platform capabilities, and local values | Reuse shared presets with platform-specific fit. |
+| Primary action and financial emphasis | Shared action styles and appearance-aware amount colors | Shared amber button colors and a separate adaptive featured amount color |
+| Links, focus, and selection | Shared link and custom focus colors, with native tint and selection for platform controls | Blue interaction roles in the fixed scheme and system interaction roles in dynamic color |
+| Canvas, standard card, and dense row | Named canvas, card, grouped field, and Settings roles | Fixed Midnight colors and Material surface roles in dynamic color |
+| Featured summary and sheet | Shared featured summary and grouped sheet content in native presentations | Material container roles and native modal controls |
+| Status and text | Shared semantic status colors, typography, and tabular amounts | Appearance-aware status colors and Material typography |
+| Geometry and motion | Shared spacing, shape, elevation, and motion roles | Material shape and density roles |
 
-See [DesignSystemColors.swift](../../ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemColors.swift), [DesignSystemComponents.swift](../../ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemComponents.swift), [DesignSystemSettings.swift](../../ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemSettings.swift), [AccessibleColors.swift](../../ios/CryptoSavingsTracker/Utilities/AccessibleColors.swift), [VisualComponentTokens.swift](../../ios/CryptoSavingsTracker/Utilities/VisualComponentTokens.swift), and the [Android theme sources](../../android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/theme) for native implementations. The [component previews](preview/) illustrate individual roles, and [brand assets](assets/) supply the app artwork for the kit.
+See the [SwiftUI design system](../../ios/CryptoSavingsTracker/Utilities/DesignSystem), [Android theme](../../android/app/src/main/java/com/xax/CryptoSavingsTracker/presentation/theme), and [palette parity and contrast check](../../scripts/check_midnight_amber.py) for the native mapping. The [component previews](preview/) illustrate individual roles, and [brand assets](assets/) supply the app artwork for the kit.

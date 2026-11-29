@@ -52,7 +52,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/AddAssetView.swift",
         "line": 19
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 700 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 710 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -67,7 +67,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/AddGoalView.swift",
         "line": 12
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 581 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 583 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -82,7 +82,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/AssetRowView.swift",
         "line": 53
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 541 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 467 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -97,7 +97,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/AssetSharingView.swift",
         "line": 9
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 588 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 562 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -112,7 +112,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift",
         "line": 34
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 663 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 661 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -127,7 +127,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/EditGoalView.swift",
         "line": 12
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 506 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 507 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -140,9 +140,9 @@
       "location": {
         "character": 9,
         "file": "/ios/CryptoSavingsTracker/Views/GoalDetailView.swift",
-        "line": 298
+        "line": 289
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 488 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 494 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",

@@ -1,15 +1,25 @@
 package com.xax.CryptoSavingsTracker.presentation.theme
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 
 object VisualComponentDefaults {
+    @Composable
+    fun primaryActionColors() = ButtonDefaults.buttonColors(
+        containerColor = AmberAction,
+        contentColor = OnAmberAction
+    )
+
+    internal val primaryActionContainer: Color get() = AmberAction
+
+    internal val primaryActionContent: Color get() = OnAmberAction
+
     @Composable
     fun planningHeaderCardColors(): CardColors {
         return CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -42,7 +52,8 @@ object VisualComponentDefaults {
     @Composable
     fun goalDashboardEmphasisCardColors(): CardColors {
         return CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.42f)
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface
         )
     }
 
@@ -111,19 +122,4 @@ object VisualComponentDefaults {
         return MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)
     }
 
-    @Composable
-    fun statusSuccessColor(): Color = statusColor(AccessibleGreen, AccessibleGreenDark)
-
-    @Composable
-    fun statusWarningColor(): Color = statusColor(AccessibleYellow, AccessibleYellowDark)
-
-    @Composable
-    fun statusErrorColor(): Color = statusColor(AccessibleRed, AccessibleRedDark)
-
-    @Composable
-    fun statusInfoColor(): Color = MaterialTheme.colorScheme.primary
-
-    @Composable
-    private fun statusColor(light: Color, dark: Color): Color =
-        if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) dark else light
 }

@@ -10,6 +10,8 @@ import SwiftData
 
 
 struct AddGoalView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @StateObject private var currencyViewModel: CurrencyViewModel
@@ -212,20 +214,20 @@ struct AddGoalView: View {
                                     showingTemplates = true
                                 }
                                 .buttonStyle(.plain)
-                                .foregroundColor(.accessiblePrimary)
+                                .foregroundStyle(DesignSystemColors.link(colorScheme))
                             }
                             
                             if let template = selectedTemplate {
                                 HStack {
                                     Image(systemName: template.icon)
-                                        .foregroundColor(.accessiblePrimary)
+                                        .foregroundStyle(DesignSystemColors.link(colorScheme))
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(template.name)
                                             .font(.subheadline)
                                             .fontWeight(.medium)
                                         Text(template.description)
                                             .font(.caption)
-                                            .foregroundColor(.accessibleSecondary)
+                                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     }
                                     Spacer()
                                     Button("Clear") {
@@ -235,17 +237,15 @@ struct AddGoalView: View {
                                         targetAmount = ""
                                     }
                                     .font(.caption)
-                                    .foregroundColor(.accessibleSecondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                     .frame(minWidth: 44, minHeight: 44)
                                     .contentShape(Rectangle())
                                 }
-                                .padding(12)
-                                .background(.regularMaterial)
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .designSystemCard()
                             } else {
                                 Text("Choose a template to get started quickly, or create your own goal below.")
                                     .font(.caption)
-                                    .foregroundColor(.accessibleSecondary)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
                         }
                         
@@ -265,11 +265,13 @@ struct AddGoalView: View {
                             } label: {
                                 HStack {
                                     Text(currency.isEmpty ? "Select Currency" : currency)
-                                        .foregroundColor(currency.isEmpty ? .secondary : .primary)
+                                        .foregroundStyle(currency.isEmpty
+                                            ? DesignSystemColors.secondaryText(colorScheme)
+                                            : DesignSystemColors.primaryText(colorScheme))
                                         .accessibilityIdentifier("currencyValueLabel")
                                     Spacer()
                                     Image(systemName: "chevron.down")
-                                        .foregroundColor(.secondary)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                         .font(.caption)
                                 }
                             }
@@ -301,10 +303,8 @@ struct AddGoalView: View {
                         if let guidance = goalGuidance {
                             Text(guidance)
                                 .font(.caption)
-                                .padding(12)
-                                .background(Color.accessiblePrimaryBackground)
-                                .foregroundColor(.accessiblePrimary)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .foregroundStyle(DesignSystemColors.info(colorScheme))
+                                .designSystemCard(.groupedFields)
                         }
                         
                         // Validation warnings (only show after interaction)
@@ -313,23 +313,21 @@ struct AddGoalView: View {
                                 ForEach(validationIssues, id: \.self) { issue in
                                     HStack {
                                         Image(systemName: "exclamationmark.triangle.fill")
-                                            .foregroundColor(AccessibleColors.error)
+                                            .foregroundStyle(DesignSystemColors.error(colorScheme))
                                             .font(.caption)
                                         Text(issue)
                                             .font(.caption)
-                                            .foregroundColor(AccessibleColors.error)
+                                            .foregroundStyle(DesignSystemColors.error(colorScheme))
                                     }
                                 }
                             }
-                            .padding(12)
-                            .background(AccessibleColors.errorBackground)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .designSystemCard(.groupedFields)
                         }
                         
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Deadline")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             DatePicker("", selection: $deadline, in: Date()..., displayedComponents: .date)
                                 .datePickerStyle(.graphical)
                                 .labelsHidden()
@@ -339,7 +337,7 @@ struct AddGoalView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Start Date")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             DatePicker("", selection: $startDate, displayedComponents: .date)
                                 .datePickerStyle(.compact)
                                 .labelsHidden()
@@ -369,7 +367,8 @@ struct AddGoalView: View {
                             await saveGoal()
                         }
                     }
-                    .disabled(!isValidInput)
+                    .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+                    .disabled(!isValidInput || isSaving)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("saveGoalButtonMac")
                 }
@@ -400,11 +399,13 @@ struct AddGoalView: View {
                                 } label: {
                                     HStack {
                                         Text(currency.isEmpty ? "Select Currency" : currency)
-                                            .foregroundColor(currency.isEmpty ? .secondary : .primary)
+                                            .foregroundStyle(currency.isEmpty
+                                            ? DesignSystemColors.secondaryText(colorScheme)
+                                            : DesignSystemColors.primaryText(colorScheme))
                                             .accessibilityIdentifier("currencyValueLabel")
                                         Spacer()
                                         Image(systemName: "chevron.down")
-                                            .foregroundColor(.secondary)
+                                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                             .font(.caption)
                                     }
                                 }
@@ -431,9 +432,7 @@ struct AddGoalView: View {
 
                         VStack(alignment: .leading, spacing: 6) {
                             TextField("Target Amount", text: $targetAmount)
-                                #if os(iOS)
-                                .keyboardType(.decimalPad)
-                                #endif
+                                .designSystemDecimalKeyboard()
                                 .padding(.vertical, 4)
                                 .accessibilityIdentifier("targetAmountField")
                                 .focused($focusedField, equals: .targetAmount)
@@ -446,10 +445,8 @@ struct AddGoalView: View {
                         if let guidance = goalGuidance {
                             Text(guidance)
                                 .font(.caption)
-                                .padding(12)
-                                .background(Color.accessiblePrimaryBackground)
-                                .foregroundColor(.accessiblePrimary)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .foregroundStyle(DesignSystemColors.info(colorScheme))
+                                .designSystemCard(.groupedFields)
                         }
                         
                         VStack(alignment: .leading, spacing: 6) {
@@ -471,10 +468,15 @@ struct AddGoalView: View {
                         }
                     }
 
+                    .listRowBackground(DesignSystemColors.card(colorScheme))
+
                     Section("Reminders") {
                         reminderConfiguration
                     }
+                    .listRowBackground(DesignSystemColors.card(colorScheme))
                 }
+                .scrollContentBackground(.hidden)
+                .background(DesignSystemColors.canvas(colorScheme))
                 .padding(.top, 8)
                 .navigationTitle("New Goal")
                 .navigationBarTitleDisplayMode(.inline)
@@ -500,6 +502,8 @@ struct AddGoalView: View {
             }
 #endif
         }
+        .background(DesignSystemColors.canvas(colorScheme))
+        .tint(DesignSystemColors.link(colorScheme))
         .overlay(alignment: .topLeading) {
             GoalFormUITestHooks(focusedFieldIdentifier: focusedFieldIdentifier)
         }
@@ -675,6 +679,8 @@ struct AddGoalView: View {
 
 // MARK: - Goal Template Selection View
 struct GoalTemplateSelectionView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     @Binding var selectedTemplate: GoalTemplate?
     let onTemplateSelected: (GoalTemplate) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -689,7 +695,7 @@ struct GoalTemplateSelectionView: View {
                         Section(header: 
                             HStack {
                                 Image(systemName: iconForGoalType(goalType))
-                                    .foregroundColor(.accessiblePrimary)
+                                    .foregroundStyle(DesignSystemColors.link(colorScheme))
                                 Text(goalType.displayName)
                             }
                         ) {
@@ -700,11 +706,15 @@ struct GoalTemplateSelectionView: View {
                                 ) {
                                     onTemplateSelected(template)
                                 }
+                                .listRowBackground(DesignSystemColors.card(colorScheme))
                             }
                         }
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(DesignSystemColors.canvas(colorScheme))
+            .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Goal Templates")
 #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -725,9 +735,8 @@ struct GoalTemplateSelectionView: View {
 #endif
             }
         }
-        .frame(minWidth: 600, minHeight: 500)
 #if os(macOS)
-        .frame(idealWidth: 700, idealHeight: 600)
+        .frame(minWidth: 500, idealWidth: 700, minHeight: 450, idealHeight: 600)
 #endif
     }
     
@@ -744,9 +753,19 @@ struct GoalTemplateSelectionView: View {
 }
 
 struct GoalTemplateRow: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let template: GoalTemplate
     let isSelected: Bool
     let onSelect: () -> Void
+
+    private var difficultyColor: Color {
+        switch template.difficulty {
+        case .beginner: DesignSystemColors.success(colorScheme)
+        case .intermediate: DesignSystemColors.warning(colorScheme)
+        case .advanced: DesignSystemColors.error(colorScheme)
+        }
+    }
     
     var body: some View {
         Button(action: onSelect) {
@@ -756,30 +775,30 @@ struct GoalTemplateRow: View {
                         Text(template.name)
                             .font(.headline)
                             .fontWeight(.semibold)
-                            .foregroundColor(.primary)
+                            .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                         
                         Spacer()
                         
                         Text(template.difficulty.displayName)
                             .font(.caption)
                             .fontWeight(.medium)
-                            .foregroundColor(template.difficulty.color)
+                            .foregroundColor(difficultyColor)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(template.difficulty.color.opacity(0.1))
+                            .background(difficultyColor.opacity(0.1))
                             .cornerRadius(4)
                     }
                     
                     Text(template.description)
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     
                     HStack(spacing: 12) {
                         HStack(spacing: 4) {
                             Image(systemName: "dollarsign.circle")
-                                .foregroundColor(AccessibleColors.success)
+                                .foregroundStyle(DesignSystemColors.success(colorScheme))
                                 .font(.caption)
                             Text("$\(Int(template.defaultAmount).formatted())")
                                 .font(.caption)
@@ -788,7 +807,7 @@ struct GoalTemplateRow: View {
                         
                         HStack(spacing: 4) {
                             Image(systemName: "calendar.circle")
-                                .foregroundColor(.blue)
+                                .foregroundStyle(DesignSystemColors.info(colorScheme))
                                 .font(.caption)
                             Text(template.timeframeDescription)
                                 .font(.caption)
@@ -799,7 +818,7 @@ struct GoalTemplateRow: View {
                         
                         if isSelected {
                             Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(AccessibleColors.success)
+                                .foregroundStyle(DesignSystemColors.success(colorScheme))
                                 .font(.title2)
                         }
                     }

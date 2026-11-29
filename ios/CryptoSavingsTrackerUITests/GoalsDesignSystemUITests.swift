@@ -3,6 +3,16 @@ import XCTest
 final class GoalsDesignSystemUITests: XCTestCase {
     @MainActor
     func testGoalsSummaryAndSelection() {
+        verifyGoalsSummaryAndSelection(appearance: "light")
+    }
+
+    @MainActor
+    func testGoalsSummaryAndSelectionInDarkAppearance() {
+        verifyGoalsSummaryAndSelection(appearance: "dark")
+    }
+
+    @MainActor
+    private func verifyGoalsSummaryAndSelection(appearance: String) {
         continueAfterFailure = false
         #if os(iOS)
         XCUIDevice.shared.orientation = .portrait
@@ -17,7 +27,7 @@ final class GoalsDesignSystemUITests: XCTestCase {
             "-AppleLanguages", "(en)",
             "-AppleLocale", "en_US",
             "-ApplePersistenceIgnoreState", "YES",
-            "-mvp.settings.appearance", "light",
+            "-mvp.settings.appearance", appearance,
             "-mvp.settings.displayCurrency", "EUR"
         ]
         app.launch()
@@ -52,7 +62,7 @@ final class GoalsDesignSystemUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(holiday.frame.height, 44, "The goal row should have a 44-point touch target.")
         XCTAssertLessThanOrEqual(holiday.frame.height, 140, "A standard goal row should stay compact.")
         #endif
-        attachScreenshot(of: screen, named: "Goals list")
+        attachScreenshot(of: screen, named: "Goals list (\(appearance))")
 
         let progress = element("goalSummaryProgress", in: screen)
         #if os(macOS)

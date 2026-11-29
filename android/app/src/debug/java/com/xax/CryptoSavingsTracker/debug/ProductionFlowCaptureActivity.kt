@@ -59,15 +59,23 @@ class ProductionFlowCaptureActivity : ComponentActivity() {
         val state = ProductionState.from(intent.getStringExtra("state"))
 
         setContent {
-            CryptoSavingsTrackerTheme {
-                ProductionFlowCaptureScreen(flow = flow, state = state)
+            CryptoSavingsTrackerTheme(dynamicColor = intent.getBooleanExtra("dynamicColor", true)) {
+                ProductionFlowCaptureScreen(
+                    flow = flow,
+                    state = state,
+                    showMarker = intent.getBooleanExtra("showMarker", true)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ProductionFlowCaptureScreen(flow: ProductionFlow, state: ProductionState) {
+private fun ProductionFlowCaptureScreen(
+    flow: ProductionFlow,
+    state: ProductionState,
+    showMarker: Boolean
+) {
     val navController = rememberNavController()
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -77,13 +85,15 @@ private fun ProductionFlowCaptureScreen(flow: ProductionFlow, state: ProductionS
             ProductionFlow.Settings -> SettingsScreen(navController = navController)
         }
 
-        Text(
-            text = "PRODUCTION_CAPTURE:${flow.raw}:${state.raw}",
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-        )
+        if (showMarker) {
+            Text(
+                text = "PRODUCTION_CAPTURE:${flow.raw}:${state.raw}",
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+        }
     }
 }

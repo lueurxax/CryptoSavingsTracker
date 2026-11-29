@@ -6,6 +6,8 @@
 import SwiftUI
 
 struct SimplePieChart: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let allocations: [(goal: Goal, percentage: Double, chartPercentage: Double)]
     let pendingReviewPercentage: Double
     let pendingReviewChartPercentage: Double
@@ -14,10 +16,6 @@ struct SimplePieChart: View {
     let unallocatedPercentage: Double
     let unallocatedChartPercentage: Double
     
-    private let colors: [Color] = [
-        .blue, .green, .orange, .purple, .pink,
-        .teal, .indigo, .mint, .cyan, .brown
-    ]
     
     var body: some View {
         VStack(spacing: 16) {
@@ -26,7 +24,7 @@ struct SimplePieChart: View {
                 ForEach(Array(allocations.enumerated()), id: \.offset) { index, item in
                     Circle()
                         .trim(from: trimFrom(for: index), to: trimTo(for: index))
-                        .stroke(colors[index % colors.count], lineWidth: 40)
+                        .stroke(AccessibleColors.chartColor(at: index), lineWidth: 40)
                         .rotationEffect(.degrees(-90))
                 }
 
@@ -39,7 +37,7 @@ struct SimplePieChart: View {
                                 activeAllocatedChartPercentage + pendingReviewChartPercentage
                             )
                         )
-                        .stroke(AccessibleColors.error, lineWidth: 40)
+                        .stroke(DesignSystemColors.error(colorScheme), lineWidth: 40)
                         .rotationEffect(.degrees(-90))
                 }
 
@@ -54,14 +52,14 @@ struct SimplePieChart: View {
                                     + finishedReservedChartPercentage
                             )
                         )
-                        .stroke(AccessibleColors.warning, lineWidth: 40)
+                        .stroke(DesignSystemColors.warning(colorScheme), lineWidth: 40)
                         .rotationEffect(.degrees(-90))
                 }
                 
                 if unallocatedChartPercentage > 0 {
                     Circle()
                         .trim(from: 1.0 - unallocatedChartPercentage, to: 1.0)
-                        .stroke(Color.gray.opacity(0.3), lineWidth: 40)
+                        .stroke(DesignSystemColors.progressTrack(colorScheme), lineWidth: 40)
                         .rotationEffect(.degrees(-90))
                 }
                 
@@ -71,22 +69,24 @@ struct SimplePieChart: View {
                         allocatedDisplayPercentage,
                         format: .percent.precision(.fractionLength(0...1))
                     )
-                        .font(.title2)
-                        .fontWeight(.bold)
+                        .designSystemAmount(.title2.bold())
                     Text("Allocated")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
             }
             .frame(height: 150)
             .padding()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Allocated")
+            .accessibilityValue(Text(allocatedDisplayPercentage, format: .percent.precision(.fractionLength(0...1))))
             
             // Legend
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(allocations.enumerated()), id: \.offset) { index, item in
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(colors[index % colors.count])
+                            .fill(AccessibleColors.chartColor(at: index))
                             .frame(width: 12, height: 12)
                         
                         Text(item.goal.name)
@@ -100,14 +100,14 @@ struct SimplePieChart: View {
                         )
                             .font(.caption)
                             .fontWeight(.medium)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
 
                 if pendingReviewPercentage > 0 {
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(AccessibleColors.error)
+                            .fill(DesignSystemColors.error(colorScheme))
                             .frame(width: 12, height: 12)
 
                         Label("Pending review", systemImage: "exclamationmark.triangle.fill")
@@ -121,14 +121,14 @@ struct SimplePieChart: View {
                         )
                             .font(.caption)
                             .fontWeight(.medium)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
 
                 if finishedReservedPercentage > 0 {
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(AccessibleColors.warning)
+                            .fill(DesignSystemColors.warning(colorScheme))
                             .frame(width: 12, height: 12)
 
                         Label("Reserved as spent", systemImage: "lock.fill")
@@ -142,14 +142,14 @@ struct SimplePieChart: View {
                         )
                             .font(.caption)
                             .fontWeight(.medium)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
                 
                 if unallocatedPercentage > 0 {
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(Color.gray.opacity(0.3))
+                            .fill(DesignSystemColors.progressTrack(colorScheme))
                             .frame(width: 12, height: 12)
                         
                         Text("Unallocated")
@@ -164,7 +164,7 @@ struct SimplePieChart: View {
                         )
                             .font(.caption)
                             .fontWeight(.medium)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     }
                 }
             }

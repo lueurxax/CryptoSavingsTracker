@@ -61,6 +61,7 @@ import com.xax.CryptoSavingsTracker.presentation.theme.EthereumBlue
 import com.xax.CryptoSavingsTracker.presentation.theme.IconSize
 import com.xax.CryptoSavingsTracker.presentation.theme.Spacing
 import com.xax.CryptoSavingsTracker.presentation.theme.StablecoinGreen
+import com.xax.CryptoSavingsTracker.presentation.theme.VisualComponentDefaults
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,10 +93,22 @@ fun AssetsScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { navController.navigate(Screen.AddAsset.route) }
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add Asset")
+            if (uiState.assets.isNotEmpty() || uiState.sourceFailure != null) {
+                FloatingActionButton(
+                    containerColor = if (uiState.sourceFailure == null) {
+                        VisualComponentDefaults.primaryActionContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                    contentColor = if (uiState.sourceFailure == null) {
+                        VisualComponentDefaults.primaryActionContent
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                    onClick = { navController.navigate(Screen.AddAsset.route) }
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "Add Asset")
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }

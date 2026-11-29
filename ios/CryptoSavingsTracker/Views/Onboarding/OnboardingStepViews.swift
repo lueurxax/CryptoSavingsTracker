@@ -9,36 +9,38 @@ import SwiftUI
 
 // MARK: - Welcome Step
 struct OnboardingWelcomeView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         VStack(spacing: 32) {
             // Hero image/icon
             VStack(spacing: 16) {
                 ZStack {
                     Circle()
-                        .fill(Color.accessiblePrimary.opacity(0.1))
+                        .fill(DesignSystemColors.card(colorScheme))
                         .frame(width: 120, height: 120)
-                    
+
                     Image(systemName: "bitcoinsign.circle.fill")
                         .font(.system(size: 60))
-                        .foregroundColor(.accessiblePrimary)
+                        .foregroundStyle(DesignSystemColors.link(colorScheme))
                 }
-                .visualElevation(.onboardingIcon(AccessibleColors.primaryInteractive))
+
             }
-            
+
             // Content
             VStack(spacing: 16) {
                 Text("Welcome to CryptoSavings")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(DesignSystemTypography.screenTitle)
                     .multilineTextAlignment(.center)
-                    .foregroundColor(.primary)
-                
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
                 Text("Create savings goals, connect crypto or fiat assets, and track real progress across supported blockchain networks.")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.body)
                     .multilineTextAlignment(.center)
-                    .foregroundColor(.accessibleSecondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .lineSpacing(2)
             }
-            
+
             // Features highlight
             VStack(spacing: 16) {
                 FeatureHighlight(
@@ -46,13 +48,13 @@ struct OnboardingWelcomeView: View {
                     title: "Goal Tracking",
                     description: "See balances, progress, and recent activity at a glance"
                 )
-                
+
                 FeatureHighlight(
                     icon: "bitcoinsign.circle",
                     title: "Assets",
                     description: "Add crypto or fiat assets now, and attach wallet addresses later if you want live tracking"
                 )
-                
+
                 FeatureHighlight(
                     icon: "target",
                     title: "Manual Flexibility",
@@ -66,22 +68,25 @@ struct OnboardingWelcomeView: View {
 
 // MARK: - Profile Step
 struct OnboardingProfileView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+
     @Binding var userProfile: UserProfile
-    
+
     var body: some View {
         VStack(spacing: 32) {
             // Header
             VStack(spacing: 12) {
                 Text("Tell us about yourself")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(DesignSystemTypography.sectionTitle)
                     .multilineTextAlignment(.center)
-                
+
                 Text("We'll tailor your first goal suggestions around your experience and savings priorities.")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.body)
                     .multilineTextAlignment(.center)
-                    .foregroundColor(.accessibleSecondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
-            
+
             VStack(spacing: 24) {
                 // Experience Level
                 ProfileSection(title: "Crypto Experience") {
@@ -96,10 +101,10 @@ struct OnboardingProfileView: View {
                         }
                     }
                 }
-                
+
                 // Primary Goal
                 ProfileSection(title: "What's your main savings goal?") {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 2), spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
                         ForEach(GoalType.allCases, id: \.self) { goalType in
                             GoalTypeOption(
                                 goalType: goalType,
@@ -110,7 +115,7 @@ struct OnboardingProfileView: View {
                         }
                     }
                 }
-                
+
                 // Timeframe
                 ProfileSection(title: "Investment Timeline") {
                     VStack(spacing: 8) {
@@ -132,27 +137,29 @@ struct OnboardingProfileView: View {
 
 // MARK: - Goal Template Step
 struct OnboardingGoalTemplateView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let userProfile: UserProfile
     @Binding var selectedTemplate: GoalTemplate?
-    
+
     private var recommendedTemplates: [GoalTemplate] {
         GoalTemplate.recommendedTemplates(for: userProfile)
     }
-    
+
     var body: some View {
         VStack(spacing: 32) {
             // Header
             VStack(spacing: 12) {
                 Text("Choose your first goal")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(DesignSystemTypography.sectionTitle)
                     .multilineTextAlignment(.center)
-                
+
                 Text("Pick a simple starting point. You can always create custom goals later.")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.body)
                     .multilineTextAlignment(.center)
-                    .foregroundColor(.accessibleSecondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
-            
+
             // Template options
             VStack(spacing: 16) {
                 ForEach(recommendedTemplates.prefix(3), id: \.id) { template in
@@ -171,24 +178,26 @@ struct OnboardingGoalTemplateView: View {
 
 // MARK: - Asset Selection Step
 struct OnboardingAssetSelectionView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let template: GoalTemplate
     let userProfile: UserProfile
     @Binding var selectedAssetCurrencies: Set<String>
-    
+
     var body: some View {
         VStack(spacing: 32) {
             // Header
             VStack(spacing: 12) {
                 Text("Review suggested assets")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(DesignSystemTypography.sectionTitle)
                     .multilineTextAlignment(.center)
-                
+
                 Text("Based on your \"\(template.name)\" goal, here are suggested assets to help you start tracking progress:")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.body)
                     .multilineTextAlignment(.center)
-                    .foregroundColor(.accessibleSecondary)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
-            
+
             // Asset recommendations
             VStack(spacing: 16) {
                 ForEach(template.recommendedAssets, id: \.id) { asset in
@@ -204,34 +213,29 @@ struct OnboardingAssetSelectionView: View {
                     }
                 }
             }
-            
+
             // Explanation
             VStack(spacing: 8) {
                 HStack {
                     Image(systemName: "info.circle.fill")
-                        .foregroundColor(.accessiblePrimary)
-                    
+                        .foregroundStyle(DesignSystemColors.link(colorScheme))
+
                     Text("Why these assets?")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.accessiblePrimary)
-                    
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(DesignSystemColors.link(colorScheme))
+
                     Spacer()
                 }
-                
+
                 Text("""
                     These suggestions reflect your \(userProfile.experienceLevel.displayName.lowercased()) \
                     experience level and keep manual tracking available if you want to start without a wallet address.
                     """)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.accessibleSecondary)
+                    .font(.footnote)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                     .multilineTextAlignment(.leading)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.accessiblePrimary.opacity(0.05))
-            )
+            .designSystemCard(.groupedFields)
         }
         .padding(.vertical, 16)
     }
@@ -239,66 +243,66 @@ struct OnboardingAssetSelectionView: View {
 
 // MARK: - Completion Step
 struct OnboardingCompletionView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+
     let template: GoalTemplate?
     let onComplete: () -> Void
-    
+
     var body: some View {
         VStack(spacing: 32) {
             // Success animation area
             VStack(spacing: 16) {
                 ZStack {
                     Circle()
-                        .fill(AccessibleColors.success.opacity(0.1))
+                        .fill(DesignSystemColors.success(colorScheme).opacity(0.1))
                         .frame(width: 120, height: 120)
-                    
+
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 60))
-                        .foregroundColor(AccessibleColors.success)
+                        .foregroundStyle(DesignSystemColors.success(colorScheme))
                 }
-                .visualElevation(.onboardingIcon(AccessibleColors.success))
+
             }
-            
+
             // Completion message
             VStack(spacing: 16) {
                 Text("You're all set!")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .font(DesignSystemTypography.screenTitle)
                     .multilineTextAlignment(.center)
-                
+
                 if let template = template {
                     Text("Your \"\(template.name)\" goal is ready. Add an asset or record a contribution to start seeing real progress.")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.body)
                         .multilineTextAlignment(.center)
-                        .foregroundColor(.accessibleSecondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .lineSpacing(2)
                 } else {
                     Text("Your savings journey begins now. Create a goal, add assets, and track progress as balances change.")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.body)
                         .multilineTextAlignment(.center)
-                        .foregroundColor(.accessibleSecondary)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .lineSpacing(2)
                 }
             }
-            
+
             // Quick stats preview
             if let template = template {
                 VStack(spacing: 12) {
-                    HStack {
+                    let layout = dynamicTypeSize.isAccessibilitySize
+                        ? AnyLayout(VStackLayout(spacing: DesignSystemSpacing.row))
+                        : AnyLayout(HStackLayout(spacing: DesignSystemSpacing.row))
+                    layout {
                         StatPreview(
                             icon: "dollarsign.circle",
                             title: "Target",
                             value: "$\(Int(template.defaultAmount).formatted())"
                         )
-                        
-                        Spacer()
-                        
                         StatPreview(
                             icon: "calendar.circle",
                             title: "Timeline",
                             value: template.timeframeDescription
                         )
-                        
-                        Spacer()
-                        
                         StatPreview(
                             icon: "bitcoinsign.circle",
                             title: "Assets",
@@ -306,12 +310,7 @@ struct OnboardingCompletionView: View {
                         )
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 16)
-                .background(
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(Color.accessibleHover)
-                )
+                .designSystemCard(.groupedFields)
             }
         }
         .padding(.vertical, 16)
@@ -320,120 +319,116 @@ struct OnboardingCompletionView: View {
 
 // MARK: - Supporting Views
 struct FeatureHighlight: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let icon: String
     let title: String
     let description: String
-    
+
     var body: some View {
         HStack(spacing: 16) {
             Image(systemName: icon)
                 .font(.system(size: 20, weight: .medium))
-                .foregroundColor(.accessiblePrimary)
+                .foregroundStyle(DesignSystemColors.link(colorScheme))
                 .frame(width: 32, height: 32)
-            
+
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.primary)
-                
+                    .font(.headline)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
                 Text(description)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(.accessibleSecondary)
+                    .font(.footnote)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             }
-            
+
             Spacer()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .designSystemCard()
     }
 }
 
 struct ProfileSection<Content: View>: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let title: String
     @ViewBuilder let content: Content
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.primary)
-            
+                .font(.headline)
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
             content
         }
     }
 }
 
 struct ExperienceOption: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let level: ExperienceLevel
     let isSelected: Bool
     let onTap: () -> Void
-    
+
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(level.displayName)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.primary)
-                    
+                        .font(.headline)
+                        .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
                     Text(level.description)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.accessibleSecondary)
+                        .font(.footnote)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
-                
+
                 Spacer()
-                
+
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundColor(isSelected ? .accessiblePrimary : .accessibleSecondary)
+                    .foregroundStyle(isSelected
+                        ? DesignSystemColors.link(colorScheme)
+                        : DesignSystemColors.secondaryText(colorScheme))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(isSelected ? Color.accessiblePrimary.opacity(0.1) : Color.accessibleHover)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(isSelected ? Color.accessiblePrimary : Color.clear, lineWidth: 2)
-            )
+            .designSystemCard(.groupedFields, isSelected: isSelected)
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 struct GoalTypeOption: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let goalType: GoalType
     let isSelected: Bool
     let onTap: () -> Void
-    
+
     var body: some View {
         Button(action: onTap) {
             VStack(spacing: 8) {
                 Image(systemName: iconForGoalType(goalType))
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundColor(isSelected ? .accessiblePrimary : .accessibleSecondary)
-                
+                    .foregroundStyle(isSelected
+                        ? DesignSystemColors.link(colorScheme)
+                        : DesignSystemColors.secondaryText(colorScheme))
+
                 Text(goalType.displayName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.primary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
                     .multilineTextAlignment(.center)
             }
-            .frame(height: 80)
+            .frame(minHeight: 64)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(isSelected ? Color.accessiblePrimary.opacity(0.1) : Color.accessibleHover)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(isSelected ? Color.accessiblePrimary : Color.clear, lineWidth: 2)
-            )
+            .designSystemCard(.groupedFields, isSelected: isSelected)
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
-    
+
     private func iconForGoalType(_ type: GoalType) -> String {
         switch type {
         case .emergency: return "shield.fill"
@@ -447,205 +442,200 @@ struct GoalTypeOption: View {
 }
 
 struct TimeframeOption: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let timeframe: TimeframePreference
     let isSelected: Bool
     let onTap: () -> Void
-    
+
     var body: some View {
         Button(action: onTap) {
             HStack(spacing: 12) {
                 Text(timeframe.displayName)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.primary)
-                
+                    .font(.headline)
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
                 Spacer()
-                
+
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundColor(isSelected ? .accessiblePrimary : .accessibleSecondary)
+                    .foregroundStyle(isSelected
+                        ? DesignSystemColors.link(colorScheme)
+                        : DesignSystemColors.secondaryText(colorScheme))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(isSelected ? Color.accessiblePrimary.opacity(0.1) : Color.accessibleHover)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(isSelected ? Color.accessiblePrimary : Color.clear, lineWidth: 2)
-            )
+            .designSystemCard(.groupedFields, isSelected: isSelected)
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 struct GoalTemplateCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+
     let template: GoalTemplate
     let isSelected: Bool
     let onTap: () -> Void
-    
+
     var body: some View {
-        Button(action: onTap) {
+        let metadataLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignSystemSpacing.compact))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: DesignSystemSpacing.compact))
+
+        return Button(action: onTap) {
             HStack(spacing: 16) {
                 // Icon
                 VStack {
                     Image(systemName: template.icon)
                         .font(.system(size: 24, weight: .medium))
-                        .foregroundColor(template.color)
+                        .foregroundStyle(DesignSystemColors.link(colorScheme))
                         .frame(width: 48, height: 48)
                         .background(
                             Circle()
-                                .fill(template.color.opacity(0.1))
+                                .fill(DesignSystemColors.card(colorScheme))
                         )
-                    
+
                     Spacer()
                 }
-                
+
                 // Content
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
+                    metadataLayout {
                         Text(template.name)
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundColor(.primary)
-                        
-                        Spacer()
-                        
+                            .font(.headline)
+                            .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+
                         Text(template.difficulty.displayName)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(template.difficulty.color)
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(difficultyColor)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(
                                 Capsule()
-                                    .fill(template.difficulty.color.opacity(0.1))
+                                    .fill(difficultyColor.opacity(0.1))
                             )
                     }
-                    
+
                     Text(template.description)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.accessibleSecondary)
-                        .lineLimit(2)
-                    
-                    HStack(spacing: 16) {
+                        .font(.footnote)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    metadataLayout {
                         Label("$\(Int(template.defaultAmount).formatted())", systemImage: "dollarsign.circle")
                         Label(template.timeframeDescription, systemImage: "calendar.circle")
                     }
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.accessibleSecondary)
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
-                
+
                 // Selection indicator
                 VStack {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 20, weight: .medium))
-                        .foregroundColor(isSelected ? .accessiblePrimary : .accessibleSecondary)
-                    
+                        .foregroundStyle(isSelected
+                        ? DesignSystemColors.link(colorScheme)
+                        : DesignSystemColors.secondaryText(colorScheme))
+
                     Spacer()
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 16)
-            .background(
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(isSelected ? Color.accessiblePrimary.opacity(0.05) : Color.accessibleHover)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(isSelected ? Color.accessiblePrimary : Color.clear, lineWidth: 2)
-            )
+            .designSystemCard(.groupedFields, isSelected: isSelected)
         }
-        .buttonStyle(PlainButtonStyle())
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var difficultyColor: Color {
+        switch template.difficulty {
+        case .beginner: DesignSystemColors.success(colorScheme)
+        case .intermediate: DesignSystemColors.warning(colorScheme)
+        case .advanced: DesignSystemColors.error(colorScheme)
+        }
     }
 }
 
 struct AssetRecommendationCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorScheme) private var colorScheme
+
     let asset: AssetRecommendation
     let isSelected: Bool
     let onTap: () -> Void
-    
+
     var body: some View {
-        Button(action: onTap) {
+        let metadataLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: DesignSystemSpacing.compact))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: DesignSystemSpacing.compact))
+
+        return Button(action: onTap) {
             HStack(spacing: 16) {
                 // Asset icon (placeholder)
                 Text(asset.currency.prefix(2).uppercased())
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundColor(.white)
+                    .foregroundStyle(DesignSystemColors.link(colorScheme))
                     .frame(width: 40, height: 40)
                     .background(
                         Circle()
-                            .fill(colorForCurrency(asset.currency))
+                            .fill(DesignSystemColors.card(colorScheme))
                     )
-                
+
                 // Content
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack {
+                    metadataLayout {
                         Text(asset.displayName)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.primary)
-                        
-                        Spacer()
-                        
+                            .font(.headline)
+                            .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+
+                        if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+
                         Text("\(asset.allocationPercentage)%")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.accessiblePrimary)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(DesignSystemColors.link(colorScheme))
                     }
-                    
+
                     Text(asset.reasoning)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.accessibleSecondary)
+                        .font(.footnote)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
-                
+
                 // Selection indicator
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundColor(isSelected ? .accessiblePrimary : .accessibleSecondary)
+                    .foregroundStyle(isSelected
+                        ? DesignSystemColors.link(colorScheme)
+                        : DesignSystemColors.secondaryText(colorScheme))
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(isSelected ? Color.accessiblePrimary.opacity(0.05) : Color.accessibleHover)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(isSelected ? Color.accessiblePrimary : Color.clear, lineWidth: 1.5)
-            )
+            .designSystemCard(.groupedFields, isSelected: isSelected)
         }
-        .buttonStyle(PlainButtonStyle())
-    }
-    
-    private func colorForCurrency(_ currency: String) -> Color {
-        switch currency.uppercased() {
-        case "BTC": return VisualComponentTokens.bitcoinAccent
-        case "ETH": return .blue
-        case "SOL": return .purple
-        case "USDC": return VisualComponentTokens.usdCoinAccent
-        case "ADA": return .blue
-        case "POL", "MATIC": return .purple
-        case "AVAX": return VisualComponentTokens.avalancheAccent
-        default: return .gray
-        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 struct StatPreview: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     let icon: String
     let title: String
     let value: String
-    
+
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: icon)
                 .font(.system(size: 20, weight: .medium))
-                .foregroundColor(.accessiblePrimary)
-            
+                .foregroundStyle(DesignSystemColors.link(colorScheme))
+
             Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.accessibleSecondary)
-            
+                .font(.caption)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+
             Text(value)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.primary)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
         }
         .frame(maxWidth: .infinity)
     }
