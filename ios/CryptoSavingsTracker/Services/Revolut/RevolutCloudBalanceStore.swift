@@ -2,12 +2,11 @@ import CloudKit
 import Foundation
 
 struct RevolutCloudBalance: Equatable, Sendable {
-    static let currency = "EUR"
-
     let assetID: UUID
     let sourceID: UUID
     let sourceLabel: String
     let generation: UUID
+    let currency: String
     let minorUnits: Int64?
     let observedAt: Date?
     let consentExpiresAt: Date
@@ -38,7 +37,7 @@ enum RevolutCloudBalanceError: LocalizedError, Equatable, Sendable {
     }
 }
 
-/// The default zone of the owner's private database stores one record per EUR asset. It has no sharing reference.
+/// The owner's private database stores a single-currency balance and allocation split per asset.
 @MainActor
 struct RevolutCloudBalanceStore {
     private static let recordType = "RevolutBalanceSnapshot"
@@ -108,7 +107,8 @@ struct RevolutCloudBalanceStore {
             try await publishObservation(snapshot, owner: owner, initialAssignments: initialAssignments)
             return
         }
-        guard try claimRevision(of: record) == generation, snapshot.generation != current?.generation else {
+        guard try claimRevision(of: record) == generation, snapshot.generation != current?.generation,
+              current == nil || current?.currency == snapshot.currency else {
             throw RevolutCloudBalanceError.sourceChanged
         }
         let updated = record ?? CKRecord(recordType: Self.recordType, recordID: Self.recordID(snapshot.assetID))
@@ -153,7 +153,8 @@ struct RevolutCloudBalanceStore {
         let record = try await loadRecord(snapshot.assetID)
         try await verifyAccount(owner)
         guard let record, let current = try self.snapshot(from: record, assetID: snapshot.assetID),
-              current.sourceID == snapshot.sourceID, current.generation == snapshot.generation else {
+              current.sourceID == snapshot.sourceID, current.generation == snapshot.generation,
+              current.currency == snapshot.currency else {
             throw RevolutCloudBalanceError.sourceChanged
         }
         var expected = snapshot
@@ -346,7 +347,7 @@ struct RevolutCloudBalanceStore {
         }
         let state = record[Field.state] as? String
         if state == Self.released { return nil }
-        guard state == Self.connected, record[Field.currencyCode] as? String == RevolutCloudBalance.currency,
+        guard state == Self.connected, let currency = record[Field.currencyCode] as? String,
               let sourceID = uuid(record[Field.sourceID]), let generation = uuid(record[Field.generation]),
               let sourceLabel = record[Field.sourceLabel] as? String, let expiresAt = record[Field.consentExpiresAt] as? Date else {
             throw RevolutCloudBalanceError.invalidRecord
@@ -360,7 +361,7 @@ struct RevolutCloudBalanceStore {
         }
         let funding = record[Field.fundingQualified] as? NSNumber
         let value = RevolutCloudBalance(
-            assetID: assetID, sourceID: sourceID, sourceLabel: sourceLabel, generation: generation,
+            assetID: assetID, sourceID: sourceID, sourceLabel: sourceLabel, generation: generation, currency: currency,
             minorUnits: amount, observedAt: observedAt, consentExpiresAt: expiresAt,
             fundingQualified: funding == NSNumber(value: Int64(1)), assignments: try assignments(from: record),
             changeTag: changeTag(record)
@@ -375,7 +376,8 @@ struct RevolutCloudBalanceStore {
     }
 
     private func validate(_ snapshot: RevolutCloudBalance) throws {
-        guard !snapshot.sourceLabel.isEmpty, snapshot.sourceLabel.utf8.count <= 48,
+        guard RevolutCurrency.holdings.contains(snapshot.currency),
+              !snapshot.sourceLabel.isEmpty, snapshot.sourceLabel.utf8.count <= 48,
               snapshot.sourceLabel.rangeOfCharacter(from: .controlCharacters) == nil,
               snapshot.consentExpiresAt.timeIntervalSinceReferenceDate.isFinite,
               (snapshot.minorUnits == nil) == (snapshot.observedAt == nil),
@@ -392,7 +394,7 @@ struct RevolutCloudBalanceStore {
         record[Field.sourceID] = snapshot.sourceID.uuidString as CKRecordValue
         record[Field.generation] = snapshot.generation.uuidString as CKRecordValue
         record[Field.sourceLabel] = snapshot.sourceLabel as CKRecordValue
-        record[Field.currencyCode] = RevolutCloudBalance.currency as CKRecordValue
+        record[Field.currencyCode] = snapshot.currency as CKRecordValue
         record[Field.consentExpiresAt] = snapshot.consentExpiresAt as CKRecordValue
         record[Field.fundingQualified] = snapshot.fundingQualified ? NSNumber(value: Int64(1)) : nil
         record.encryptedValues[Field.minorUnits] = snapshot.minorUnits.map { NSNumber(value: $0) }

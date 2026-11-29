@@ -16,7 +16,7 @@ struct GoalFinancialInputEvidence: Equatable, Sendable {
         let authoritativeAmount: UInt64
         let balanceCache: BalanceCacheSnapshotEvidence?
         var bankObservedAt: Date? = nil
-        var fundedCents: Int64? = nil
+        var fundedMinorUnits: Int64? = nil
     }
 
     struct ExchangeRate: Equatable, Sendable {
@@ -123,8 +123,8 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
             }
             if asset.isRevolutBacked || balance.bankObservedAt != nil {
                 guard asset.isRevolutBacked,
-                      let observedAt = balance.bankObservedAt, let funded = balance.fundedCents,
-                      RevolutAssetBalances.shared.observedAt(for: asset.id) == observedAt,
+                      let observedAt = balance.bankObservedAt, let funded = balance.fundedMinorUnits,
+                      RevolutAssetBalances.shared.observedAt(for: asset.id, currency: asset.currency) == observedAt,
                       asset.revolutFundingProjection?.funded[goal.id] == funded else { return false }
             }
         }

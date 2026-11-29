@@ -8,6 +8,10 @@ enum CurrencySearch {
             .map { CoinInfo(id: $0.lowercased(), symbol: $0, name: $0) }
     }
 
+    static func fiatCatalog(from quoteCurrencies: [String]) -> [CoinInfo] {
+        fiatCoins(from: Set(quoteCurrencies.map { $0.uppercased() }).union(RevolutCurrency.holdings).sorted())
+    }
+
     static func rankedMatches(
         in coins: [CoinInfo],
         query: String,

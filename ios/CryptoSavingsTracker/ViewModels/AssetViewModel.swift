@@ -91,7 +91,7 @@ class AssetViewModel: ObservableObject, ErrorAwareViewModel {
             manualBalance = 0
             onChainBalance = 0
             isLoadingBalance = false
-            lastBalanceUpdate = RevolutAssetBalances.shared.observedAt(for: asset.id)
+            lastBalanceUpdate = RevolutAssetBalances.shared.observedAt(for: asset.id, currency: asset.currency)
             if let amount = asset.confirmedBalanceAmount, let date = lastBalanceUpdate {
                 totalBalance = amount
                 balanceState = .loaded(balance: amount, isCached: true, lastUpdated: date)
@@ -101,7 +101,7 @@ class AssetViewModel: ObservableObject, ErrorAwareViewModel {
                 totalBalance = 0
                 let message = "The current Revolut balance is unavailable."
                 balanceError = message
-                let last = RevolutAssetBalances.shared.lastAmount(for: asset.id).map { NSDecimalNumber(decimal: $0).doubleValue }
+                let last = RevolutAssetBalances.shared.lastAmount(for: asset.id, currency: asset.currency).map { NSDecimalNumber(decimal: $0).doubleValue }
                 balanceState = .error(message: message, cachedBalance: last, lastUpdated: lastBalanceUpdate)
                 viewState = .degraded(message)
             }

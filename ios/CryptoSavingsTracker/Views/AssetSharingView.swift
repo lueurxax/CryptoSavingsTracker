@@ -317,19 +317,22 @@ extension AssetSharingView {
     }
 
     private var bankStatus: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let currency = asset.currency.uppercased()
+        let digits = RevolutCurrency.minorUnitDigits(for: currency) ?? 2
+        let money = FloatingPointFormatStyle<Double>.Currency(code: currency).precision(.fractionLength(digits))
+        return VStack(alignment: .leading, spacing: 8) {
             if let balance = asset.confirmedBalanceAmount, let projection = asset.revolutFundingProjection {
-                LabeledContent("Revolut balance", value: balance.formatted(.currency(code: asset.currency)))
+                LabeledContent("Revolut balance", value: balance.formatted(money))
                 if projection.shortfall > 0 {
-                    LabeledContent("Funding shortfall", value: RevolutFundingProjection.amount(projection.shortfall)
-                        .formatted(.currency(code: asset.currency)))
+                    LabeledContent("Funding shortfall", value: RevolutCurrency.amount(projection.shortfall, currency: currency)
+                        .formatted(money))
                 }
                 if bankReceipt == nil {
                     Text("Only the device that updates Revolut can change these allocations.")
                 }
             } else {
-                if RevolutAssetBalances.shared.allocationRevision(for: asset.id) != nil,
-                   RevolutAssetBalances.shared.assignments(for: asset.id) != nil {
+                if RevolutAssetBalances.shared.allocationRevision(for: asset.id, currency: asset.currency) != nil,
+                   RevolutAssetBalances.shared.assignments(for: asset.id, currency: asset.currency) != nil {
                     Text("The local allocations do not match the confirmed iCloud split.")
                     Button("Restore Confirmed Allocations") {
                         Task {
@@ -420,7 +423,9 @@ extension AssetSharingView {
                         assetCurrency: asset.currency,
                         assetBalance: bestKnownBalance,
                         remainingAmount: remainingAmount,
-                        onAllocateRemaining: { allocateRemaining(to: goal) }
+                        onAllocateRemaining: { allocateRemaining(to: goal) },
+                        amountFractionDigits: asset.isRevolutBacked
+                            ? RevolutCurrency.minorUnitDigits(for: asset.currency.uppercased()) : nil
                     )
                 }
             }
@@ -616,18 +621,17 @@ extension AssetSharingView {
     private func allocateRemaining(to goal: Goal) {
         if asset.isRevolutBacked {
             guard let bankReceipt, bankReceipt == RevolutAllocationReceipt(asset),
-                  let balance = RevolutAssetBalances.shared.amount(for: asset.id),
-                  let cents = RevolutFundingProjection.cents(balance) else {
+                  let balance = RevolutAssetBalances.shared.minorUnits(for: asset.id, currency: asset.currency) else {
                 saveError = AllocationError.bankSourceChanged.localizedDescription
                 return
             }
-            var free = max(cents, 0)
+            var free = max(balance, 0)
             for entry in presentationEntries {
-                guard let amount = RevolutFundingProjection.cents(entry.amount), amount >= 0, amount <= free else { return }
+                guard let amount = RevolutCurrency.exactUnits(entry.amount, currency: asset.currency.uppercased()), amount >= 0, amount <= free else { return }
                 free -= amount
             }
-            guard free > 0, let current = RevolutFundingProjection.cents(allocations[goal.id] ?? 0) else { return }
-            allocations[goal.id] = RevolutFundingProjection.amount(current + free)
+            guard free > 0, let current = RevolutCurrency.exactUnits(allocations[goal.id] ?? 0, currency: asset.currency.uppercased()) else { return }
+            allocations[goal.id] = RevolutCurrency.amount(current + free, currency: asset.currency.uppercased())
             return
         }
         let remaining = remainingAmount

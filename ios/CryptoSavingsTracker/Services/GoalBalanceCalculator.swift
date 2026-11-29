@@ -56,7 +56,7 @@ struct GoalBalanceCalculator {
         let chainId: String?
         let amountValue: Double
         let bankBacked: Bool
-        let fundedCents: Int64?
+        let fundedMinorUnits: Int64?
         let bankObservedAt: Date?
     }
 
@@ -70,7 +70,8 @@ struct GoalBalanceCalculator {
     func calculateCurrentTotal(for goal: Goal) async -> GoalBalanceCalculation {
         let goalID = goal.id
         let goalCurrency = goal.currency
-        let allocations = goal.allocationBreakdown
+        // New bank assets can start with a zero assignment to the goal that opened Add Asset.
+        let allocations = goal.allocationBreakdown.filter { !$0.asset.isRevolutBacked || $0.amount != 0 }
         for asset in allocations.map(\.asset) where asset.isRevolutBacked {
             await RevolutAssetBalances.shared.reload(assetID: asset.id)
         }
@@ -86,8 +87,8 @@ struct GoalBalanceCalculator {
                 chainId: asset.chainId,
                 amountValue: allocation.amount,
                 bankBacked: asset.isRevolutBacked,
-                fundedCents: asset.isRevolutBacked ? asset.revolutFundingProjection?.funded[goalID] : nil,
-                bankObservedAt: asset.isRevolutBacked ? RevolutAssetBalances.shared.observedAt(for: asset.id) : nil
+                fundedMinorUnits: asset.isRevolutBacked ? asset.revolutFundingProjection?.funded[goalID] : nil,
+                bankObservedAt: asset.isRevolutBacked ? RevolutAssetBalances.shared.observedAt(for: asset.id, currency: asset.currency) : nil
             )
         }
 
@@ -147,13 +148,13 @@ private func contribution(
     exchangeRateService: ExchangeRateServiceProtocol
 ) async -> GoalBalanceContribution {
     if snapshot.bankBacked {
-        let valid = snapshot.fundedCents != nil && snapshot.assetCurrency.uppercased() == goalCurrency.uppercased()
+        let valid = snapshot.fundedMinorUnits != nil && snapshot.assetCurrency.uppercased() == goalCurrency.uppercased()
         return GoalBalanceContribution(
             balanceEvidence: .init(allocationID: snapshot.allocationID, assetID: snapshot.assetID,
                                    consumedAmount: snapshot.manualBalance.bitPattern,
                                    authoritativeAmount: snapshot.manualBalance.bitPattern, balanceCache: nil,
-                                   bankObservedAt: snapshot.bankObservedAt, fundedCents: snapshot.fundedCents),
-            total: valid ? RevolutFundingProjection.amount(snapshot.fundedCents ?? 0) : 0,
+                                   bankObservedAt: snapshot.bankObservedAt, fundedMinorUnits: snapshot.fundedMinorUnits),
+            total: valid ? RevolutCurrency.amount(snapshot.fundedMinorUnits ?? 0, currency: snapshot.assetCurrency.uppercased()) : 0,
             hasConversionError: !valid, exchangeRateEvidence: nil
         )
     }

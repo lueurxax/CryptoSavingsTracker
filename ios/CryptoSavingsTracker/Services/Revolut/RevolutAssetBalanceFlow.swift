@@ -5,8 +5,6 @@ import UIKit
 #endif
 
 struct RevolutAssetLink: Codable {
-    static let currency = "EUR"
-
     let assetID: UUID
     let appID: UUID
     let sessionID: UUID
@@ -35,14 +33,11 @@ struct RevolutAssetLink: Codable {
     func owns(_ snapshot: RevolutCloudBalance?, deviceID: UUID?) -> Bool {
         guard let snapshot, let deviceID, let cloudGeneration else { return false }
         return snapshot.assetID == assetID && snapshot.sourceID == deviceID && snapshot.generation == cloudGeneration
+            && snapshot.currency == account.currency
     }
 
     static func supports(currency: String, isManuallyTracked: Bool) -> Bool {
-        isManuallyTracked && currency.uppercased() == Self.currency
-    }
-
-    static func displayAmount(minorUnits: Int64) -> Decimal {
-        Decimal(minorUnits) / 100
+        isManuallyTracked && RevolutCurrency.holdings.contains(currency.uppercased())
     }
 }
 
@@ -281,7 +276,7 @@ final class RevolutAssetBalanceFlow {
         problem = "The authorization window closed. Start a new connection to try again."
     }
 
-    func authorize(with callback: URL) async {
+    func authorize(with callback: URL, currency: String) async {
         guard let pending else { return }
         let epoch = accountEpoch
         await perform {
@@ -295,7 +290,7 @@ final class RevolutAssetBalanceFlow {
             let verified: RevolutConsent
             do {
                 verified = try await api(credential).authorize(
-                    callback: callback, pending: pending, currency: RevolutAssetLink.currency
+                    callback: callback, pending: pending, currency: currency
                 ) { sessionID in
                     let receipt = RevolutPendingSession(assetID: self.assetID, appID: credential.appID, sessionID: sessionID)
                     self.cleanupSessionID = sessionID
@@ -348,7 +343,7 @@ final class RevolutAssetBalanceFlow {
             candidate.claimPending = cloud != nil
             if cloud != nil, cloudBalance == nil { candidate.initialAssignments = initialAssignments }
             let balance = try await api(credential).balance(
-                for: candidate.account, sessionID: candidate.sessionID, currency: RevolutAssetLink.currency
+                for: candidate.account, sessionID: candidate.sessionID, currency: candidate.account.currency
             )
             guard candidate.expiresAt > Date() else { throw FlowError.expired }
             guard balance.fundingQualified else { throw RevolutAPIError.depositNotVerified }
@@ -380,7 +375,7 @@ final class RevolutAssetBalanceFlow {
             let credential = try credential()
             guard credential.appID == link.appID else { throw FlowError.changedKey }
             let balance = try await api(credential).balance(
-                for: link.account, sessionID: link.sessionID, currency: RevolutAssetLink.currency
+                for: link.account, sessionID: link.sessionID, currency: link.account.currency
             )
             guard balance.fundingQualified else { throw RevolutAPIError.depositNotVerified }
             guard link.expiresAt > Date() else { throw FlowError.expired }
@@ -410,7 +405,7 @@ final class RevolutAssetBalanceFlow {
             let balance: RevolutObservation
             do {
                 balance = try await api(credential).balance(
-                    for: link.account, sessionID: link.sessionID, currency: RevolutAssetLink.currency
+                    for: link.account, sessionID: link.sessionID, currency: link.account.currency
                 )
             } catch let error as RevolutAPIError {
                 if [.depositNotVerified, .accountsNotVerified, .consentNotVerified, .availableBalanceNotVerified].contains(error),
@@ -690,7 +685,8 @@ final class RevolutAssetBalanceFlow {
             expiry = min(expiry, cloudBalance.consentExpiresAt)
         }
         return RevolutCloudBalance(assetID: link.assetID, sourceID: sourceID, sourceLabel: deviceLabel,
-                                  generation: generation, minorUnits: balance.minorUnits, observedAt: balance.observedAt,
+                                  generation: generation, currency: link.account.currency,
+                                  minorUnits: balance.minorUnits, observedAt: balance.observedAt,
                                   consentExpiresAt: expiry, fundingQualified: balance.fundingQualified)
     }
 

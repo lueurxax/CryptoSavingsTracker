@@ -45,7 +45,7 @@ final class AllocationHistoryTests: XCTestCase {
 
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         var snapshot = RevolutCloudBalance(
-            assetID: asset.id, sourceID: UUID(), sourceLabel: "Mac", generation: UUID(), minorUnits: 65_000,
+            assetID: asset.id, sourceID: UUID(), sourceLabel: "Mac", generation: UUID(), currency: "EUR", minorUnits: 65_000,
             observedAt: now, consentExpiresAt: now.addingTimeInterval(3600), fundingQualified: true
         )
         var writer = true
@@ -66,7 +66,7 @@ final class AllocationHistoryTests: XCTestCase {
         await expectBankWriteRejected {
             try await interrupted.updateRevolutAllocations(for: asset, newAllocations: [(first, 300), (second, 200)], receipt: receipt)
         }
-        XCTAssertEqual(cache.assignments(for: asset.id), [first.id: 30_000, second.id: 20_000])
+        XCTAssertEqual(cache.assignments(for: asset.id, currency: asset.currency), [first.id: 30_000, second.id: 20_000])
         XCTAssertNil(asset.bankFundingProjection(using: cache))
         try await service.restoreRevolutAllocations(for: asset)
         XCTAssertEqual(asset.bankFundingProjection(using: cache)?.free, 15_000)
@@ -84,7 +84,7 @@ final class AllocationHistoryTests: XCTestCase {
         }
         let historyCount = try context.fetchCount(FetchDescriptor<AllocationHistory>())
         snapshot = RevolutCloudBalance(
-            assetID: asset.id, sourceID: snapshot.sourceID, sourceLabel: "Mac", generation: snapshot.generation, minorUnits: 45_000,
+            assetID: asset.id, sourceID: snapshot.sourceID, sourceLabel: "Mac", generation: snapshot.generation, currency: "EUR", minorUnits: 45_000,
             observedAt: now, consentExpiresAt: snapshot.consentExpiresAt, fundingQualified: true
         )
         snapshot.assignments = [first.id: 30_000, second.id: 20_000]
@@ -97,13 +97,13 @@ final class AllocationHistoryTests: XCTestCase {
             try await service.updateRevolutAllocations(for: asset, newAllocations: [(first, 400)], receipt: updated)
         }
         snapshot = RevolutCloudBalance(
-            assetID: asset.id, sourceID: snapshot.sourceID, sourceLabel: "Mac", generation: snapshot.generation,
+            assetID: asset.id, sourceID: snapshot.sourceID, sourceLabel: "Mac", generation: snapshot.generation, currency: "EUR",
             minorUnits: 45_000, observedAt: now.addingTimeInterval(-RevolutAssetBalances.freshness),
             consentExpiresAt: snapshot.consentExpiresAt, fundingQualified: true, assignments: snapshot.assignments
         )
         await cache.reload(assetID: asset.id)
         XCTAssertNil(asset.bankFundingProjection(using: cache))
-        XCTAssertEqual(cache.lastAmount(for: asset.id), 450)
+        XCTAssertEqual(cache.lastAmount(for: asset.id, currency: asset.currency), 450)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Transaction>()), 0)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<AllocationHistory>()), historyCount)
     }

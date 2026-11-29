@@ -17,25 +17,25 @@ struct RevolutAllocationReceipt: Equatable {
 
     struct Entry: Equatable {
         let goalID: UUID
-        let cents: Int64
+        let minorUnits: Int64
         let status: String
     }
 
     @MainActor
     init?(_ asset: Asset, balances: RevolutAssetBalances = .shared) {
         guard asset.isRevolutBacked, asset.bankFundingProjection(using: balances) != nil,
-              let revision = balances.allocationRevision(for: asset.id) else { return nil }
+              let revision = balances.allocationRevision(for: asset.id, currency: asset.currency) else { return nil }
         var entries: [UUID: Entry] = [:]
         for allocation in asset.allocations ?? [] {
-            guard let goal = allocation.goal, let cents = RevolutFundingProjection.cents(allocation.amountValue) else {
+            guard let goal = allocation.goal, let units = RevolutCurrency.exactUnits(allocation.amountValue, currency: asset.currency.uppercased()) else {
                 return nil
             }
-            guard entries.updateValue(Entry(goalID: goal.id, cents: cents, status: goal.lifecycleStatusRawValue),
+            guard entries.updateValue(Entry(goalID: goal.id, minorUnits: units, status: goal.lifecycleStatusRawValue),
                                       forKey: allocation.id) == nil else { return nil }
         }
         self.assetID = asset.id
         self.revision = revision
-        self.confirmed = balances.assignments(for: asset.id) ?? [:]
+        self.confirmed = balances.assignments(for: asset.id, currency: asset.currency) ?? [:]
         self.entries = entries
     }
 }
@@ -94,8 +94,8 @@ struct AllocationService {
         let proposed = try validatedBankSplit(newAllocations, for: asset, receipt: receipt)
         try await bankBalances.commitAllocations(assetID: asset.id, revision: receipt.revision,
                                                 previous: receipt.confirmed, proposed: proposed)
-        guard bankBalances.allocationRevision(for: asset.id) != nil,
-              (bankBalances.assignments(for: asset.id) ?? [:]) == proposed else { throw AllocationError.bankSourceChanged }
+        guard bankBalances.allocationRevision(for: asset.id, currency: asset.currency) != nil,
+              (bankBalances.assignments(for: asset.id, currency: asset.currency) ?? [:]) == proposed else { throw AllocationError.bankSourceChanged }
         try persistAllocations(for: asset, newAllocations: newAllocations)
     }
 
@@ -103,19 +103,21 @@ struct AllocationService {
     @MainActor
     func restoreRevolutAllocations(for asset: Asset) async throws {
         await bankBalances.reload(assetID: asset.id)
-        guard asset.isRevolutBacked, bankBalances.allocationRevision(for: asset.id) != nil,
-              let confirmed = bankBalances.assignments(for: asset.id) else { throw AllocationError.bankSourceChanged }
+        guard asset.isRevolutBacked, bankBalances.allocationRevision(for: asset.id, currency: asset.currency) != nil,
+              let confirmed = bankBalances.assignments(for: asset.id, currency: asset.currency) else { throw AllocationError.bankSourceChanged }
         let cash = CashFlowLedger.projected(in: modelContext)
         guard !cash.unavailable, !cash.references(assetID: asset.id) else { throw AllocationError.cashFlowManaged }
         let goals = try modelContext.fetch(FetchDescriptor<Goal>())
         var restored: [(goal: Goal, amount: Double)] = []
-        for (id, cents) in confirmed {
+        let currency = asset.currency.uppercased()
+        for (id, units) in confirmed {
+            let amount = RevolutCurrency.amount(units, currency: currency)
             let matches = goals.filter { $0.id == id }
             guard matches.count == 1, let goal = matches.first,
                   goal.currency.uppercased() == asset.currency.uppercased(),
-                  RevolutFundingProjection.cents(RevolutFundingProjection.amount(cents)) == cents
+                  RevolutCurrency.exactUnits(amount, currency: currency) == units
             else { throw AllocationError.bankSplitInvalid }
-            restored.append((goal, RevolutFundingProjection.amount(cents)))
+            restored.append((goal, amount))
         }
         // The current cloud split does not establish the date on which a past local write failed.
         try persistAllocations(for: asset, newAllocations: restored, recordHistory: false)
@@ -426,9 +428,10 @@ extension AllocationService {
         if asset.isRevolutBacked {
             guard RevolutAllocationReceipt(asset, balances: bankBalances) != nil,
                   let projection = asset.bankFundingProjection(using: bankBalances),
-                  let cents = RevolutFundingProjection.cents(amount), cents >= 0 else { return false }
+                  let units = RevolutCurrency.exactUnits(amount, currency: asset.currency.uppercased()),
+                  units >= 0 else { return false }
             let current = excludingGoal.flatMap { projection.funded[$0.id] } ?? 0
-            return cents <= current || cents - current <= projection.free
+            return units <= current || units - current <= projection.free
         }
         let state = CashFlowLedger.projected(in: modelContext)
         guard !state.unavailable, !state.blockedAssetIDs.contains(asset.id) else { return false }
@@ -586,8 +589,7 @@ extension AllocationService {
     private func validatedBankSplit(_ allocations: [(goal: Goal, amount: Double)], for asset: Asset,
                                     receipt: RevolutAllocationReceipt) throws -> [UUID: Int64] {
         guard receipt == RevolutAllocationReceipt(asset, balances: bankBalances),
-              let amount = bankBalances.amount(for: asset.id),
-              let balance = RevolutFundingProjection.cents(amount) else { throw AllocationError.bankSourceChanged }
+              let balance = bankBalances.minorUnits(for: asset.id, currency: asset.currency) else { throw AllocationError.bankSourceChanged }
         let assetID = asset.id
         let readContext = ModelContext(modelContext.container)
         let matching = try readContext.fetch(FetchDescriptor<Asset>(predicate: #Predicate { $0.id == assetID }))
@@ -598,22 +600,22 @@ extension AllocationService {
         var total: Int64 = 0
         var draft: [UUID: Int64] = [:]
         for (goal, amount) in allocations {
-            guard let cents = RevolutFundingProjection.cents(amount), cents >= 0,
-                  draft.updateValue(cents, forKey: goal.id) == nil,
-                  cents == 0 || goal.currency.uppercased() == asset.currency.uppercased()
+            guard let units = RevolutCurrency.exactUnits(amount, currency: asset.currency.uppercased()), units >= 0,
+                  draft.updateValue(units, forKey: goal.id) == nil,
+                  units == 0 || goal.currency.uppercased() == asset.currency.uppercased()
             else { throw AllocationError.bankSplitInvalid }
-            let sum = total.addingReportingOverflow(cents)
+            let sum = total.addingReportingOverflow(units)
             guard !sum.overflow else { throw AllocationError.bankSplitInvalid }
             total = sum.partialValue
         }
         let reserved = receipt.entries.values.filter { $0.status != GoalLifecycleStatus.active.rawValue }
-        guard reserved.allSatisfy({ draft[$0.goalID, default: 0] == $0.cents }),
+        guard reserved.allSatisfy({ draft[$0.goalID, default: 0] == $0.minorUnits }),
               allocations.allSatisfy({ goal, amount in
                   goal.lifecycleStatus == .active || amount == 0 || reserved.contains(where: { $0.goalID == goal.id })
               }) else { throw AllocationError.bankSplitInvalid }
         guard total <= max(balance, 0) else {
-            throw AllocationError.exceedsTotal(RevolutFundingProjection.amount(total),
-                                               RevolutFundingProjection.amount(max(balance, 0)))
+            throw AllocationError.exceedsTotal(RevolutCurrency.amount(total, currency: asset.currency.uppercased()),
+                                               RevolutCurrency.amount(max(balance, 0), currency: asset.currency.uppercased()))
         }
         return draft.filter { $0.value > 0 }
     }
@@ -773,7 +775,7 @@ enum AllocationError: Error, LocalizedError {
         case .bankSourceChanged:
             return "Refresh Manage Allocations on the device that updates Revolut. The balance or assignments changed."
         case .bankSplitInvalid:
-            return "Use whole cents in the asset’s currency and keep protected allocations."
+            return "Enter an amount in the asset currency’s supported precision and keep protected allocations."
         case .exceedsTotal(let attempted, let available):
             return "Total allocation (\(String(format: "%.4f", attempted))) exceeds available balance (\(String(format: "%.4f", available)))"
         case .negativeAmount(let amount):

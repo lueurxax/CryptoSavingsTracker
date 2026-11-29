@@ -84,7 +84,30 @@ struct AddAssetView: View {
     }
 
     private var canConnectRevolut: Bool {
-        assetKind == .fiat && RevolutAssetLink.supports(currency: currency, isManuallyTracked: true)
+        assetKind == .fiat && RevolutAssetLink.supports(currency: bankCurrency, isManuallyTracked: true)
+    }
+
+    private var bankCurrency: String {
+        AssetPersistenceIdentityPolicy.canonicalProviderCurrency(currency, chainId: nil)
+    }
+
+    private var editableCurrency: Binding<String> {
+        Binding(get: { currency }, set: { if !protectBankDraft { currency = $0 } })
+    }
+
+    private func bankSelectionMatches(_ expected: String) -> Bool {
+        guard bankCurrency == expected, canConnectRevolut else { return false }
+        if let existingAsset,
+           AssetPersistenceIdentityPolicy.canonicalProviderCurrency(existingAsset.currency, chainId: nil) != expected {
+            return false
+        }
+        if let selectedAccount, selectedAccount.currency != expected { return false }
+        if let link = revolut.localAssetLink {
+            if link.account.currency != expected { return false }
+            if let selectedAccount, selectedAccount != link.account { return false }
+        }
+        if let snapshot = revolut.cloudBalance, snapshot.currency != expected { return false }
+        return true
     }
 
     private var balanceSource: some View {
@@ -96,7 +119,8 @@ struct AddAssetView: View {
             .pickerStyle(.segmented)
             .accessibilityIdentifier("asset.balanceSource")
             if useRevolut {
-                AssetRevolutSourceFields(flow: revolut, selectedAccount: $selectedAccount, authenticating: $authenticating)
+                AssetRevolutSourceFields(flow: revolut, currency: bankCurrency, selectedAccount: $selectedAccount,
+                                         authenticating: $authenticating)
             } else if existingAsset?.isRevolutBacked == true {
                 Text("Saving disconnects Revolut and returns this asset to its manual balance.")
                     .foregroundStyle(.secondary)
@@ -107,8 +131,9 @@ struct AddAssetView: View {
     private var bankOperationInProgress: Bool { revolut.isBusy || authenticating || isLoading }
 
     private var canSave: Bool {
-        guard isValidInput, !bankOperationInProgress else { return false }
+        guard isFormValid, !bankOperationInProgress else { return false }
         if !useRevolut { return true }
+        guard bankSelectionMatches(bankCurrency) else { return false }
         if existingAsset?.isRevolutBacked == true, !revolut.usingThisDevice { return true }
         return selectedAccount != nil || revolut.localAssetLink != nil && revolut.canReadBank
     }
@@ -141,12 +166,12 @@ struct AddAssetView: View {
     }
 
     private var saveAccessibilityLabel: Text {
-        isValidInput ? Text("Save asset") : Text("Save disabled: \(validationMessage)")
+        isFormValid ? Text("Save asset") : Text("Save disabled: \(validationMessage)")
     }
     
     private var filteredCurrencies: [CoinInfo] {
         let candidates = assetKind == .fiat
-            ? CurrencySearch.fiatCoins(from: currencyViewModel.supportedCurrencies)
+            ? CurrencySearch.fiatCatalog(from: currencyViewModel.supportedCurrencies)
             : currencyViewModel.coinInfos
         return CurrencySearch.rankedMatches(in: candidates, query: currencySearchText)
     }
@@ -385,7 +410,7 @@ extension AddAssetView {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(filteredCurrencies, id: \.id) { coin in
                                 Button(action: {
-                                    currency = coin.symbol.uppercased()
+                                    editableCurrency.wrappedValue = coin.symbol.uppercased()
                                     showingCurrencyPicker = false
                                     currencySearchText = ""
                                 }) {
@@ -513,7 +538,7 @@ extension AddAssetView {
 
                         #if os(iOS)
                         if isUITestFlow {
-                            TextField("Currency (Test)", text: $currency)
+                            TextField("Currency (Test)", text: editableCurrency)
                                 .textInputAutocapitalization(.characters)
                                 .disableAutocorrection(true)
                                 .accessibilityIdentifier("assetCurrencyOverrideField")
@@ -657,9 +682,10 @@ extension AddAssetView {
             // NAV-MOD: MOD-01
             .sheet(isPresented: $showingCurrencyPicker) {
                 SearchableCurrencyPicker(
-                    selectedCurrency: $currency,
+                    selectedCurrency: editableCurrency,
                     pickerType: assetKind == .fiat ? .fiat : .crypto,
-                    titleOverride: assetKind == .fiat ? "Select Fiat Currency" : "Select Asset Currency"
+                    titleOverride: assetKind == .fiat ? "Select Fiat Currency" : "Select Asset Currency",
+                    includeBankHoldings: true
                 )
             }
 #endif
@@ -788,10 +814,6 @@ extension AddAssetView {
         }
     }
     
-    private var isValidInput: Bool {
-        isFormValid
-    }
-    
     private var validationMessage: String {
         if currency.isEmpty {
             return "Please select a currency"
@@ -841,14 +863,30 @@ extension AddAssetView {
     }
     
     @MainActor
+    private func selectBankAccount(currency: String, service: any AssetMutationServiceProtocol) async throws {
+        guard bankSelectionMatches(currency) else {
+            throw PersistenceMutationError.validationFailed("Choose a Revolut account in the asset’s currency.")
+        }
+        guard let account = selectedAccount, revolut.localAssetLink == nil else { return }
+        let assignments: [UUID: Int64]?
+        if let existingAsset, revolut.cloudBalance == nil {
+            assignments = try service.revolutBindingAssignments(for: existingAsset)
+        } else {
+            assignments = nil
+        }
+        let sessionID = revolut.consent?.id
+        await revolut.select(account, initialAssignments: assignments)
+        if let link = revolut.localAssetLink, link.sessionID == sessionID { draftClaim = link }
+    }
+
+    @MainActor
     private func saveAsset() async {
         guard canSave else { return }
         hasAttemptedSubmit = true
-        guard isFormValid else { return }
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
-
+        let expectedCurrency = bankCurrency
         let finalAddress: String?
         let finalChainId: String?
         if assetKind == .fiat {
@@ -859,7 +897,6 @@ extension AddAssetView {
             finalChainId = predictedChain?.id ?? chainId
         }
         
-        // Validate address format if provided
         if let addr = finalAddress, let chainId = finalChainId {
             do {
                 try BalanceRouteResolver.validateTrackedAsset(
@@ -880,17 +917,7 @@ extension AddAssetView {
         do {
             let service = DIContainer.shared.makeAssetMutationService(modelContext: modelContext)
             if useRevolut {
-                if let account = selectedAccount, revolut.localAssetLink == nil {
-                    let assignments: [UUID: Int64]?
-                    if let existingAsset, revolut.cloudBalance == nil {
-                        assignments = try service.revolutBindingAssignments(for: existingAsset)
-                    } else {
-                        assignments = nil
-                    }
-                    let sessionID = revolut.consent?.id
-                    await revolut.select(account, initialAssignments: assignments)
-                    if let link = revolut.localAssetLink, link.sessionID == sessionID { draftClaim = link }
-                }
+                try await selectBankAccount(currency: expectedCurrency, service: service)
                 let unchanged = existingAsset?.isRevolutBacked == true && selectedAccount == nil && draftClaim == nil
                 guard unchanged || revolut.canReadBank else {
                     errorMessage = revolut.problem ?? "Confirm the Revolut account before saving."
@@ -914,6 +941,9 @@ extension AddAssetView {
             if useRevolut || existingAsset?.isRevolutBacked == true {
                 await RevolutAssetBalances.shared.reload(assetID: revolut.assetID)
             }
+            if useRevolut, !bankSelectionMatches(expectedCurrency) {
+                throw PersistenceMutationError.validationFailed("The asset currency changed. Choose its Revolut account again.")
+            }
             if let existingAsset {
                 if existingAsset.isRevolutBacked != useRevolut {
                     try await service.setRevolutBacked(useRevolut, for: existingAsset)
@@ -931,10 +961,7 @@ extension AddAssetView {
     }
     
     private func isValidAddress(_ address: String, for chainId: String) -> Bool {
-        // Basic validation - in a real app, you'd want more sophisticated validation
         let trimmedAddress = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        // Get chain info
         guard let chain = tatumService.supportedChains.first(where: { $0.id == chainId }) else {
             return false
         }

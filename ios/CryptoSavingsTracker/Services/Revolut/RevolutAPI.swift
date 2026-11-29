@@ -21,15 +21,21 @@ struct RevolutAccount: Codable, Equatable, Identifiable, Sendable {
     var deposit: RevolutDeposit? = nil
 
     var canBackAsset: Bool {
-        guard let deposit else { return false }
-        return currency == "EUR" && ["EUR", "XXX"].contains(deposit.resourceCurrency)
+        guard let deposit, RevolutCurrency.minorUnitDigits(for: currency) != nil else {
+            return false
+        }
+        return deposit.resourceCurrency == currency || deposit.resourceCurrency == "XXX"
     }
 }
 
 /// Present only for a verified personal CY deposit account with no reported usable credit facility.
 struct RevolutDeposit: Codable, Equatable, Sendable {
     enum Kind: String, Codable { case current = "CACC", savings = "SVGS" }
-    enum CreditEvidence: String, Codable { case notReported, explicitZeroEUR }
+    enum CreditEvidence: String, Codable {
+        case notReported
+        // Preserve the Keychain encoding used by existing links.
+        case explicitZero = "explicitZeroEUR"
+    }
     let kind: Kind
     let resourceCurrency: String
     let creditEvidence: CreditEvidence
@@ -96,7 +102,7 @@ enum RevolutAPIError: LocalizedError, Equatable, Sendable {
         case .availableBalanceNotVerified:
             "Revolut did not provide one exact available balance in the selected currency."
         case .depositNotVerified:
-            "An eligible EUR deposit account could not be verified. Reconnect and select a personal current or savings account."
+            "An eligible deposit account in the selected currency could not be verified. Reconnect and select a personal current or savings account."
         case .sessionExchangeUnconfirmed:
             "Enable Banking did not confirm the session. Check and, if needed, revoke access in Revolut before retrying."
         case .sessionCleanupUnconfirmed:
@@ -184,7 +190,7 @@ struct RevolutAPI {
     func authorize(callback: URL, pending: RevolutAuthorization, currency: String,
                    onSessionIdentified: (UUID) throws -> Void = { _ in }) async throws -> RevolutConsent {
         let code = try Self.callbackCode(callback, pending: pending)
-        guard ["EUR", "GBP"].contains(currency), pending.requestedExpiry > now() else {
+        guard RevolutCurrency.minorUnitDigits(for: currency) != nil, pending.requestedExpiry > now() else {
             throw RevolutAPIError.consentNotVerified
         }
 
@@ -224,7 +230,7 @@ struct RevolutAPI {
     }
 
     func balance(for account: RevolutAccount, sessionID: UUID, currency: String) async throws -> RevolutObservation {
-        guard currency == "EUR", account.canBackAsset, let linkedDeposit = account.deposit else {
+        guard currency == account.currency, account.canBackAsset, let linkedDeposit = account.deposit else {
             throw RevolutAPIError.depositNotVerified
         }
         let current: CurrentSession = try await get(Self.sessionPath(sessionID))
@@ -232,14 +238,14 @@ struct RevolutAPI {
         let currentAccount = try Self.verifyIdentity(account.id, primaryIdentity: account.identity, in: current)
         // accounts_data normally supplies only the UID and identity. The linked deposit terms originate
         // from this exact consent's AccountResource. Any newer account metadata can disqualify it.
-        guard currentAccount.metadata.permits(linkedDeposit) else { throw RevolutAPIError.depositNotVerified }
+        guard currentAccount.metadata.permits(linkedDeposit, holding: currency) else { throw RevolutAPIError.depositNotVerified }
         let path = "/accounts/\(account.id.uuidString.lowercased())/balances"
         let data = try await request(path, psuUserAgent: Self.userAgent)
         let response = try Self.decode(BalanceResponse.self, data)
         let amounts = response.balances.filter { $0.type == "ITAV" && $0.balanceAmount.currency == currency }
         let observedAt = now()
         guard amounts.count == 1, let amount = amounts.first, amount.applies(on: observedAt),
-              let minorUnits = Self.exactMinorUnits(amount.balanceAmount.amount) else {
+              let minorUnits = Self.exactMinorUnits(amount.balanceAmount.amount, currency: currency) else {
             throw RevolutAPIError.availableBalanceNotVerified
         }
         guard observedAt < expiresAt else { throw RevolutAPIError.consentNotVerified }
@@ -320,9 +326,8 @@ struct RevolutAPI {
     private static func verifiedAccounts(issued: [IssuedAccount], current: CurrentSession,
                                          currency: String) throws -> [RevolutAccount] {
         var accounts: [RevolutAccount] = []
-        guard currency == "EUR" else { throw RevolutAPIError.depositNotVerified }
         for account in issued {
-            guard let deposit = account.euroDeposit else { continue }
+            guard let deposit = account.metadata.deposit(for: currency) else { continue }
             // Blocked and closed resources may omit their accessible account UID.
             guard let id = account.uid else { continue }
             guard let identity = account.identificationHash, !identity.isEmpty,
@@ -331,7 +336,7 @@ struct RevolutAPI {
                 throw RevolutAPIError.accountsNotVerified
             }
             let verified = try verifyIdentity(id, primaryIdentity: identity, in: current)
-            guard verified.metadata.permits(deposit) else { continue }
+            guard verified.metadata.permits(deposit, holding: currency) else { continue }
             accounts.append(RevolutAccount(id: id, identity: identity, currency: currency,
                                            label: account.label(for: currency), deposit: deposit))
         }
@@ -352,15 +357,16 @@ struct RevolutAPI {
         return match
     }
 
-    private static func exactMinorUnits(_ value: String) -> Int64? {
-        guard value.range(of: #"\A-?[0-9]{1,17}(?:\.[0-9]{1,10})?\z"#, options: .regularExpression) != nil else {
+    private static func exactMinorUnits(_ value: String, currency: String) -> Int64? {
+        guard let digits = RevolutCurrency.minorUnitDigits(for: currency), value.utf8.count <= 64,
+              value.range(of: #"\A-?[0-9]+(?:\.[0-9]+)?\z"#, options: .regularExpression) != nil else {
             return nil
         }
         let pieces = value.split(separator: ".", omittingEmptySubsequences: false)
         let fraction = pieces.count == 2 ? pieces[1] : ""
-        guard fraction.dropFirst(2).allSatisfy({ $0 == "0" }) else { return nil }
-        let cents = String(fraction.prefix(2)).padding(toLength: 2, withPad: "0", startingAt: 0)
-        return Int64(String(pieces[0]) + cents)
+        guard fraction.dropFirst(digits).allSatisfy({ $0 == "0" }) else { return nil }
+        let minorPart = String(fraction.prefix(digits)).padding(toLength: digits, withPad: "0", startingAt: 0)
+        return Int64(String(pieces[0]) + minorPart)
     }
 
     private static func sessionPath(_ id: UUID) -> String { "/sessions/\(id.uuidString.lowercased())" }
@@ -598,7 +604,8 @@ private struct DepositMetadata: Decodable {
     private let holder: String?
     let currency: String?
     let cashAccountType: String?
-    private let credit: RevolutDeposit.CreditEvidence?
+    private let hasCreditLimit: Bool
+    private let zeroCreditCurrency: String?
 
     enum CodingKeys: String, CodingKey {
         case usage, currency
@@ -619,25 +626,27 @@ private struct DepositMetadata: Decodable {
         holder = optionalField(.holder)?.lowercased()
         currency = optionalField(.currency)
         cashAccountType = optionalField(.cashAccountType)
-        if !fields.contains(.creditLimit) {
-            credit = .notReported
-        } else if let limit = try? fields.decode(BalanceResponse.Amount.self, forKey: .creditLimit),
-                  limit.currency == "EUR", limit.amount.utf8.count <= 64,
-                  limit.amount.range(of: #"\A0+(?:\.0+)?\z"#, options: .regularExpression) != nil {
-            credit = .explicitZeroEUR
+        hasCreditLimit = fields.contains(.creditLimit)
+        if let limit = try? fields.decode(BalanceResponse.Amount.self, forKey: .creditLimit),
+           limit.amount.utf8.count <= 64,
+           limit.amount.range(of: #"\A0+(?:\.0+)?\z"#, options: .regularExpression) != nil {
+            zeroCreditCurrency = limit.currency
         } else {
-            credit = nil
+            zeroCreditCurrency = nil
         }
     }
 
-    var euroDeposit: RevolutDeposit? {
-        guard usage == "PRIV", holder == nil || holder == "account holder", let currency, ["EUR", "XXX"].contains(currency),
-              let kind = cashAccountType.flatMap(RevolutDeposit.Kind.init(rawValue:)), let credit else { return nil }
-        return RevolutDeposit(kind: kind, resourceCurrency: currency, creditEvidence: credit)
+    func deposit(for holding: String) -> RevolutDeposit? {
+        guard usage == "PRIV", holder == nil || holder == "account holder", let currency,
+              currency == holding || currency == "XXX", !hasCreditLimit || zeroCreditCurrency == holding,
+              let kind = cashAccountType.flatMap(RevolutDeposit.Kind.init(rawValue:)) else { return nil }
+        return RevolutDeposit(kind: kind, resourceCurrency: currency,
+                              creditEvidence: hasCreditLimit ? .explicitZero : .notReported)
     }
 
-    func permits(_ linked: RevolutDeposit) -> Bool {
-        credit != nil && (holder == nil || holder == "account holder") && (usage == nil || usage == "PRIV") &&
+    func permits(_ linked: RevolutDeposit, holding: String) -> Bool {
+        (!hasCreditLimit || zeroCreditCurrency == holding) &&
+            (holder == nil || holder == "account holder") && (usage == nil || usage == "PRIV") &&
             (currency == nil || currency == linked.resourceCurrency) &&
             (cashAccountType == nil || cashAccountType == linked.kind.rawValue)
     }
@@ -649,8 +658,6 @@ private struct IssuedAccount: Decodable {
     let metadata: DepositMetadata
     let accountID: AccountID?
     let product: String?
-
-    var euroDeposit: RevolutDeposit? { metadata.euroDeposit }
 
     enum CodingKeys: String, CodingKey {
         case uid, product

@@ -10,6 +10,7 @@ struct AssetRevolutSourceFields: View {
     @Environment(\.webAuthenticationSession) private var authentication
 
     let flow: RevolutAssetBalanceFlow
+    let currency: String
     @Binding var selectedAccount: RevolutAccount?
     @Binding var authenticating: Bool
     @State private var showingImporter = false
@@ -88,7 +89,7 @@ struct AssetRevolutSourceFields: View {
         } else if flow.usingThisDevice, let consent = flow.consent {
             if scenePhase == .active {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Choose a Revolut account you own individually").font(.headline)
+                    Text("Choose a \(currency) Revolut account you own individually").font(.headline)
                     ForEach(consent.accounts) { account in
                         Button { selectedAccount = account } label: {
                             HStack {
@@ -164,7 +165,7 @@ struct AssetRevolutSourceFields: View {
                     .textSelection(.enabled)
                 Link("Enable Banking setup guide", destination: URL(string: "https://enablebanking.com/docs/api/linked-accounts/")!)
             }
-            Text("This device keeps your key and updates the asset. Your other devices receive its balance through private iCloud.")
+            Text("This device keeps your key and updates the \(currency) balance. Your other devices receive it through private iCloud.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -227,7 +228,10 @@ extension AssetRevolutSourceFields {
     }
 
     private func connect() {
+        guard !authenticating else { return }
+        authenticating = true
         Task {
+            defer { authenticating = false }
             if !flow.cloudReady { await flow.reloadCloud() }
             await flow.begin()
             guard flow.usingThisDevice, let pending = flow.pending else { return }
@@ -235,14 +239,12 @@ extension AssetRevolutSourceFields {
                 flow.openFailed()
                 return
             }
-            authenticating = true
-            defer { authenticating = false }
             do {
                 let callback = try await authentication.authenticate(
                     using: pending.authorizationURL, callback: .customScheme(scheme),
                     preferredBrowserSession: .ephemeral, additionalHeaderFields: [:]
                 )
-                await flow.authorize(with: callback)
+                await flow.authorize(with: callback, currency: currency)
             } catch {
                 flow.openFailed()
             }

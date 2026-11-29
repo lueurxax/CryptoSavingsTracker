@@ -59,6 +59,24 @@ struct RevolutCloudBalanceStoreTests {
         #expect(try await store.read(assetID: first.assetID) == second)
     }
 
+    @Test("A synced GBP balance preserves its denomination through refresh and handoff")
+    func currencyCannotChangeOnConnectedRecord() async throws {
+        let store = RevolutMemoryCloudDatabase().store
+        let original = makeSnapshot(currency: "GBP", amount: 65_237)
+        try await store.claim(original, replacing: nil, owner: "owner")
+        let mismatchedRefresh = makeSnapshot(assetID: original.assetID, sourceID: original.sourceID,
+                                             generation: original.generation, currency: "JPY", amount: 652,
+                                             observationOffset: 1)
+        await #expect(throws: RevolutCloudBalanceError.sourceChanged) {
+            try await store.publish(mismatchedRefresh, owner: "owner")
+        }
+        let mismatchedHandoff = makeSnapshot(assetID: original.assetID, currency: "EUR", amount: 65_237)
+        await #expect(throws: RevolutCloudBalanceError.sourceChanged) {
+            try await store.claim(mismatchedHandoff, replacing: original.generation, owner: "owner")
+        }
+        #expect(try await store.read(assetID: original.assetID) == original)
+    }
+
     @Test("Disconnect removes the private balance and permits a later claim")
     func releaseKeepsTombstone() async throws {
         let backend = RevolutMemoryCloudDatabase()
@@ -143,7 +161,7 @@ struct RevolutCloudBalanceStoreTests {
         let backend = RevolutMemoryCloudDatabase()
         let value = makeSnapshot(amount: 1_950)
         let marker = RevolutCloudBalance(assetID: value.assetID, sourceID: value.sourceID, sourceLabel: value.sourceLabel,
-                                         generation: value.generation, minorUnits: nil, observedAt: nil,
+                                         generation: value.generation, currency: "EUR", minorUnits: nil, observedAt: nil,
                                          consentExpiresAt: value.consentExpiresAt)
         backend.owner = "other"
         try await backend.store.claim(marker, replacing: nil, owner: "other")
@@ -201,10 +219,10 @@ struct RevolutCloudBalanceStoreTests {
         let backend = RevolutMemoryCloudDatabase()
         let clock = Date(timeIntervalSince1970: 1_750_000_000)
         backend.date = clock
-        let first = RevolutCloudBalance(assetID: UUID(), sourceID: UUID(), sourceLabel: "Mac", generation: UUID(),
+        let first = RevolutCloudBalance(assetID: UUID(), sourceID: UUID(), sourceLabel: "Mac", generation: UUID(), currency: "EUR",
                                         minorUnits: 65_000, observedAt: clock, consentExpiresAt: clock.addingTimeInterval(7200),
                                         fundingQualified: true)
-        let next = RevolutCloudBalance(assetID: first.assetID, sourceID: UUID(), sourceLabel: "iPhone", generation: UUID(),
+        let next = RevolutCloudBalance(assetID: first.assetID, sourceID: UUID(), sourceLabel: "iPhone", generation: UUID(), currency: "EUR",
                                        minorUnits: 65_000, observedAt: clock, consentExpiresAt: first.consentExpiresAt,
                                        fundingQualified: true)
         let split: [UUID: Int64] = [UUID(): 40_000]
@@ -226,7 +244,7 @@ struct RevolutCloudBalanceStoreTests {
         await #expect(throws: RevolutCloudBalanceError.staleObservation) { try await commit(next) }
         backend.date = clock.addingTimeInterval(5)
         let refreshed = RevolutCloudBalance(assetID: next.assetID, sourceID: next.sourceID, sourceLabel: next.sourceLabel,
-                                            generation: next.generation, minorUnits: 45_000, observedAt: backend.date,
+                                            generation: next.generation, currency: "EUR", minorUnits: 45_000, observedAt: backend.date,
                                             consentExpiresAt: next.consentExpiresAt, fundingQualified: true)
         try await backend.store.publish(refreshed, owner: "owner")
         await #expect(throws: RevolutCloudBalanceError.staleObservation) { try await commit(next) }
@@ -266,7 +284,7 @@ struct RevolutCloudBalanceStoreTests {
             stamp = stamp.addingTimeInterval(1)
             backend.date = stamp
             let empty = RevolutCloudBalance(assetID: source.assetID, sourceID: source.sourceID, sourceLabel: source.sourceLabel,
-                                            generation: source.generation, minorUnits: amount, observedAt: stamp,
+                                            generation: source.generation, currency: "EUR", minorUnits: amount, observedAt: stamp,
                                             consentExpiresAt: source.consentExpiresAt, fundingQualified: true)
             try await store.publish(empty, owner: "owner")
             await #expect(throws: RevolutCloudBalanceError.insufficientFunds) { try await save(empty, [:], split) }
@@ -295,7 +313,7 @@ struct RevolutCloudBalanceStoreTests {
         try await seeded.store.claim(source, replacing: nil, owner: "owner", initialAssignments: split)
         try await seeded.store.claim(source, replacing: nil, owner: "owner", initialAssignments: split)
         let smaller = RevolutCloudBalance(assetID: source.assetID, sourceID: source.sourceID, sourceLabel: source.sourceLabel,
-                                          generation: source.generation, minorUnits: 45_000, observedAt: at.addingTimeInterval(1),
+                                          generation: source.generation, currency: "EUR", minorUnits: 45_000, observedAt: at.addingTimeInterval(1),
                                           consentExpiresAt: source.consentExpiresAt, fundingQualified: true)
         try await seeded.store.publish(smaller, owner: "owner")
         #expect(try await seeded.store.read(assetID: source.assetID)?.assignments == split)
@@ -348,11 +366,11 @@ struct RevolutCloudBalanceStoreTests {
 
     private func makeSnapshot(
         assetID: UUID = UUID(), sourceID: UUID = UUID(), generation: UUID = UUID(),
-        amount: Int64, observationOffset: TimeInterval = 0
+        currency: String = "EUR", amount: Int64, observationOffset: TimeInterval = 0
     ) -> RevolutCloudBalance {
         let now = Date(timeIntervalSince1970: 1_750_000_000)
         return RevolutCloudBalance(
-            assetID: assetID, sourceID: sourceID, sourceLabel: "iPhone", generation: generation,
+            assetID: assetID, sourceID: sourceID, sourceLabel: "iPhone", generation: generation, currency: currency,
             minorUnits: amount, observedAt: now.addingTimeInterval(observationOffset),
             consentExpiresAt: now.addingTimeInterval(600)
         )

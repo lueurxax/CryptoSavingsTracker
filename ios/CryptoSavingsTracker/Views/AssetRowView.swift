@@ -751,14 +751,14 @@ private extension AssetRowView {
             Text(assetNumber(total)).font(.headline.monospacedDigit())
             if let goal {
                 if let projection = asset.revolutFundingProjection {
-                    let funded = RevolutFundingProjection.amount(projection.funded[goal.id] ?? 0)
+                    let funded = RevolutCurrency.amount(projection.funded[goal.id] ?? 0, currency: asset.currency.uppercased())
                     Text("\(assetNumber(funded)) for this goal").font(.footnote.monospacedDigit())
                 } else {
                     Text("Goal allocation unavailable").font(.footnote)
                 }
             }
-        } else if let last = RevolutAssetBalances.shared.lastAmount(for: asset.id),
-                  let readAt = RevolutAssetBalances.shared.observedAt(for: asset.id) {
+        } else if let last = RevolutAssetBalances.shared.lastAmount(for: asset.id, currency: asset.currency),
+                  let readAt = RevolutAssetBalances.shared.observedAt(for: asset.id, currency: asset.currency) {
             Text("Balance needs refresh").font(.headline)
             Text("Last read \(assetNumber(NSDecimalNumber(decimal: last).doubleValue)) · \(readAt.formatted())")
                 .font(.footnote.monospacedDigit())
