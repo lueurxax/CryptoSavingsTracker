@@ -76,6 +76,7 @@ struct DashboardRefreshRequestID: Hashable {
     let exchangeRateGeneration: UInt64
     let calendarDayStart: Date
     var cashFlowRevisionIDs: Set<UUID> = []
+    var nextBudgetPaymentDate: Date? = nil
 }
 
 struct DashboardGoalRefreshFingerprint: Hashable {
@@ -323,17 +324,26 @@ private struct DashboardSummarySnapshot {
     let trendState: DashboardTrendState
 }
 
+private struct DashboardBudgetForecastSnapshot {
+    let requestID: DashboardRefreshRequestID
+    let state: DashboardMinimumBudgetCard.State
+}
+
 struct DashboardView: View {
     @Query(sort: \Goal.deadline) private var goals: [Goal]
     @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var planningSettings = MonthlyPlanningSettings.shared
     @State private var summary: DashboardSummarySnapshot?
+    @State private var budgetForecast: DashboardBudgetForecastSnapshot?
     @State private var isLoadingSnapshots = false
     @State private var refreshGenerationGuard = DashboardRefreshGenerationGuard()
     @State private var exchangeRateGeneration: UInt64 = 0
-    @State private var calendarDayStart = Calendar.current.startOfDay(for: Date())
+    @State private var referenceDate = Date()
+
+    private var calendarDayStart: Date { Calendar.current.startOfDay(for: referenceDate) }
 
     private var activeGoals: [Goal] {
         goals
@@ -354,11 +364,17 @@ struct DashboardView: View {
     }
 
     private var refreshRequestID: DashboardRefreshRequestID {
-        DashboardRefreshRequestID(
+        let nextPaymentDate = try? PlanningMonthContract.nextPaymentDate(
+            in: PlanningMonthContract.storageLabel(for: referenceDate),
+            paymentDay: planningSettings.paymentDay,
+            now: referenceDate
+        )
+        return DashboardRefreshRequestID(
             portfolioFingerprint: portfolioRefreshFingerprint,
             exchangeRateGeneration: exchangeRateGeneration,
             calendarDayStart: calendarDayStart,
-            cashFlowRevisionIDs: Set(cashFlowRevisions.map(\.revisionID))
+            cashFlowRevisionIDs: Set(cashFlowRevisions.map(\.revisionID)),
+            nextBudgetPaymentDate: nextPaymentDate
         )
     }
 
@@ -396,9 +412,10 @@ struct DashboardView: View {
     }
 
     var body: some View {
+        let requestID = refreshRequestID
         ScrollView {
             LazyVStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
-                dashboardContent(goals: activeGoals)
+                dashboardContent(goals: activeGoals, requestID: requestID)
             }
             .frame(maxWidth: 1_120)
             .padding(DesignSystemLayout.contentInset)
@@ -411,8 +428,11 @@ struct DashboardView: View {
 #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mvpRootDashboard")
-        .task(id: refreshRequestID) {
+        .task(id: requestID) {
             await loadSnapshots()
+        }
+        .task(id: requestID.nextBudgetPaymentDate) {
+            await updateReferenceDate(at: requestID.nextBudgetPaymentDate)
         }
         .onReceive(
             NotificationCenter.default.publisher(for: .exchangeRatesDidRefresh)
@@ -421,10 +441,10 @@ struct DashboardView: View {
         .onReceive(
             NotificationCenter.default.publisher(for: Notification.Name.NSCalendarDayChanged)
                 .receive(on: RunLoop.main)
-        ) { _ in updateCalendarDay() }
+        ) { _ in referenceDate = Date() }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
-                updateCalendarDay()
+                referenceDate = Date()
             }
         }
         .refreshable {
@@ -433,7 +453,7 @@ struct DashboardView: View {
     }
 
     @ViewBuilder
-    private func dashboardContent(goals: [Goal]) -> some View {
+    private func dashboardContent(goals: [Goal], requestID: DashboardRefreshRequestID) -> some View {
         if goals.isEmpty {
             DashboardEmptyState()
             DashboardCashSpendingCard()
@@ -450,6 +470,11 @@ struct DashboardView: View {
             let quickActions = DashboardActionStrip(primaryAction: primaryAction(for: goals, assets: assets))
             dashboardColumns(overview, quickActions)
             DashboardCashSpendingCard()
+            DashboardMinimumBudgetCard(
+                state: visibleBudgetForecast(for: requestID),
+                tint: DesignSystemColors.info(colorScheme)
+            )
+            .designSystemCard()
 
             Text("Active Goals")
                 .font(.headline)
@@ -514,10 +539,18 @@ struct DashboardView: View {
         return summary?.trendState ?? .loading
     }
 
-    private func updateCalendarDay() {
-        let updatedDayStart = Calendar.current.startOfDay(for: Date())
-        if updatedDayStart != calendarDayStart {
-            calendarDayStart = updatedDayStart
+    private func visibleBudgetForecast(for requestID: DashboardRefreshRequestID) -> DashboardMinimumBudgetCard.State {
+        guard let budgetForecast, budgetForecast.requestID == requestID else { return .loading }
+        return budgetForecast.state
+    }
+
+    private func updateReferenceDate(at nextPaymentDate: Date?) async {
+        guard let nextPaymentDate else { return }
+        do {
+            try await Task.sleep(for: .seconds(max(0, nextPaymentDate.timeIntervalSinceNow)))
+            referenceDate = Date()
+        } catch {
+            // A different payment date or leaving the dashboard cancels the timer.
         }
     }
 
@@ -527,9 +560,13 @@ struct DashboardView: View {
         }
 
         let generation = refreshGenerationGuard.begin()
+        let requestID = refreshRequestID
         let refreshedGoals = activeGoals
         let refreshedDisplayCurrency = displayCurrency
         let refreshedCalendarDayStart = calendarDayStart
+        let refreshedReferenceDate = referenceDate
+        let refreshedPaymentDay = planningSettings.paymentDay
+        let exchangeRates = DIContainer.shared.exchangeRateService
         let refreshedAssets = activeAssets(for: refreshedGoals)
         let refreshedActivityEntries: [DashboardActivityEntry] = recentTransactions(for: refreshedAssets)
             .compactMap { transaction in
@@ -568,7 +605,7 @@ struct DashboardView: View {
             updatedPortfolioTotal = try await DashboardPortfolioTotalCalculator.total(
                 entries: entries,
                 displayCurrency: refreshedDisplayCurrency,
-                exchangeRateService: DIContainer.shared.exchangeRateService
+                exchangeRateService: exchangeRates
             )
         } catch {
             updatedPortfolioTotal = nil
@@ -579,10 +616,10 @@ struct DashboardView: View {
             entries: refreshedActivityEntries,
             displayCurrency: refreshedDisplayCurrency,
             endDate: refreshedCalendarDayStart,
-            exchangeRateService: DIContainer.shared.exchangeRateService
+            exchangeRateService: exchangeRates
         )
 
-        refreshGenerationGuard.commitIfCurrent(generation) {
+        let didUpdateSummary = refreshGenerationGuard.commitIfCurrent(generation) {
             summary = DashboardSummarySnapshot(
                 displayCurrency: refreshedDisplayCurrency.uppercased(),
                 calendarDayStart: refreshedCalendarDayStart,
@@ -591,6 +628,32 @@ struct DashboardView: View {
                 trendState: updatedTrendState
             )
             isLoadingSnapshots = false
+        }
+        guard didUpdateSummary, !refreshedGoals.isEmpty else { return }
+
+        let forecastGoals = refreshedGoals.map { goal in
+            MinimumMonthlyBudgetForecast.GoalBalance(
+                deadline: goal.deadline,
+                currency: goal.currency,
+                targetAmount: goal.targetAmount,
+                currentTotal: updatedSnapshots[goal.id]?.currentTotal
+            )
+        }
+        let forecastState: DashboardMinimumBudgetCard.State
+        do {
+            let forecast = try await MinimumMonthlyBudgetForecast.calculate(
+                goals: forecastGoals,
+                currency: refreshedDisplayCurrency,
+                paymentDay: refreshedPaymentDay,
+                referenceDate: refreshedReferenceDate,
+                fetchRate: { try await exchangeRates.fetchRate(from: $0, to: $1) }
+            )
+            forecastState = .loaded(forecast)
+        } catch {
+            forecastState = .unavailable
+        }
+        refreshGenerationGuard.commitIfCurrent(generation) {
+            budgetForecast = DashboardBudgetForecastSnapshot(requestID: requestID, state: forecastState)
         }
     }
 }

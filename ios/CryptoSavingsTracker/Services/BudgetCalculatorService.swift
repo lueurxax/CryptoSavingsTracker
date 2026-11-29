@@ -53,7 +53,7 @@ final class BudgetCalculatorService: ObservableObject {
     // MARK: - Public API
 
     /// Calculate the minimum budget needed to meet all goal deadlines.
-    /// Returns the MAX of all individual goal minimums (the binding constraint).
+    /// Finds the largest cumulative funding requirement per payment period across the deadlines.
     func calculateMinimumBudget(
         goals: [Goal],
         currency: String,
@@ -107,34 +107,28 @@ final class BudgetCalculatorService: ObservableObject {
         let activeGoals = activeGoals(from: goals)
         guard !activeGoals.isEmpty else { return 0 }
 
-        var cumulativeRemaining: Double = 0
-        var maxRequired: Double = 0
-
-        for goal in activeGoals {
+        let requirements = activeGoals.compactMap { goal -> (remaining: Double, periods: Int)? in
             var remaining = remainingByGoal[goal.id] ?? 0
             if goal.currency.uppercased() != currency.uppercased() {
                 guard let rate = ratesByPair[rateKey(from: goal.currency, to: currency)] else {
-                    continue
+                    return nil
                 }
                 remaining *= rate
             }
 
-            if remaining <= 0 { continue }
-            cumulativeRemaining += remaining
-
-            guard let months = try? PlanningMonthContract.paymentPeriodsRemaining(
+            if remaining <= 0 { return nil }
+            guard let periods = try? PlanningMonthContract.paymentPeriodsRemaining(
                 in: planningMonthLabel,
                 paymentDay: settings.paymentDay,
                 deadline: goal.deadline,
                 now: now()
             ) else {
-                continue
+                return nil
             }
-            let required = cumulativeRemaining / Double(months)
-            maxRequired = max(maxRequired, required)
+            return (remaining, periods)
         }
 
-        return maxRequired
+        return MinimumMonthlyBudgetCalculation.minimum(for: requirements) { $0 / Double($1) }
     }
 
     /// Check if the given budget is sufficient for all goals.
