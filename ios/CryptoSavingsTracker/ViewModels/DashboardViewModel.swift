@@ -30,6 +30,15 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
     @Published var heatmapState: ChartLoadingState = .idle
     @Published var viewState: ViewState = .idle
     var lastSuccessfulLoad: Date?
+
+    var firstChartError: ChartErrorState? {
+        for state in [balanceHistoryState, assetCompositionState, forecastState, heatmapState] {
+            if case .error(let chartError) = state {
+                return chartError
+            }
+        }
+        return nil
+    }
     
     // Computed loading states for backward compatibility
     var isLoadingBalanceHistory: Bool { balanceHistoryState.isLoading }
@@ -106,6 +115,13 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
     }
     
     private func loadBalanceHistory(for goal: Goal, modelContext: ModelContext) async {
+        #if DEBUG
+        if UITestFlags.consumeGoalSnapshotChartFailureIfNeeded() {
+            balanceHistoryState = .error(ChartErrorState(error: .dataUnavailable("Goal balance history")))
+            return
+        }
+        #endif
+
         let calendar = Calendar.current
         let endDate = Date()
         let startDate = calendar.date(byAdding: .month, value: -3, to: endDate) ?? endDate

@@ -127,8 +127,7 @@ struct GoalDashboardSceneAssembler {
         for viewModel: DashboardViewModel,
         generatedAt: Date
     ) -> FreshnessResult {
-        let chartErrorState = firstChartErrorState(from: viewModel)
-        if let chartErrorState {
+        if let chartErrorState = viewModel.firstChartError {
             return FreshnessResult(
                 state: .hardError,
                 updatedAt: chartErrorState.timestamp,
@@ -154,21 +153,6 @@ struct GoalDashboardSceneAssembler {
         }
 
         return FreshnessResult(state: .fresh, updatedAt: generatedAt, reasonCode: nil)
-    }
-
-    private func firstChartErrorState(from viewModel: DashboardViewModel) -> ChartErrorState? {
-        let states: [ChartLoadingState] = [
-            viewModel.balanceHistoryState,
-            viewModel.assetCompositionState,
-            viewModel.forecastState,
-            viewModel.heatmapState
-        ]
-        for state in states {
-            if case .error(let errorState) = state {
-                return errorState
-            }
-        }
-        return nil
     }
 
     private func buildSnapshotSlice(

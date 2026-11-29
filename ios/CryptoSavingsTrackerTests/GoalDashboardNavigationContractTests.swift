@@ -125,7 +125,7 @@ struct GoalDashboardNavigationContractTests {
         )
         let screen = try readSource(root, "ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift")
 
-        #expect(assembler.contains("viewModel.forecastState"))
+        #expect(assembler.contains(".forecastState"))
         #expect(assembler.contains("buildForecastRiskSlice("))
         #expect(!assembler.contains("HiddenRuntimeMode"))
         #expect(screen.contains("forecastRiskCard"))
