@@ -217,14 +217,17 @@ final class RevolutDisclosureIntegrationTests: XCTestCase {
         // the actual public key from the local pairing record.
         let review = try packageBuilder.review(package: signed, trustedDevice: peer, currentSnapshot: clean)
         XCTAssertEqual(review.reviewSummaryDTO?.package.signatureStatus, .valid)
-        assertClean(sent[1], [travel, emergency])
+        XCTAssertEqual(sent.count, 2)
+        assertClean(try XCTUnwrap(sent.last), [travel, emergency])
+        let deliveredBeforeDetach = sent.count
         try RevolutBoundary.applyEnrollment(asset: bank, goals: [travel, emergency], currency: currency, splitRevision: 7)
         try context.save()
         service = RevolutDisclosureIDs(assetIDs: [], goalIDs: [])
         try old.canonicalEncodingData().write(to: url)
         do { try await send(); XCTFail("Detached holding escaped permanent markers") } catch {}
-        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.count, deliveredBeforeDetach)
     }
+
     func testDashboardUsesOneSignedNativeBalanceAndDistinguishesMissingAndZero() throws {
         let bank = UUID(), first = UUID(), second = UUID()
         let scope = RevolutPresentationScope(assetIDs: [bank], goalIDs: [first, second], catalogUnavailable: false)
