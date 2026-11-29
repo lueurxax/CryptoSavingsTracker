@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-29T22:38:29+02:00",
+  "generatedAt": "2026-11-29T23:54:29+02:00",
   "generator": "xctest-compact-current-main-comparison",
   "maxAllowedDiffRatio": 0.02,
-  "baselineCommit": "d8308dfc7d366418e4a64c9d394fe8fd0d400109",
-  "baselineBuild": "1.1 (67)",
-  "candidateCommit": "989e5ded810567d171c02acd6ee8c65115373b3c",
-  "candidateBuild": "1.1 (68)",
+  "baselineCommit": "5be6a1683728117839e9523bec12a173fe16cdac",
+  "baselineBuild": "1.1 (71)",
+  "candidateCommit": "8ebd08117cdd90ca0b1e487d3add782595be5531",
+  "candidateBuild": "1.1 (71), labels fix before release integration and build number bump",
   "simulator": {
     "model": "iPhone 16e",
     "os": "iOS 27.0",
@@ -15,45 +15,40 @@
     "pixelHeight": 2532
   },
   "method": "XCTest native screenshots on the same iPhone 16e simulator, same planning fixtures, and identical status-bar overrides (9:41, full Wi-Fi, cellular and battery). The application clock was not overridden. Decode each full raster to 8-bit sRGB and compare all 2,962,440 pixel coordinates. diffRatio counts pixels with a maximum RGB channel delta greater than 8 out of 255, divided by the full raster area. rawDiffRatio counts any RGB channel delta greater than zero over the same area. No resizing, cropping, masking, or geometry alignment.",
-  "notes": "The compact baselines were captured on current released main before the hotfix. The historical March PNGs remain available for comparison. Their diagnostic ratios measure prior visual changes and are not passing results.",
+  "notes": "The baseline is a simulator build of the released build 71 source. The candidate contains the daily deposit and saved planning amount label changes. The previous baseline and candidate files are retained for historical comparison.",
   "scenarios": [
     {
       "id": "monthly-budget-adjust-compact",
       "testIdentifier": "MonthlyPlanningUITests/testBudgetShortfallVisualState()",
       "status": "pass",
-      "diffRatio": 0.0058900770986079045,
-      "rawDiffRatio": 0.02246256464265943,
-      "rawChangedPixels": 66544,
+      "diffRatio": 0,
+      "rawDiffRatio": 0,
+      "rawChangedPixels": 0,
       "totalPixels": 2962440,
-      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-67.png",
-      "baselineSha256": "02111eae709deca96ae82a7d7e4c6c97671ec31ab5bf21fd8bf62cd8a5b632e1",
-      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-68.png",
+      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-71.png",
+      "baselineSha256": "13e9ffeeca02bf71a238db1409a78ded6a371d494cef6fd1f860463904005ab3",
+      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-8ebd0811.png",
       "candidateSha256": "13e9ffeeca02bf71a238db1409a78ded6a371d494cef6fd1f860463904005ab3",
-      "historicalArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-sheet-01-shortfall-iphone16e-light-reuse.png",
-      "historicalToBaselineRawDiffRatio": 0.8758320843628901,
-      "historicalToCandidateRawDiffRatio": 0.8759644077179622,
-      "keyboardVisibleRawDiffRatio": 0.029239410755998434,
-      "keyboardVisibleDiffRatio": 0.0005576484249470031,
-      "rawIdenticalTopRows": 2402,
-      "rawIdenticalTopFraction": 0.9486571879936809,
-      "visualDelta": "Rows 0\u20132401 are identical. The changed pixels are confined to the lower contribution card where the intended replacement message wraps and the card grows."
+      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-67.png",
+      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-68.png",
+      "keyboardVisibleRawDiffRatio": 0,
+      "keyboardVisibleDiffRatio": 0
     },
     {
       "id": "planning-flow-cancel-recovery-compact",
       "testIdentifier": "MonthlyPlanningUITests/testMonthlyPlanningShortfallAfterBudgetCancel()",
       "status": "pass",
-      "diffRatio": 0.002369668246445498,
-      "rawDiffRatio": 0.008447090911545888,
-      "rawChangedPixels": 25024,
+      "diffRatio": 0,
+      "rawDiffRatio": 0,
+      "rawChangedPixels": 0,
       "totalPixels": 2962440,
-      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-67.png",
+      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-71.png",
       "baselineSha256": "cc0000aabdace0d1b25b5eb6e5a93d3728778655b0ea72089b61639bf610ee67",
-      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-68.png",
-      "candidateSha256": "97cc7fb4bbf8a990856c287db44664ec4d2995ee717f03755777bfa654741eb0",
-      "historicalArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-planning-02-after-cancel-shortfall-card-iphone16e-light-reuse.png",
-      "historicalToBaselineRawDiffRatio": 0.9992958507176517,
-      "historicalToCandidateRawDiffRatio": 0.9992958507176517
+      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-8ebd0811.png",
+      "candidateSha256": "cc0000aabdace0d1b25b5eb6e5a93d3728778655b0ea72089b61639bf610ee67",
+      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-67.png",
+      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-68.png"
     }
   ],
-  "captureNotes": "The Budget Plan comparison uses the state after tapping Done and asserting the software keyboard dismissed and Save remained disabled. Both apps used the same capture runner with this extra step. The original keyboard-visible raw and noise-filtered differences are preserved as separate diagnostics. Historical comparisons use the original keyboard-visible captures."
+  "captureNotes": "Both applications used the same XCTest runner and fixture. Budget Plan was captured after tapping Done, dismissing the keyboard, and confirming Save stayed disabled; keyboard-visible ratios are recorded separately. Cancel recovery was captured after confirming monthly budget shortfall and the Fix Budget Shortfall action were still available."
 }

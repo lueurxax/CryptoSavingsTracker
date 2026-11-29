@@ -24,14 +24,14 @@
       "journeys": [
         "monthly-budget-adjust"
       ],
-      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-67.png"
+      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-71.png"
     },
     {
       "id": "planning-flow-cancel-recovery-compact",
       "journeys": [
         "planning-flow-cancel-recovery"
       ],
-      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-67.png"
+      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-71.png"
     }
   ]
 }
