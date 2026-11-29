@@ -78,6 +78,9 @@ struct AssetRowView: View {
     @State private var isRefreshing = false
     @State private var showingAddTransaction = false
     @State private var showingAllocationView = false
+    @State private var prefillRemaining = false
+    @State private var showingEditAsset = false
+    @State private var bankRefreshError: String?
     @State private var exchangeRates: [String: Double] = [:]
     @State private var mutationRetryState = PersistenceMutationRetryPresentationState<MutationAction>()
     
@@ -170,6 +173,11 @@ struct AssetRowView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     assetActions
 
+                    if asset.isRevolutBacked {
+                        if let bankRefreshError {
+                            Text(bankRefreshError).font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+                        }
+                    } else {
                     Divider()
                     
                     // Transactions List
@@ -321,12 +329,13 @@ struct AssetRowView: View {
                         }
                     }
                     .padding(.bottom, 8)
+                    }
                 }
                 .designSystemCard(.groupedFields)
                 .padding(.top, DesignSystemSpacing.compact)
             }
         }
-        .task {
+        .task(id: asset.isRevolutBacked) {
             await loadInitialData()
         }
         // NAV-MOD: MOD-01
@@ -335,7 +344,11 @@ struct AssetRowView: View {
         }
         // NAV-MOD: MOD-01
         .sheet(isPresented: $showingAllocationView) {
-            AssetSharingView(asset: asset, currentGoalId: goal?.id)
+            AssetSharingView(asset: asset, currentGoalId: goal?.id, prefillRemaining: prefillRemaining)
+        }
+        // NAV-MOD: MOD-01
+        .sheet(isPresented: $showingEditAsset) {
+            if let goal { AddAssetView(goal: goal, existingAsset: asset) }
         }
         .alert(
             "Change Not Saved",
@@ -358,10 +371,13 @@ struct AssetRowView: View {
             Text(mutationRetryState.errorMessage ?? "Please try again.")
         }
     }
+}
 
+extension AssetRowView {
     private var assetActions: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                if !asset.isRevolutBacked {
                 Button { showingAddTransaction = true } label: {
                     #if os(macOS)
                     Label("Add Transaction", systemImage: "plus")
@@ -372,8 +388,12 @@ struct AssetRowView: View {
                 .designSystemSecondaryButton()
                 .accessibilityLabel("Add Transaction")
                 .accessibilityIdentifier("addTransactionButton")
+                }
 
-                Button { showingAllocationView = true } label: {
+                Button {
+                    prefillRemaining = false
+                    showingAllocationView = true
+                } label: {
                     Label {
                         Text("Allocate")
                     } icon: {
@@ -383,8 +403,23 @@ struct AssetRowView: View {
                 .designSystemSecondaryButton()
                 .accessibilityIdentifier("manageAllocationButton")
 
+                if goal != nil, RevolutAssetLink.supports(currency: asset.currency, isManuallyTracked: asset.isManuallyTracked) {
+                    Button { showingEditAsset = true } label: {
+                        Label("Edit Asset", systemImage: "pencil")
+                    }
+                    .designSystemSecondaryButton()
+                    .accessibilityIdentifier("editAssetButton")
+                }
+
                 if let goal, unallocatedAmountForAllocationUI > 0.0000001 {
-                    Button { allocateAllUnallocated(to: goal) } label: {
+                    Button {
+                        if asset.isRevolutBacked {
+                            prefillRemaining = true
+                            showingAllocationView = true
+                        } else {
+                            allocateAllUnallocated(to: goal)
+                        }
+                    } label: {
                         #if os(macOS)
                         Label("Allocate All", systemImage: "arrow.down.right")
                         #else
@@ -438,6 +473,10 @@ struct AssetRowView: View {
     }
     
     private func loadInitialData() async {
+        if asset.isRevolutBacked {
+            await RevolutAssetBalances.shared.reload(assetID: asset.id)
+            return
+        }
         // Load balance
         if hasOnChainAddress {
             await fetchOnChainBalance(
@@ -493,6 +532,18 @@ struct AssetRowView: View {
     
     @MainActor
     private func refreshBalances() async {
+        if asset.isRevolutBacked {
+            guard !isRefreshing else { return }
+            isRefreshing = true
+            defer { isRefreshing = false }
+            let flow = RevolutAssetBalanceFlow(assetID: asset.id)
+            flow.load()
+            await flow.reloadCloud()
+            if flow.canReadBank { await flow.refresh() }
+            bankRefreshError = flow.problem
+            await RevolutAssetBalances.shared.reload(assetID: asset.id)
+            return
+        }
         guard let address = safeAssetAddress, let chainId = safeAssetChainId else { return }
         
         isRefreshing = true
@@ -618,7 +669,7 @@ private extension AssetRowView {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("assetRow-\(safeAssetCurrency)")
 
-            if hasOnChainAddress {
+            if hasOnChainAddress || asset.isRevolutBacked {
                 assetRefreshButton
             }
         }
@@ -639,6 +690,9 @@ private extension AssetRowView {
                 }
             }
 
+            if asset.isRevolutBacked {
+                Text("Revolut").font(.caption).foregroundStyle(.secondary)
+            }
             if let address = safeAssetAddress {
                 Text("\(String(address.prefix(8)))…\(String(address.suffix(6)))")
                     .font(.caption.monospaced())
@@ -655,7 +709,11 @@ private extension AssetRowView {
 
     func balanceSummary(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 2) {
-            if isLoadingBalance && lastBalanceUpdate == nil {
+            if asset.isRevolutBacked {
+                TimelineView(.periodic(from: .now, by: 15)) { _ in
+                    bankBalanceSummary
+                }
+            } else if isLoadingBalance && lastBalanceUpdate == nil {
                 Text("Updating balance…")
                     .font(.footnote)
                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
@@ -684,6 +742,28 @@ private extension AssetRowView {
                         .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    var bankBalanceSummary: some View {
+        if let total = asset.confirmedBalanceAmount {
+            Text(assetNumber(total)).font(.headline.monospacedDigit())
+            if let goal {
+                if let projection = asset.revolutFundingProjection {
+                    let funded = RevolutFundingProjection.amount(projection.funded[goal.id] ?? 0)
+                    Text("\(assetNumber(funded)) for this goal").font(.footnote.monospacedDigit())
+                } else {
+                    Text("Goal allocation unavailable").font(.footnote)
+                }
+            }
+        } else if let last = RevolutAssetBalances.shared.lastAmount(for: asset.id),
+                  let readAt = RevolutAssetBalances.shared.observedAt(for: asset.id) {
+            Text("Balance needs refresh").font(.headline)
+            Text("Last read \(assetNumber(NSDecimalNumber(decimal: last).doubleValue)) · \(readAt.formatted())")
+                .font(.footnote.monospacedDigit())
+        } else {
+            Text("Balance unavailable").font(.headline)
         }
     }
 

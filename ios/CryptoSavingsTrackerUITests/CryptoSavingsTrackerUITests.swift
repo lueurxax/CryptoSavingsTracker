@@ -614,6 +614,67 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["BTC"].waitForExistence(timeout: 5))
     }
     
+    #if os(iOS)
+    @MainActor
+    func testEditEURAssetOffersRevolutAlongsideManualSource() {
+        openNewEURAsset()
+        tapForce(app.buttons["saveAssetButton"])
+        expandAssetRow(for: "EUR")
+        let edit = app.buttons["editAssetButton"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        tapForce(edit)
+        XCTAssertTrue(app.navigationBars["Edit Asset"].waitForExistence(timeout: 5))
+        let source = app.buttons["Revolut"].firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        tapForce(source)
+        let importKey = app.buttons["revolut.connection.import"]
+        XCTAssertTrue(importKey.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["saveAssetButton"].isEnabled)
+        tapForce(app.buttons["Manual"].firstMatch)
+        let save = app.buttons["saveAssetButton"]
+        XCTAssertTrue(save.isEnabled)
+        tapForce(save)
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "assetRow-EUR").count, 1)
+        XCTAssertTrue(app.buttons["manageAllocationButton"].exists)
+    }
+
+    @MainActor
+    func testNewEURAssetImportsRevolutKeyBeforeSavingAndCancelsCleanly() {
+        openNewEURAsset()
+        tapForce(app.buttons["Revolut"].firstMatch)
+        let importKey = app.buttons["revolut.connection.import"]
+        XCTAssertTrue(importKey.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["saveAssetButton"].isEnabled)
+        tapForce(importKey)
+        let pickerCancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(pickerCancel.waitForExistence(timeout: 8))
+        tapForce(pickerCancel)
+        XCTAssertTrue(importKey.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["The file could not be opened. Choose the PEM file again."].exists)
+        tapForce(app.navigationBars.buttons["Cancel"].firstMatch)
+        XCTAssertTrue(app.buttons["addAssetButton"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["assetRow-EUR"].exists)
+    }
+
+    @MainActor
+    private func openNewEURAsset() {
+        relaunch(extraArguments: ["UITEST_SEED_GOALS", "UITEST_SEED_PUBLIC_CURRENCY_CATALOG"])
+        let goal = app.buttons["goalRow-UI Goal Seed"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        tapForce(goal)
+        let add = app.buttons["addAssetButton"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        tapForce(add)
+        tapForce(app.buttons["Fiat"].firstMatch)
+        tapForce(app.buttons["assetCurrencyButton"])
+        let eur = app.buttons["currencyCell-EUR"].firstMatch
+        XCTAssertTrue(eur.waitForExistence(timeout: 5))
+        tapForce(eur)
+        XCTAssertTrue(eur.waitForNonExistence(timeout: 5))
+    }
+    #endif
+
     @MainActor
     func testAddTransactionToAsset() throws {
         // Create goal, add asset, then add transaction

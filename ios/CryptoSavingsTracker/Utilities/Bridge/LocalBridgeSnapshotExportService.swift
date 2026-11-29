@@ -3,11 +3,14 @@ import SwiftData
 
 enum LocalBridgeSnapshotExportError: LocalizedError {
     case unsupportedCashFlowRecords
+    case unsupportedBankSource
     case runtimeNotCloudKitPrimary
     case invalidAuthoritativeDataset([String])
 
     var errorDescription: String? {
         switch self {
+        case .unsupportedBankSource:
+            return "This dataset contains a bank-linked asset. Sync it through your private iCloud account."
         case .unsupportedCashFlowRecords:
             return "This version of Local Bridge Sync cannot transfer cash-flow records. Use iCloud to sync them between your Apple devices."
         case .runtimeNotCloudKitPrimary:
@@ -50,6 +53,10 @@ final class LocalBridgeSnapshotExportService {
         guard try !CashFlowLedger(context: context).read().hasRecords else {
             throw LocalBridgeSnapshotExportError.unsupportedCashFlowRecords
         }
+        let sourceAssets = try context.fetch(FetchDescriptor<Asset>())
+        guard !sourceAssets.contains(where: \.isRevolutBacked) else {
+            throw LocalBridgeSnapshotExportError.unsupportedBankSource
+        }
         var validationIssues: [String] = []
 
         let goals: [BridgeGoalSnapshot] = try context.fetch(FetchDescriptor<Goal>())
@@ -73,7 +80,7 @@ final class LocalBridgeSnapshotExportService {
                 return $0.id.uuidString < $1.id.uuidString
             }
 
-        let assets: [BridgeAssetSnapshot] = try context.fetch(FetchDescriptor<Asset>())
+        let assets: [BridgeAssetSnapshot] = sourceAssets
             .map {
                 BridgeAssetSnapshot(
                     id: $0.id,

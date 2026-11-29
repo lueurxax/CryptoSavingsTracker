@@ -24,6 +24,12 @@ struct AddAssetView: View {
     private let tatumService = TatumService(client: TatumClient.shared, chainService: ChainService.shared)
     
     let goal: Goal
+    private let existingAsset: Asset?
+    @State private var revolut: RevolutAssetBalanceFlow
+    @State private var selectedAccount: RevolutAccount?
+    @State private var useRevolut: Bool
+    @State private var authenticating = false
+    @State private var draftClaim: RevolutAssetLink?
     
     @State private var currency = ""
     @State private var address = ""
@@ -41,6 +47,17 @@ struct AddAssetView: View {
     @State private var currencyFieldTouched = false
     @State private var addressFieldTouched = false
     @State private var accessErrorMessage: String?
+
+    init(goal: Goal, existingAsset: Asset? = nil) {
+        self.goal = goal
+        self.existingAsset = existingAsset
+        _revolut = State(initialValue: RevolutAssetBalanceFlow(assetID: existingAsset?.id ?? UUID()))
+        _useRevolut = State(initialValue: existingAsset?.isRevolutBacked ?? false)
+        if let existingAsset {
+            _currency = State(initialValue: existingAsset.currency)
+            _assetKind = State(initialValue: existingAsset.isCrypto ? .crypto : .fiat)
+        }
+    }
 
     private var isUITestFlow: Bool {
         #if DEBUG
@@ -64,6 +81,67 @@ struct AddAssetView: View {
             return !currency.isEmpty
         }
         return !currency.isEmpty && (address.isEmpty || predictedChain != nil || chainId != nil)
+    }
+
+    private var canConnectRevolut: Bool {
+        assetKind == .fiat && RevolutAssetLink.supports(currency: currency, isManuallyTracked: true)
+    }
+
+    private var balanceSource: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Balance Source", selection: Binding(get: { useRevolut }, set: changeSource)) {
+                Text("Manual").tag(false)
+                Text("Revolut").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("asset.balanceSource")
+            if useRevolut {
+                AssetRevolutSourceFields(flow: revolut, selectedAccount: $selectedAccount, authenticating: $authenticating)
+            } else if existingAsset?.isRevolutBacked == true {
+                Text("Saving disconnects Revolut and returns this asset to its manual balance.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var bankOperationInProgress: Bool { revolut.isBusy || authenticating || isLoading }
+
+    private var canSave: Bool {
+        guard isValidInput, !bankOperationInProgress else { return false }
+        if !useRevolut { return true }
+        if existingAsset?.isRevolutBacked == true, !revolut.usingThisDevice { return true }
+        return selectedAccount != nil || revolut.localAssetLink != nil && revolut.canReadBank
+    }
+
+    private var protectBankDraft: Bool {
+        bankOperationInProgress || revolut.pending != nil || revolut.consent != nil || draftClaim != nil || revolut.hasDraftKey
+    }
+
+    private func changeSource(_ enabled: Bool) {
+        guard enabled != useRevolut, !bankOperationInProgress else { return }
+        if enabled {
+            if let existingAsset, !existingAsset.isRevolutBacked {
+                do {
+                    try DIContainer.shared.makeAssetMutationService(modelContext: modelContext)
+                        .validateRevolutBinding(for: existingAsset)
+                } catch {
+                    errorMessage = error.localizedDescription
+                    return
+                }
+            }
+            errorMessage = nil
+            useRevolut = true
+        } else {
+            Task {
+                guard await cancelBankDraft() else { return }
+                selectedAccount = nil
+                useRevolut = false
+            }
+        }
+    }
+
+    private var saveAccessibilityLabel: Text {
+        isValidInput ? Text("Save asset") : Text("Save disabled: \(validationMessage)")
     }
     
     private var filteredCurrencies: [CoinInfo] {
@@ -95,7 +173,9 @@ struct AddAssetView: View {
                 .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
     }
-    
+}
+
+extension AddAssetView {
     var body: some View {
         Group {
             if let accessErrorMessage {
@@ -104,6 +184,8 @@ struct AddAssetView: View {
                     systemImage: "hand.raised.fill",
                     description: Text(accessErrorMessage)
                 )
+            } else if let existingAsset {
+                editForm(existingAsset)
             } else {
 #if os(macOS)
             VStack(spacing: 16) {
@@ -140,9 +222,10 @@ struct AddAssetView: View {
                                 }
                             }
                             .pickerStyle(.segmented)
+                            .disabled(protectBankDraft)
                             .frame(maxWidth: 240)
                             if assetKind == .fiat {
-                                Text("Fiat assets are tracked manually and do not use blockchain addresses.")
+                                Text("Fiat assets use the selected currency and do not require a wallet address.")
                                     .font(.caption)
                                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
@@ -177,6 +260,7 @@ struct AddAssetView: View {
                                     }
                                 }
                                 .designSystemSecondaryButton()
+                                .disabled(protectBankDraft)
                             }
                             if showCurrencyError {
                                 Text("Please select a currency")
@@ -240,6 +324,10 @@ struct AddAssetView: View {
                             trackingStatusGuide
                         }
 
+                        if canConnectRevolut {
+                            balanceSource
+                        }
+
                         // MARK: Footer note
                         Text("This asset will be tracked against your goal of \(goal.targetAmount, specifier: "%.2f") \(goal.currency).")
                             .font(.caption)
@@ -253,7 +341,7 @@ struct AddAssetView: View {
 
                 // MARK: Action buttons
                 HStack {
-                    Button("Cancel") { dismiss() }
+                    Button("Cancel", action: cancelEditor)
                         .keyboardShortcut(.cancelAction)
 
                     Spacer()
@@ -268,15 +356,16 @@ struct AddAssetView: View {
                         }
                     }
                     .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
-                    .disabled(!isValidInput || isLoading)
+                    .disabled(!canSave)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("saveAssetButton")
-                    .accessibilityLabel(isValidInput ? "Save asset" : "Save disabled: \(validationMessage)")
+                    .accessibilityLabel(saveAccessibilityLabel)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
             }
             .frame(minWidth: 500, minHeight: 450)
+
             // NAV-MOD: MOD-01
             .popover(isPresented: $showingCurrencyPicker) {
                 VStack(spacing: 0) {
@@ -384,14 +473,14 @@ struct AddAssetView: View {
                             .pickerStyle(.segmented)
                             .frame(maxWidth: 220)
                             .accessibilityIdentifier("assetTypePicker")
+                            .disabled(protectBankDraft)
                         }
                         .padding(.vertical, 4)
 
                         if assetKind == .fiat {
-                            Text("Fiat assets are tracked manually and do not use blockchain addresses.")
+                            Text("Fiat assets use the selected currency and do not require a wallet address.")
                                 .font(.caption)
                                 .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
-                                .accessibilityLabel("Fiat assets are tracked manually and do not use blockchain addresses")
                         }
 
                         HStack {
@@ -416,6 +505,7 @@ struct AddAssetView: View {
                                 }
                             }
                             .accessibilityIdentifier("assetCurrencyButton")
+                            .disabled(protectBankDraft)
                             .accessibilityLabel(currency.isEmpty ? "Select currency required" : "Selected currency \(currency)")
                             .accessibilityHint(assetKind == .fiat ? "Tap to choose a fiat currency" : "Tap to choose a cryptocurrency")
                         }
@@ -525,6 +615,12 @@ struct AddAssetView: View {
                         .listRowBackground(DesignSystemColors.card(colorScheme))
                     }
                     
+                    if canConnectRevolut {
+                        Section("Balance Source") { balanceSource }
+                        .padding(.horizontal, 4)
+                        .listRowBackground(DesignSystemColors.card(colorScheme))
+                    }
+
                     Section(footer: Text("This asset will be tracked against your goal of \(goal.targetAmount, specifier: "%.2f") \(goal.currency).")) {
                         EmptyView()
                     }
@@ -537,9 +633,7 @@ struct AddAssetView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
-                        Button("Cancel") {
-                            dismiss()
-                        }
+                        Button("Cancel", action: cancelEditor)
                     }
                     
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -553,12 +647,13 @@ struct AddAssetView: View {
                                 Text("Save")
                             }
                         }
-                        .disabled(!isValidInput || isLoading)
+                        .disabled(!canSave)
                         .accessibilityIdentifier("saveAssetButton")
-                        .accessibilityLabel(isValidInput ? "Save asset" : "Save disabled: \(validationMessage)")
+                        .accessibilityLabel(saveAccessibilityLabel)
                     }
                 }
             }
+
             // NAV-MOD: MOD-01
             .sheet(isPresented: $showingCurrencyPicker) {
                 SearchableCurrencyPicker(
@@ -574,6 +669,7 @@ struct AddAssetView: View {
         .tint(DesignSystemColors.link(colorScheme))
         .task {
             validateWritableContext()
+            if existingAsset != nil { return }
             if assetKind == .fiat {
                 if currencyViewModel.supportedCurrencies.isEmpty {
                     await currencyViewModel.fetchSupportedCurrencies()
@@ -592,6 +688,10 @@ struct AddAssetView: View {
                 chainId = nil
             }
         }
+        .onChange(of: canConnectRevolut) { _, canConnect in
+            if !canConnect { changeSource(false) }
+        }
+        .interactiveDismissDisabled(protectBankDraft)
         .onChange(of: assetKind) { _, newValue in
             if newValue == .fiat {
                 address = ""
@@ -632,6 +732,52 @@ struct AddAssetView: View {
                 You can use both methods for the same crypto asset.
                 """)
         }
+    }
+
+}
+
+extension AddAssetView {
+    private func editForm(_ asset: Asset) -> some View {
+        NavigationStack {
+            Form {
+                LabeledContent("Currency", value: asset.currency)
+                Section("Balance Source") { balanceSource }
+                if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("Edit Asset")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancelEditor) }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { Task { await saveAsset() } }
+                        .disabled(!canSave)
+                        .accessibilityIdentifier("saveAssetButton")
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 460, minHeight: 360)
+        #endif
+    }
+
+    private func cancelBankDraft() async -> Bool {
+        if let draftClaim, !(await revolut.discardClaim(draftClaim)) {
+            errorMessage = revolut.problem
+            return false
+        }
+        draftClaim = nil
+        guard await revolut.abandon() else { return false }
+        do {
+            try revolut.discardDraftKey()
+            return true
+        } catch {
+            errorMessage = "The imported key could not be removed. Retry to close this draft."
+            return false
+        }
+    }
+
+    private func cancelEditor() {
+        guard !bankOperationInProgress else { return }
+        Task { if await cancelBankDraft() { dismiss() } }
     }
 
     private func validateWritableContext() {
@@ -694,20 +840,14 @@ struct AddAssetView: View {
         }
     }
     
+    @MainActor
     private func saveAsset() async {
-        await MainActor.run {
-            hasAttemptedSubmit = true
-            isLoading = true
-            errorMessage = nil
-        }
-        
-        // Early validation check
-        guard isFormValid else {
-            await MainActor.run {
-                isLoading = false
-            }
-            return
-        }
+        guard canSave else { return }
+        hasAttemptedSubmit = true
+        guard isFormValid else { return }
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
 
         let finalAddress: String?
         let finalChainId: String?
@@ -728,39 +868,65 @@ struct AddAssetView: View {
                     chainService: ChainService.shared
                 )
             } catch {
-                await MainActor.run {
-                    errorMessage = error.localizedDescription
-                    isLoading = false
-                }
+                errorMessage = error.localizedDescription
                 return
             }
             if !isValidAddress(addr, for: chainId) {
-                await MainActor.run {
-                    errorMessage = "Invalid address format for selected blockchain network. Please check the address and try again."
-                    isLoading = false
-                }
+                errorMessage = "Invalid address format for selected blockchain network. Please check the address and try again."
                 return
             }
         }
         
         do {
-            _ = try await DIContainer.shared.makeAssetMutationService(modelContext: modelContext).createAsset(
-                currency: currency.uppercased(),
-                address: finalAddress,
-                chainId: finalChainId,
-                goal: goal
-            )
-            
-            await MainActor.run {
-                isLoading = false
+            let service = DIContainer.shared.makeAssetMutationService(modelContext: modelContext)
+            if useRevolut {
+                if let account = selectedAccount, revolut.localAssetLink == nil {
+                    let assignments: [UUID: Int64]?
+                    if let existingAsset, revolut.cloudBalance == nil {
+                        assignments = try service.revolutBindingAssignments(for: existingAsset)
+                    } else {
+                        assignments = nil
+                    }
+                    let sessionID = revolut.consent?.id
+                    await revolut.select(account, initialAssignments: assignments)
+                    if let link = revolut.localAssetLink, link.sessionID == sessionID { draftClaim = link }
+                }
+                let unchanged = existingAsset?.isRevolutBacked == true && selectedAccount == nil && draftClaim == nil
+                guard unchanged || revolut.canReadBank else {
+                    errorMessage = revolut.problem ?? "Confirm the Revolut account before saving."
+                    return
+                }
+            } else if existingAsset?.isRevolutBacked == true {
+                revolut.load()
+                await revolut.reloadCloud()
+                guard revolut.cloudReady, revolut.localAssetLink != nil || revolut.cloudBalance == nil else {
+                    errorMessage = "Disconnect Revolut on the device that updates this asset."
+                    return
+                }
+                if revolut.localAssetLink != nil {
+                    await revolut.disconnect()
+                    guard revolut.localAssetLink == nil else {
+                        errorMessage = revolut.problem
+                        return
+                    }
+                }
             }
-            
+            if useRevolut || existingAsset?.isRevolutBacked == true {
+                await RevolutAssetBalances.shared.reload(assetID: revolut.assetID)
+            }
+            if let existingAsset {
+                if existingAsset.isRevolutBacked != useRevolut {
+                    try await service.setRevolutBacked(useRevolut, for: existingAsset)
+                }
+            } else {
+                _ = try await service.createAsset(currency: currency.uppercased(), address: finalAddress, chainId: finalChainId,
+                                                  goal: goal, id: revolut.assetID, revolutBacked: useRevolut)
+            }
+            draftClaim = nil
             dismiss()
         } catch {
-            await MainActor.run {
-                errorMessage = error.localizedDescription
-                isLoading = false
-            }
+            errorMessage = error.localizedDescription
+            if draftClaim != nil { _ = await cancelBankDraft() }
         }
     }
     

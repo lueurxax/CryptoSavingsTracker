@@ -363,11 +363,23 @@ protocol AssetMutationServiceProtocol {
         currency: String,
         address: String?,
         chainId: String?,
-        goal: Goal
+        goal: Goal,
+        id: UUID,
+        revolutBacked: Bool
     ) async throws -> Asset
+    func validateRevolutBinding(for asset: Asset) throws
+    func revolutBindingAssignments(for asset: Asset) throws -> [UUID: Int64]
+    func setRevolutBacked(_ enabled: Bool, for asset: Asset) async throws
     func allocateAllUnallocated(of asset: Asset, to goal: Goal, bestKnownBalance: Double) throws
     func deleteAsset(_ asset: Asset) throws
     func deleteAssets(_ assets: [Asset]) throws
+}
+
+extension AssetMutationServiceProtocol {
+    func createAsset(currency: String, address: String?, chainId: String?, goal: Goal) async throws -> Asset {
+        try await createAsset(currency: currency, address: address, chainId: chainId, goal: goal,
+                              id: UUID(), revolutBacked: false)
+    }
 }
 
 @MainActor

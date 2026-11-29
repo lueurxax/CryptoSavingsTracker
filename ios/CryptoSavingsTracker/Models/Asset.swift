@@ -25,6 +25,9 @@ final class Asset {
     var currency: String = ""
     var address: String?
     var chainId: String?
+    // Older assets have no bank source and keep their existing balance calculation.
+    var balanceSource: String?
+    var isRevolutBacked: Bool { balanceSource == "revolut" }
     
     @Relationship(deleteRule: .cascade, inverse: \Transaction.asset) var transactions: [Transaction]?
     @Relationship(deleteRule: .cascade, inverse: \AssetAllocation.asset) var allocations: [AssetAllocation]?
@@ -36,7 +39,7 @@ final class Asset {
 
     var isCrypto: Bool { !currency.isEmpty && !Self.isFiatCurrency(currency) }
 
-    var isManualFiatCash: Bool { Self.isFiatCurrency(currency) && isManuallyTracked }
+    var isManualFiatCash: Bool { Self.isFiatCurrency(currency) && isManuallyTracked && !isRevolutBacked }
 
     var isManuallyTracked: Bool { (address ?? "").isEmpty && (chainId ?? "").isEmpty }
 
@@ -47,7 +50,8 @@ final class Asset {
     }
 
     var manualBalance: Double {
-        storedManualBalance + NSDecimalNumber(decimal: cashFlowState.balanceDelta(for: id)).doubleValue
+        guard !isRevolutBacked else { return 0 }
+        return storedManualBalance + NSDecimalNumber(decimal: cashFlowState.balanceDelta(for: id)).doubleValue
     }
 
     private var cashFlowState: CashFlowLedgerState { CashFlowLedger.projected(in: modelContext) }
@@ -91,7 +95,46 @@ final class Asset {
     // For synchronous access, return the authoritative total (manual + unexpired on-chain).
     // For the freshest totals, use `AssetViewModel.getCurrentAmount(for:)` / `AssetViewModel.refreshBalances()`.
     var currentAmount: Double {
-        manualBalance + cachedOnChainBalance
+        confirmedBalanceAmount ?? 0
+    }
+
+    /// Bank-backed cash has one source. A missing bank observation has no operational value.
+    var confirmedBalanceAmount: Double? {
+        if isRevolutBacked {
+            return RevolutAssetBalances.shared.amount(for: id).map { NSDecimalNumber(decimal: $0).doubleValue }
+        }
+        return manualBalance + cachedOnChainBalance
+    }
+
+    var revolutFundingProjection: RevolutFundingProjection? {
+        bankFundingProjection(using: .shared)
+    }
+
+    func bankFundingProjection(using balances: RevolutAssetBalances) -> RevolutFundingProjection? {
+        guard isRevolutBacked, let balance = balances.amount(for: id),
+              let cents = RevolutFundingProjection.cents(balance) else { return nil }
+        let state = cashFlowState
+        guard !state.unavailable, !state.references(assetID: id), !state.blockedAssetIDs.contains(id) else { return nil }
+        var assignments: [UUID: Int64] = [:]
+        var recorded: [UUID: Int64] = [:]
+        var reserve: Int64 = 0
+        for allocation in allocations ?? [] {
+            guard let goal = allocation.goal, let amount = RevolutFundingProjection.cents(allocation.amountValue),
+                  amount >= 0 else { return nil }
+            if amount > 0 {
+                guard recorded.updateValue(amount, forKey: goal.id) == nil else { return nil }
+            }
+            if goal.lifecycleStatus == .active {
+                guard amount == 0 || goal.currency.uppercased() == currency.uppercased(),
+                      assignments.updateValue(amount, forKey: goal.id) == nil else { return nil }
+            } else {
+                let sum = reserve.addingReportingOverflow(amount)
+                guard !sum.overflow else { return nil }
+                reserve = sum.partialValue
+            }
+        }
+        guard recorded == (balances.assignments(for: id) ?? [:]) else { return nil }
+        return RevolutFundingProjection(balance: cents, reserve: reserve, assignments: assignments)
     }
     
     // MARK: - Allocation Helper Methods
@@ -107,12 +150,17 @@ final class Asset {
     
     /// Balance minus allocated total (can be negative if over-allocated).
     var allocationDelta: Double {
+        if isRevolutBacked {
+            guard let projection = revolutFundingProjection else { return 0 }
+            return RevolutFundingProjection.amount(projection.free - projection.shortfall)
+        }
         let state = cashFlowState
         return currentAmount - totalAllocatedAmount - NSDecimalNumber(decimal: state.reserve(for: id)).doubleValue
     }
 
     /// Remaining unallocated amount (never negative)
     var unallocatedAmount: Double {
+        if isRevolutBacked { return revolutFundingProjection.map { RevolutFundingProjection.amount($0.free) } ?? 0 }
         let state = cashFlowState
         guard !state.unavailable, !state.blockedAssetIDs.contains(id) else { return 0 }
         return max(0, allocationDelta)
@@ -120,7 +168,11 @@ final class Asset {
     
     /// Check if the asset is fully allocated
     var isFullyAllocated: Bool {
-        abs(allocationDelta) <= 0.0000001
+        if isRevolutBacked {
+            guard let projection = revolutFundingProjection else { return false }
+            return projection.free == 0 && projection.shortfall == 0
+        }
+        return abs(allocationDelta) <= 0.0000001
     }
 
     /// Check if allocations exceed balance.
@@ -148,6 +200,9 @@ final class Asset {
     
     /// Get the allocated value for a specific goal (capped by asset total)
     func getAllocatedValue(for goal: Goal, totalAssetValue: Double) -> Double {
+        if isRevolutBacked {
+            return RevolutFundingProjection.amount(revolutFundingProjection?.funded[goal.id] ?? 0)
+        }
         let amount = getAllocationAmount(for: goal)
         return min(amount, totalAssetValue)
     }

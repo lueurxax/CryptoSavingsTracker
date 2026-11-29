@@ -52,6 +52,9 @@ final class TransactionMutationService: TransactionMutationServiceProtocol {
         autoAllocateGoalId: UUID?
     ) throws -> Transaction {
         try accessGuard.assertOwnerWritable(asset: asset)
+        guard !asset.isRevolutBacked else {
+            throw PersistenceMutationError.validationFailed("Revolut supplies this asset’s balance. Allocate its available funds to a goal.")
+        }
         if let autoAllocateGoalId {
             try accessGuard.assertOwnerWritable(goalID: autoAllocateGoalId)
         }

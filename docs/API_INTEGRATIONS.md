@@ -11,6 +11,16 @@
 
 ---
 
+## Revolut
+
+In the Apple app, choose **Revolut** as the balance source in **Add Asset** or **Edit Asset** for EUR. Import the private key for your own active Enable Banking application on the device that will read the account. Approve balance access, choose the Revolut Cyprus account you own individually and save. The same asset and the usual **Allocate** editor use the available EUR balance. Refreshing the balance preserves assignments and creates no transaction.
+
+In Enable Banking, open **Applications → Edit → Allowed redirect URLs** and add `xax-cryptosavingstracker-revolut://oauth/callback`. The app checks that this exact URL is present in the active registration before opening bank consent. The system authentication session returns directly to the asset form. The RSA PEM uses the application UUID as its filename. The key and session stay in the source device’s Keychain. Other devices on the same Apple account read the last reported amount and time from private iCloud. The bank supplies the maximum consent duration for the connection. A fresh eligible balance and current source ownership are required to increase allocations. [Enable Banking personal applications](https://enablebanking.com/docs/api/linked-accounts/)
+
+The integration accepts a single interim available EUR balance for a personal current or savings deposit returned by the bank. If the bank identifies a joint holder or representative, the account is excluded. When the bank omits the role, the owner identifies their account in the picker. An explicit balance reference date must match the current day in Cyprus. Credit accounts and ambiguous amounts cannot fund goals. The Cyprus current account has no overdraft. A drop in the bank balance reduces coverage proportionally while keeping the user's assignments. [Revolut Cyprus terms, §27](https://www.revolut.com/en-CY/legal/terms/) · [Enable Banking account and balance types](https://enablebanking.com/docs/api/reference/#balancestatus)
+
+**CloudKit deployment.** The private container `iCloud.xax.CryptoSavingsTracker` uses the optional String field `CD_Asset.CD_balanceSource` and the `RevolutBalanceSnapshot` record type. The snapshot uses String fields `state`, `sourceID`, `sourceLabel`, `generation`, `claimRevision`, `currencyCode`, Timestamp `consentExpiresAt`, Int64 `fundingQualified`, and three Encrypted Bytes fields named `minorUnits` (Int64), `observedAt` (Date), and `assignments` (the goal split in cents). Fetch by record ID. Verify the additive schema in Development and Production before testing with two signed devices. Public distribution requires an Enable Banking agreement. [CloudKit schema deployment](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema) · [Enable Banking FAQ](https://enablebanking.com/docs/faq/#can-i-test-the-api-before-signing-a-contract-with-enable-banking)
+
 ## CoinGecko
 
 CoinGecko provides exchange rates through

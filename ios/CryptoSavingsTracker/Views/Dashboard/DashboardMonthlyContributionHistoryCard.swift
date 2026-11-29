@@ -207,22 +207,22 @@ struct DashboardMonthlyContributionHistoryCard: View {
         month: DashboardMonthlyContributionHistory.Month,
         currency: String
     ) -> some ChartContent {
-        let x = PlottableValue.value("Month", month.monthLabel)
-        let y = PlottableValue.value("Amount", value)
+        let monthAxis = PlottableValue.value("Month", month.monthLabel)
+        let amountAxis = PlottableValue.value("Amount", value)
         let kind = PlottableValue.value("Series", series.title)
         let monthTitle = fullMonthTitle(month.date)
         let label = Text("\(monthTitle), \(series.title)")
         let amount = Text(formattedAmount(value, currency: currency))
 
         if value == 0 {
-            PointMark(x: x, y: y)
+            PointMark(x: monthAxis, y: amountAxis)
                 .symbolSize(16)
                 .foregroundStyle(by: kind)
                 .position(by: kind)
                 .accessibilityLabel(label)
                 .accessibilityValue(amount)
         } else {
-            BarMark(x: x, y: y)
+            BarMark(x: monthAxis, y: amountAxis)
                 .cornerRadius(3)
                 .foregroundStyle(by: kind)
                 .position(by: kind)

@@ -15,17 +15,20 @@ struct AssetSharingView: View {
     
     let asset: Asset
     let currentGoalId: UUID?
+    private let prefillRemaining: Bool
     @State private var allocations: [UUID: Double] = [:]
     @State private var hasLoadedInitial = false
     @State private var fetchedOnChainBalance: Double? = nil
     @State private var isLoadingBalance: Bool = false
     @State private var isSaving: Bool = false
+    @State private var bankReceipt: RevolutAllocationReceipt?
     @State private var saveError: String?
     @State private var legacyReviewCoordinator = LegacyFinishedAllocationReviewCoordinator()
 
-    init(asset: Asset, currentGoalId: UUID? = nil) {
+    init(asset: Asset, currentGoalId: UUID? = nil, prefillRemaining: Bool = false) {
         self.asset = asset
         self.currentGoalId = currentGoalId
+        self.prefillRemaining = prefillRemaining
     }
 
     private var hasOnChainAddress: Bool {
@@ -44,7 +47,9 @@ struct AssetSharingView: View {
     }
     
     private var activeGoals: [Goal] {
-        allGoals.filter { $0.lifecycleStatus == .active }
+        allGoals.filter {
+            $0.lifecycleStatus == .active && (!asset.isRevolutBacked || $0.currency.uppercased() == asset.currency.uppercased())
+        }
     }
 
     private var existingAllocationEntries: [AssetAllocationEditorEntry] {
@@ -216,15 +221,22 @@ struct AssetSharingView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    assetInfoCard
-                    instructionsCard
-                    goalsAllocationSection
-                    quickActionsSection
-                    if isOverAllocated {
-                        overAllocationWarning
+                    if asset.isRevolutBacked {
+                        bankStatus
                     }
-                    pendingReviewSection
-                    reservedAsSpentSection
+                    if !asset.isRevolutBacked || asset.revolutFundingProjection != nil {
+                        assetInfoCard
+                        instructionsCard
+                        goalsAllocationSection
+                            .disabled(asset.isRevolutBacked && bankReceipt == nil)
+                        quickActionsSection
+                            .disabled(asset.isRevolutBacked && bankReceipt == nil)
+                        if isOverAllocated {
+                            overAllocationWarning
+                        }
+                        if !asset.isRevolutBacked { pendingReviewSection }
+                        reservedAsSpentSection
+                    }
                 }
                 .padding(DesignSystemLayout.contentInset)
             }
@@ -243,9 +255,9 @@ struct AssetSharingView: View {
                 
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        saveAllocations()
+                        Task { await saveAllocations() }
                     }
-                    .disabled(isOverAllocated || isSaving)
+                    .disabled(isOverAllocated || isSaving || (asset.isRevolutBacked && bankReceipt == nil))
                     .accessibilityIdentifier("saveAllocationsButton")
                     .fontWeight(.semibold)
                 }
@@ -277,20 +289,71 @@ struct AssetSharingView: View {
             if !hasLoadedInitial {
                 loadExistingAllocations()
                 Task {
-                    await refreshOnChainBalanceIfNeeded()
+                    if asset.isRevolutBacked {
+                        await reloadBankDraft()
+                        if prefillRemaining, let goal = activeGoals.first(where: { $0.id == currentGoalId }) {
+                            allocateRemaining(to: goal)
+                        }
+                    } else {
+                        await refreshOnChainBalanceIfNeeded()
+                    }
                 }
                 hasLoadedInitial = true
             }
         }
     }
     
+}
+
+extension AssetSharingView {
     private func loadExistingAllocations() {
         // Load existing allocations for this asset
+        allocations.removeAll()
         for allocation in (asset.allocations ?? []) {
             if let goal = allocation.goal {
                 allocations[goal.id] = allocation.amountValue
             }
         }
+    }
+
+    private var bankStatus: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let balance = asset.confirmedBalanceAmount, let projection = asset.revolutFundingProjection {
+                LabeledContent("Revolut balance", value: balance.formatted(.currency(code: asset.currency)))
+                if projection.shortfall > 0 {
+                    LabeledContent("Funding shortfall", value: RevolutFundingProjection.amount(projection.shortfall)
+                        .formatted(.currency(code: asset.currency)))
+                }
+                if bankReceipt == nil {
+                    Text("Only the device that updates Revolut can change these allocations.")
+                }
+            } else {
+                if RevolutAssetBalances.shared.allocationRevision(for: asset.id) != nil,
+                   RevolutAssetBalances.shared.assignments(for: asset.id) != nil {
+                    Text("The local allocations do not match the confirmed iCloud split.")
+                    Button("Restore Confirmed Allocations") {
+                        Task {
+                            do {
+                                try await AllocationService(modelContext: modelContext).restoreRevolutAllocations(for: asset)
+                                await reloadBankDraft()
+                            } catch { saveError = error.localizedDescription }
+                        }
+                    }
+                    .disabled(isSaving)
+                } else {
+                    Text("A fresh Revolut balance is required to allocate this asset.")
+                }
+            }
+            Button("Reload Balance and Allocations") { Task { await reloadBankDraft() } }
+                .disabled(isSaving)
+        }
+        .designSystemCard(.groupedFields)
+    }
+
+    private func reloadBankDraft() async {
+        await RevolutAssetBalances.shared.reload(assetID: asset.id)
+        loadExistingAllocations()
+        bankReceipt = RevolutAllocationReceipt(asset)
     }
 
     private var assetInfoCard: some View {
@@ -551,6 +614,22 @@ struct AssetSharingView: View {
     }
 
     private func allocateRemaining(to goal: Goal) {
+        if asset.isRevolutBacked {
+            guard let bankReceipt, bankReceipt == RevolutAllocationReceipt(asset),
+                  let balance = RevolutAssetBalances.shared.amount(for: asset.id),
+                  let cents = RevolutFundingProjection.cents(balance) else {
+                saveError = AllocationError.bankSourceChanged.localizedDescription
+                return
+            }
+            var free = max(cents, 0)
+            for entry in presentationEntries {
+                guard let amount = RevolutFundingProjection.cents(entry.amount), amount >= 0, amount <= free else { return }
+                free -= amount
+            }
+            guard free > 0, let current = RevolutFundingProjection.cents(allocations[goal.id] ?? 0) else { return }
+            allocations[goal.id] = RevolutFundingProjection.amount(current + free)
+            return
+        }
         let remaining = remainingAmount
         guard AssetAllocationEditorPolicy.shouldPresentAllocation(amount: remaining) else { return }
         allocations[goal.id] = (allocations[goal.id] ?? 0) + remaining
@@ -560,7 +639,7 @@ struct AssetSharingView: View {
         amount.formatted(.number.precision(.fractionLength(0...8)))
     }
     
-    private func saveAllocations() {
+    private func saveAllocations() async {
         guard !isSaving else { return }
         guard invalidFinishedEntries.isEmpty else {
             saveError = "A finished allocation no longer matches its completion record. "
@@ -574,6 +653,12 @@ struct AssetSharingView: View {
         cacheFetchedBalanceIfNeeded()
 
         do {
+            if asset.isRevolutBacked {
+                await RevolutAssetBalances.shared.reload(assetID: asset.id)
+                guard let bankReceipt, bankReceipt == RevolutAllocationReceipt(asset) else {
+                    throw AllocationError.bankSourceChanged
+                }
+            }
             let service = AllocationService(modelContext: modelContext)
             let amounts = AssetAllocationEditorPolicy.amountsForSave(
                 activeGoalIDs: activeGoals.map(\.id),
@@ -593,7 +678,11 @@ struct AssetSharingView: View {
                 guard let goal = goalsByID[goalID] else { return nil }
                 return (goal, amount)
             }
-            try service.updateAllocations(for: asset, newAllocations: newAllocations)
+            if let bankReceipt {
+                try await service.updateRevolutAllocations(for: asset, newAllocations: newAllocations, receipt: bankReceipt)
+            } else {
+                try service.updateAllocations(for: asset, newAllocations: newAllocations)
+            }
             dismiss()
         } catch {
             saveError = error.localizedDescription

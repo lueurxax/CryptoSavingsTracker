@@ -253,7 +253,7 @@ struct GoalsListContainer: View {
             }
             .sheet(item: $selectedGoalForTransactionAssetPicker) { goal in
                 NavigationStack {
-                    List(goal.uniqueAllocatedAssets) { asset in
+                    List(goal.uniqueAllocatedAssets.filter { !$0.isRevolutBacked }) { asset in
                         Button {
                             selectedGoalForTransactionAssetPicker = nil
                             DispatchQueue.main.async {
@@ -319,12 +319,13 @@ struct GoalsListContainer: View {
     }
 
     private func presentAddTransaction(for goal: Goal) {
-        switch goal.uniqueAllocatedAssets.count {
+        let eligible = goal.uniqueAllocatedAssets.filter { !$0.isRevolutBacked }
+        switch eligible.count {
         case 0:
             selectedGoalForAddAsset = goal
         case 1:
             selectedAssetForAddTransaction = GoalTransactionSelection(
-                asset: goal.uniqueAllocatedAssets[0],
+                asset: eligible[0],
                 goalID: goal.id
             )
         default:
@@ -351,8 +352,8 @@ struct GoalContextMenu: View {
                 onAddAsset()
             }
 
-            Button("Add Transaction") {
-                onAddTransaction()
+            if goal.uniqueAllocatedAssets.isEmpty || goal.uniqueAllocatedAssets.contains(where: { !$0.isRevolutBacked }) {
+                Button("Add Transaction") { onAddTransaction() }
             }
 
             Divider()

@@ -8,6 +8,38 @@
 import SwiftData
 import Foundation
 
+/// Identifies both the bank observation approved by the writer and the complete split it edited.
+struct RevolutAllocationReceipt: Equatable {
+    let assetID: UUID
+    let revision: UUID
+    let confirmed: [UUID: Int64]
+    let entries: [UUID: Entry]
+
+    struct Entry: Equatable {
+        let goalID: UUID
+        let cents: Int64
+        let status: String
+    }
+
+    @MainActor
+    init?(_ asset: Asset, balances: RevolutAssetBalances = .shared) {
+        guard asset.isRevolutBacked, asset.bankFundingProjection(using: balances) != nil,
+              let revision = balances.allocationRevision(for: asset.id) else { return nil }
+        var entries: [UUID: Entry] = [:]
+        for allocation in asset.allocations ?? [] {
+            guard let goal = allocation.goal, let cents = RevolutFundingProjection.cents(allocation.amountValue) else {
+                return nil
+            }
+            guard entries.updateValue(Entry(goalID: goal.id, cents: cents, status: goal.lifecycleStatusRawValue),
+                                      forKey: allocation.id) == nil else { return nil }
+        }
+        self.assetID = asset.id
+        self.revision = revision
+        self.confirmed = balances.assignments(for: asset.id) ?? [:]
+        self.entries = entries
+    }
+}
+
 /// Service responsible for managing asset allocations across goals
 /// v2.0 - Now uses fixed amounts instead of percentages
 struct AllocationService {
@@ -17,6 +49,7 @@ struct AllocationService {
     private let saveChanges: () throws -> Void
     private let runDeferredPlanSync: Bool
     private let deferredPlanSync: DeferredPlanSync?
+    private let bankBalances: RevolutAssetBalances
     private static let isTestRun: Bool = {
         let args = ProcessInfo.processInfo.arguments
         // XCTest environment vars differ across platforms/runner versions; use multiple signals.
@@ -31,7 +64,8 @@ struct AllocationService {
         modelContext: ModelContext,
         saveChanges: (() throws -> Void)? = nil,
         runDeferredPlanSync: Bool? = nil,
-        deferredPlanSync: DeferredPlanSync? = nil
+        deferredPlanSync: DeferredPlanSync? = nil,
+        bankBalances: RevolutAssetBalances = .shared
     ) {
         self.modelContext = modelContext
         self.saveChanges = saveChanges ?? {
@@ -39,6 +73,7 @@ struct AllocationService {
         }
         self.runDeferredPlanSync = runDeferredPlanSync ?? !Self.isTestRun
         self.deferredPlanSync = deferredPlanSync
+        self.bankBalances = bankBalances
     }
 
     // MARK: - Allocation Management (v2.0 - Fixed Amounts)
@@ -50,6 +85,45 @@ struct AllocationService {
     @MainActor
     func updateAllocations(for asset: Asset, newAllocations: [(goal: Goal, amount: Double)]) throws {
         try validateAllocations(newAllocations, for: asset)
+        try persistAllocations(for: asset, newAllocations: newAllocations)
+    }
+
+    @MainActor
+    func updateRevolutAllocations(for asset: Asset, newAllocations: [(goal: Goal, amount: Double)],
+                                  receipt: RevolutAllocationReceipt) async throws {
+        let proposed = try validatedBankSplit(newAllocations, for: asset, receipt: receipt)
+        try await bankBalances.commitAllocations(assetID: asset.id, revision: receipt.revision,
+                                                previous: receipt.confirmed, proposed: proposed)
+        guard bankBalances.allocationRevision(for: asset.id) != nil,
+              (bankBalances.assignments(for: asset.id) ?? [:]) == proposed else { throw AllocationError.bankSourceChanged }
+        try persistAllocations(for: asset, newAllocations: newAllocations)
+    }
+
+    /// The cloud split is a durable receipt even when the app stopped between CloudKit and SwiftData writes.
+    @MainActor
+    func restoreRevolutAllocations(for asset: Asset) async throws {
+        await bankBalances.reload(assetID: asset.id)
+        guard asset.isRevolutBacked, bankBalances.allocationRevision(for: asset.id) != nil,
+              let confirmed = bankBalances.assignments(for: asset.id) else { throw AllocationError.bankSourceChanged }
+        let cash = CashFlowLedger.projected(in: modelContext)
+        guard !cash.unavailable, !cash.references(assetID: asset.id) else { throw AllocationError.cashFlowManaged }
+        let goals = try modelContext.fetch(FetchDescriptor<Goal>())
+        var restored: [(goal: Goal, amount: Double)] = []
+        for (id, cents) in confirmed {
+            let matches = goals.filter { $0.id == id }
+            guard matches.count == 1, let goal = matches.first,
+                  goal.currency.uppercased() == asset.currency.uppercased(),
+                  RevolutFundingProjection.cents(RevolutFundingProjection.amount(cents)) == cents
+            else { throw AllocationError.bankSplitInvalid }
+            restored.append((goal, RevolutFundingProjection.amount(cents)))
+        }
+        // The current cloud split does not establish the date on which a past local write failed.
+        try persistAllocations(for: asset, newAllocations: restored, recordHistory: false)
+    }
+
+    @MainActor
+    private func persistAllocations(for asset: Asset, newAllocations: [(goal: Goal, amount: Double)],
+                                    recordHistory: Bool = true) throws {
         let deletionCandidates = allocationsRemovedByUpdate(
             from: asset,
             newAllocations: newAllocations
@@ -88,10 +162,11 @@ struct AllocationService {
                 snapshot.restore(in: modelContext)
             }
         ) {
-            stageAllocationUpdate(
+            return stageAllocationUpdate(
                 for: asset,
                 newAllocations: newAllocations,
                 additionalExistingAllocations: durableDeletionCandidates,
+                recordHistory: recordHistory,
                 insertedAllocations: &insertedAllocations,
                 insertedHistories: &insertedHistories
             )
@@ -108,6 +183,7 @@ struct AllocationService {
         for asset: Asset,
         newAllocations: [(goal: Goal, amount: Double)],
         additionalExistingAllocations: [AssetAllocation] = [],
+        recordHistory: Bool,
         insertedAllocations: inout [AssetAllocation],
         insertedHistories: inout [AllocationHistory]
     ) -> [UUID] {
@@ -186,6 +262,7 @@ struct AllocationService {
             guard abs(oldAmount - newAmount) > epsilon else { continue }
             if let goal = newEntry?.goal ?? oldByGoalId[goalId]?.goal {
                 affectedGoalsById[goal.id] = goal
+                guard recordHistory else { continue }
                 let history = AllocationHistory(
                     asset: asset,
                     goal: goal,
@@ -275,6 +352,7 @@ struct AllocationService {
     ///   - goal: The goal to remove allocation from
     @MainActor
     func removeAllocation(for asset: Asset, from goal: Goal) throws {
+        guard !asset.isRevolutBacked else { throw AllocationError.bankSourceChanged }
         let others = (asset.allocations ?? []).compactMap { allocation -> (goal: Goal, amount: Double)? in
             guard let otherGoal = allocation.goal, otherGoal.id != goal.id else { return nil }
             return (otherGoal, allocation.amountValue)
@@ -327,6 +405,9 @@ struct AllocationService {
     
     // MARK: - Allocation Queries
 
+}
+
+extension AllocationService {
     /// Get all allocations for a specific asset, sorted by amount
     @MainActor
     func getAllocations(for asset: Asset) -> [AssetAllocation] {
@@ -342,6 +423,13 @@ struct AllocationService {
     /// Check if an asset can accommodate a new allocation amount
     @MainActor
     func canAllocate(asset: Asset, amount: Double, excludingGoal: Goal? = nil) -> Bool {
+        if asset.isRevolutBacked {
+            guard RevolutAllocationReceipt(asset, balances: bankBalances) != nil,
+                  let projection = asset.bankFundingProjection(using: bankBalances),
+                  let cents = RevolutFundingProjection.cents(amount), cents >= 0 else { return false }
+            let current = excludingGoal.flatMap { projection.funded[$0.id] } ?? 0
+            return cents <= current || cents - current <= projection.free
+        }
         let state = CashFlowLedger.projected(in: modelContext)
         guard !state.unavailable, !state.blockedAssetIDs.contains(asset.id) else { return false }
         let currentTotal = asset.totalAllocatedAmount - (excludingGoal.map { asset.getAllocationAmount(for: $0) } ?? 0)
@@ -411,6 +499,7 @@ struct AllocationService {
     /// Remove all allocations for an asset (useful when deleting an asset)
     @MainActor
     func removeAllAllocations(for asset: Asset) throws {
+        guard !asset.isRevolutBacked else { throw AllocationError.bankSourceChanged }
         let state = CashFlowLedger.projected(in: modelContext)
         guard !state.hasProjectedAllocations(for: asset.id) else { throw AllocationError.cashFlowManaged }
         if state.references(assetID: asset.id) { try validateAllocations([], for: asset) }
@@ -444,6 +533,9 @@ struct AllocationService {
     /// Remove all allocations for a goal (useful when deleting a goal)
     @MainActor
     func removeAllAllocations(for goal: Goal) throws {
+        guard !(goal.allocations ?? []).contains(where: { $0.asset?.isRevolutBacked == true }) else {
+            throw AllocationError.bankSourceChanged
+        }
         let state = CashFlowLedger.projected(in: modelContext)
         guard !state.goalHasUnsettledCashFlow(goal.id), state.touchedAllocationAssets(for: goal.id).isEmpty,
               !state.protections.contains(where: { $0.goalID == goal.id })
@@ -491,7 +583,44 @@ struct AllocationService {
 
     /// Validate a complete set of allocations for an asset
     @MainActor
+    private func validatedBankSplit(_ allocations: [(goal: Goal, amount: Double)], for asset: Asset,
+                                    receipt: RevolutAllocationReceipt) throws -> [UUID: Int64] {
+        guard receipt == RevolutAllocationReceipt(asset, balances: bankBalances),
+              let amount = bankBalances.amount(for: asset.id),
+              let balance = RevolutFundingProjection.cents(amount) else { throw AllocationError.bankSourceChanged }
+        let assetID = asset.id
+        let readContext = ModelContext(modelContext.container)
+        let matching = try readContext.fetch(FetchDescriptor<Asset>(predicate: #Predicate { $0.id == assetID }))
+        guard matching.count == 1, let persisted = matching.first,
+              receipt == RevolutAllocationReceipt(persisted, balances: bankBalances) else {
+            throw AllocationError.bankSourceChanged
+        }
+        var total: Int64 = 0
+        var draft: [UUID: Int64] = [:]
+        for (goal, amount) in allocations {
+            guard let cents = RevolutFundingProjection.cents(amount), cents >= 0,
+                  draft.updateValue(cents, forKey: goal.id) == nil,
+                  cents == 0 || goal.currency.uppercased() == asset.currency.uppercased()
+            else { throw AllocationError.bankSplitInvalid }
+            let sum = total.addingReportingOverflow(cents)
+            guard !sum.overflow else { throw AllocationError.bankSplitInvalid }
+            total = sum.partialValue
+        }
+        let reserved = receipt.entries.values.filter { $0.status != GoalLifecycleStatus.active.rawValue }
+        guard reserved.allSatisfy({ draft[$0.goalID, default: 0] == $0.cents }),
+              allocations.allSatisfy({ goal, amount in
+                  goal.lifecycleStatus == .active || amount == 0 || reserved.contains(where: { $0.goalID == goal.id })
+              }) else { throw AllocationError.bankSplitInvalid }
+        guard total <= max(balance, 0) else {
+            throw AllocationError.exceedsTotal(RevolutFundingProjection.amount(total),
+                                               RevolutFundingProjection.amount(max(balance, 0)))
+        }
+        return draft.filter { $0.value > 0 }
+    }
+
+    @MainActor
     func validateAllocations(_ allocations: [(goal: Goal, amount: Double)], for asset: Asset) throws {
+        guard !asset.isRevolutBacked else { throw AllocationError.bankSourceChanged }
         for entry in allocations {
             guard entry.amount >= 0 else { throw AllocationError.negativeAmount(entry.amount) }
         }
@@ -631,6 +760,8 @@ struct AllocationService {
 // MARK: - Error Types
 
 enum AllocationError: Error, LocalizedError {
+    case bankSourceChanged
+    case bankSplitInvalid
     case exceedsTotal(Double, Double) // (attempted, available)
     case negativeAmount(Double)
     case assetNotFound
@@ -639,6 +770,10 @@ enum AllocationError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .bankSourceChanged:
+            return "Refresh Manage Allocations on the device that updates Revolut. The balance or assignments changed."
+        case .bankSplitInvalid:
+            return "Use whole cents in the asset’s currency and keep protected allocations."
         case .exceedsTotal(let attempted, let available):
             return "Total allocation (\(String(format: "%.4f", attempted))) exceeds available balance (\(String(format: "%.4f", available)))"
         case .negativeAmount(let amount):

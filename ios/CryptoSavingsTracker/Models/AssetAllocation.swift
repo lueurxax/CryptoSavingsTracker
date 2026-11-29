@@ -48,6 +48,9 @@ final class AssetAllocation {
     
     /// Allocated value from a given asset total.
     func getAllocatedValue(assetTotalValue: Double) -> Double {
-        min(amountValue, assetTotalValue)
+        if let asset, asset.isRevolutBacked, let goal {
+            return asset.getAllocatedValue(for: goal, totalAssetValue: assetTotalValue)
+        }
+        return min(amountValue, assetTotalValue)
     }
 }

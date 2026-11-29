@@ -212,6 +212,7 @@ class AssetRepository: AssetRepositoryProtocol {
     }
     
     func delete(_ asset: Asset) async throws {
+        try RevolutLinkedAssetGuard.requireDisconnected([asset])
         modelContext.delete(asset)
         try modelContext.save()
     }
