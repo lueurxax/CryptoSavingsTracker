@@ -457,6 +457,7 @@ struct DashboardView: View {
         if goals.isEmpty {
             DashboardEmptyState()
             DashboardCashSpendingCard()
+            DashboardMonthlyContributionHistorySection(preferredCurrency: displayCurrency)
         } else {
             let assets = activeAssets(for: goals)
             let visibleSummary = compatibleSummary(for: goals)
@@ -475,6 +476,7 @@ struct DashboardView: View {
                 tint: DesignSystemColors.info(colorScheme)
             )
             .designSystemCard()
+            DashboardMonthlyContributionHistorySection(preferredCurrency: displayCurrency)
 
             Text("Active Goals")
                 .font(.headline)
