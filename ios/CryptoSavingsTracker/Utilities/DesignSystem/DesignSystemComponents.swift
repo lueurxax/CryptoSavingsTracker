@@ -47,6 +47,76 @@ struct DesignSystemPrimaryButtonStyle: ButtonStyle {
     }
 }
 
+extension EnvironmentValues {
+    var designSystemUsesFloatingPrimaryGlass: Bool {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            return isEnabled && !accessibilityReduceTransparency && colorSchemeContrast != .increased
+        }
+        #endif
+        return false
+    }
+}
+
+/// A compact primary action that floats above scrolling content.
+struct DesignSystemFloatingPrimaryButton<Label: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.designSystemUsesFloatingPrimaryGlass) private var usesGlass
+
+    private let action: () -> Void
+    private let label: Label
+
+    init(action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+        self.action = action
+        self.label = label()
+    }
+
+    var body: some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *), usesGlass {
+            let tint = DesignSystemColors.amberGlassTint(scheme).opacity(0.84)
+            Button(action: action) {
+                label.foregroundStyle(DesignSystemColors.onPrimary)
+            }
+            .font(DesignSystemTypography.action)
+            .buttonStyle(.glass(.clear.tint(tint)))
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .overlay {
+                Capsule()
+                    .strokeBorder(glassRim, lineWidth: 1.25)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+            .platformTouchTarget()
+        } else {
+            solidButton
+        }
+        #else
+        solidButton
+        #endif
+    }
+
+    private var solidButton: some View {
+        Button(action: action) { label }
+            .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+    }
+
+    private var glassRim: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: DesignSystemColors.amberHighlight, location: 0),
+                .init(color: DesignSystemColors.amberHighlight.opacity(0.70), location: 0.26),
+                .init(color: DesignSystemColors.amberPressed.opacity(0.52), location: 0.58),
+                .init(color: DesignSystemColors.amberHighlight.opacity(0.92), location: 0.91),
+                .init(color: DesignSystemColors.amberHighlight.opacity(0.56), location: 1)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+}
+
 private struct DesignSystemActionFocusRing: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isEnabled) private var isEnabled

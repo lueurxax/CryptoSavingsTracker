@@ -93,7 +93,7 @@ struct CommitDock: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.designSystemUsesFloatingPrimaryGlass) private var usesFloatingPrimaryGlass
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -121,12 +121,7 @@ struct CommitDock: View {
     }
 
     private var usesFloatingGlass: Bool {
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            return effectivePhase == .collapsed && !reduceTransparency && contrast != .increased
-        }
-        #endif
-        return false
+        effectivePhase == .collapsed && usesFloatingPrimaryGlass
     }
 
     private var undoCopy: String {
@@ -258,75 +253,26 @@ struct CommitDock: View {
         HStack {
             Spacer()
 
-            styledCollapsedButton
-                .accessibilityIdentifier("startTrackingButton")
-                .accessibilityLabel(startLabelFull)
-                .accessibilityHint(trackingHint)
-                .accessibilityFocused($focusTarget, equals: .fab)
+            DesignSystemFloatingPrimaryButton {
+                showConfirmation = true
+                CommitDockAnalytics.log(.fabTap)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "play.circle.fill")
+                    ViewThatFits(in: .horizontal) {
+                        Text(startLabelCompact)
+                        Text(startLabelTight)
+                        Text("Start")
+                    }
+                }
+            }
+            .accessibilityIdentifier("startTrackingButton")
+            .accessibilityLabel(startLabelFull)
+            .accessibilityHint(trackingHint)
+            .accessibilityFocused($focusTarget, equals: .fab)
         }
         .padding(.horizontal, DesignSystemLayout.contentInset)
         .padding(.vertical, 8)
-    }
-
-    @ViewBuilder
-    private var styledCollapsedButton: some View {
-        #if os(iOS)
-        if #available(iOS 26.0, *), usesFloatingGlass {
-            let tint = DesignSystemColors.amberGlassTint(colorScheme)
-                .opacity(0.84)
-            collapsedButton(labelColor: DesignSystemColors.onPrimary)
-                .font(DesignSystemTypography.action)
-                .buttonStyle(.glass(.clear.tint(tint)))
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .overlay {
-                    Capsule()
-                        .strokeBorder(floatingGlassRim, lineWidth: 1.25)
-                        .accessibilityHidden(true)
-                        .allowsHitTesting(false)
-                }
-                .platformTouchTarget()
-        } else {
-            collapsedButton().buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
-        }
-        #else
-        collapsedButton().buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
-        #endif
-    }
-
-    private var floatingGlassRim: LinearGradient {
-        LinearGradient(
-            stops: [
-                .init(color: DesignSystemColors.amberHighlight, location: 0),
-                .init(color: DesignSystemColors.amberHighlight.opacity(0.70), location: 0.26),
-                .init(color: DesignSystemColors.amberPressed.opacity(0.52), location: 0.58),
-                .init(color: DesignSystemColors.amberHighlight.opacity(0.92), location: 0.91),
-                .init(color: DesignSystemColors.amberHighlight.opacity(0.56), location: 1)
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
-
-    private func collapsedButton(labelColor: Color? = nil) -> some View {
-        Button {
-            showConfirmation = true
-            CommitDockAnalytics.log(.fabTap)
-        } label: {
-            let label = HStack(spacing: 8) {
-                Image(systemName: "play.circle.fill")
-                ViewThatFits(in: .horizontal) {
-                    Text(startLabelCompact)
-                    Text(startLabelTight)
-                    Text("Start")
-                }
-            }
-            if let labelColor {
-                label.foregroundStyle(labelColor)
-            } else {
-                label
-            }
-        }
     }
 
     private func formatMonth(_ label: String, pattern: String) -> String {

@@ -13,7 +13,7 @@ Midnight and Amber is the target design system for CryptoSavingsTracker. It uses
 | Role | Design tokens | Use |
 |---|---|---|
 | Primary action | `--action-primary-fill`, `--action-primary-pressed`, `--fg-on-primary` | A flat honey amber capsule `#F5A623` with dark ink `#1A0F00`. Pressing changes the solid fill to `#C7821A`. |
-| Floating Planning action tint | [`DesignSystemColors.amberGlassTint`](../../ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemColors.swift) | Amber in both appearances. Use `#FF9000` in light appearance and `#FFD426` in dark appearance as the input tints. Clear Liquid Glass composites the tint with the content behind the button. |
+| Floating primary action tint | [`DesignSystemColors.amberGlassTint`](../../ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemColors.swift) | Amber in both appearances. Clear Liquid Glass blends `#FF9000` in light appearance and `#FFD426` in dark appearance with the content behind the button. The shared component uses `0.84` tint opacity in both appearances. |
 | Secondary action | `--action-secondary-stroke`, `--action-secondary-pressed`, `--fg-1` | A clear outlined capsule with neutral text. The border is `#758198` in light appearance and `#77869F` in dark appearance. Pressing fills the capsule in `#F4F6FA` or `#1A2440` and strengthens the outline. |
 | Tertiary and destructive actions | `--link`, `--error` | Use blue for inline links and tertiary actions. Use the semantic destructive role and reserve it for actions that remove data. Native controls keep the platform treatment. |
 | Focus and selection | `--focus-color`, `--focus-ring` | Use the system indicator when it is available. For custom controls, use the blue focus role. Communicate selection with a distinct shape, checkmark, or system selection treatment. |
@@ -45,7 +45,17 @@ Status foreground values by appearance:
 
 ## Apple buttons and Liquid Glass
 
-Use the flat shared button styles inside forms, cards, and expanded action areas. Keep one prominent action in each decision area and give neighboring secondary actions an equal touch target. Keep navigation, toolbar and sheet chrome on system controls. Liquid Glass belongs on that floating layer. On iOS 26 and later, the collapsed Planning action uses clear Liquid Glass with an amber tint tuned for each appearance, a narrow golden rim, and dark ink. Scrolling content remains visible through the center of the system glass. The collapsed action uses a solid fallback on earlier versions and when stronger contrast or less transparency is requested. The browser kit illustrates the content roles. [Apple Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons) · [Apple Materials](https://developer.apple.com/design/human-interface-guidelines/materials) · [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)
+Use the flat shared button styles inside forms, cards, and expanded action areas. Keep one prominent action in each decision area and give neighboring secondary actions an equal touch target. Use system controls for navigation, toolbars, and sheet chrome. [Apple Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons) · [Apple Materials](https://developer.apple.com/design/human-interface-guidelines/materials) · [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass)
+
+Use `DesignSystemFloatingPrimaryButton` for a primary action that floats above scrolling content, like Start Tracking in compact Monthly Planning. Keep the scrolling content behind the button so the glass can sample it. On iOS 26 and later it uses Clear Liquid Glass with an amber tint, a narrow golden rim, and dark ink. The compact solid primary style applies on earlier iOS versions, on other Apple platforms, when the action is disabled, or when Increase Contrast or Reduce Transparency is enabled. [SwiftUI implementation](../../ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemComponents.swift)
+
+```swift
+DesignSystemFloatingPrimaryButton {
+    showConfirmation = true
+} label: {
+    Label("Start Tracking", systemImage: "play.circle.fill")
+}
+```
 
 ## Component and platform rules
 
