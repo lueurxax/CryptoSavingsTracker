@@ -239,7 +239,7 @@ struct MVPContainmentContractTests {
         #expect(assetAllocation.contains("Allocate to Goals"))
 
         #expect(assetRow.contains(".sheet(isPresented: $showingAllocationView)"))
-        #expect(assetRow.contains("AssetSharingView(asset: asset, currentGoalId: goal?.id)"))
+        #expect(assetRow.contains("AssetSharingView(asset: asset, currentGoalId: goal?.id, prefillRemaining: prefillRemaining)"))
         #expect(!banner.contains("share \\(asset.currency) with other goals"))
         #expect(banner.contains("assign \\(asset.currency)"))
         #expect(!assetRow.contains("Text(\"Share\")"))

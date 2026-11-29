@@ -2,7 +2,7 @@ import Foundation
 
 struct RevolutAuthorization: Sendable {
     let authorizationURL: URL
-    let redirectURL: URL
+    var redirectURL: URL { RevolutAPI.nativeRedirect }
     fileprivate let state: String
     fileprivate let requestedExpiry: Date
 }
@@ -18,16 +18,35 @@ struct RevolutAccount: Codable, Equatable, Identifiable, Sendable {
     let identity: String
     let currency: String
     let label: String
+    var deposit: RevolutDeposit? = nil
+
+    var canBackAsset: Bool {
+        guard let deposit else { return false }
+        return currency == "EUR" && ["EUR", "XXX"].contains(deposit.resourceCurrency)
+    }
+}
+
+/// Present only for a verified personal CY deposit account with no reported usable credit facility.
+struct RevolutDeposit: Codable, Equatable, Sendable {
+    enum Kind: String, Codable { case current = "CACC", savings = "SVGS" }
+    enum CreditEvidence: String, Codable { case notReported, explicitZeroEUR }
+    let kind: Kind
+    let resourceCurrency: String
+    let creditEvidence: CreditEvidence
 }
 
 struct RevolutObservation: Codable, Equatable, Sendable {
     let minorUnits: Int64
     /// Local response receipt time. The bank may omit a last-change timestamp.
     let observedAt: Date
+    var fundingQualified = false
+    var consentExpiresAt: Date?
 }
 
 enum RevolutAPIError: LocalizedError, Equatable, Sendable {
     case applicationNotReady
+    case nativeRedirectNotRegistered
+    case invalidConsentValidity
     case revolutUnavailable
     case unsupportedPSUHeaders
     case invalidAuthorizationURL
@@ -40,13 +59,18 @@ enum RevolutAPIError: LocalizedError, Equatable, Sendable {
     case accountsNotVerified
     case accountChoicesIndistinguishable
     case availableBalanceNotVerified
+    case depositNotVerified
     case sessionExchangeUnconfirmed
     case sessionCleanupUnconfirmed
 
     nonisolated var errorDescription: String? {
         switch self {
         case .applicationNotReady:
-            "Check that your Enable Banking app is active in Production and has the Revolut return address."
+            "Check that your Enable Banking app is active in Production and allows account information access in Cyprus."
+        case .nativeRedirectNotRegistered:
+            "In Enable Banking Control Panel, choose your API application → Edit. Add \(RevolutAPI.nativeRedirect.absoluteString) to Allowed redirect URLs and save."
+        case .invalidConsentValidity:
+            "Enable Banking returned an unusable maximum consent duration for Revolut."
         case .revolutUnavailable:
             "Enable Banking did not report an available personal Revolut connection for Cyprus."
         case .unsupportedPSUHeaders:
@@ -71,6 +95,8 @@ enum RevolutAPIError: LocalizedError, Equatable, Sendable {
             "The returned accounts cannot be distinguished. Authorize only the account you want to connect."
         case .availableBalanceNotVerified:
             "Revolut did not provide one exact available balance in the selected currency."
+        case .depositNotVerified:
+            "An eligible EUR deposit account could not be verified. Reconnect and select a personal current or savings account."
         case .sessionExchangeUnconfirmed:
             "Enable Banking did not confirm the session. Check and, if needed, revoke access in Revolut before retrying."
         case .sessionCleanupUnconfirmed:
@@ -81,30 +107,35 @@ enum RevolutAPIError: LocalizedError, Equatable, Sendable {
 
 @MainActor
 struct RevolutAPI {
-    static let nativeRedirect = URL(string: "xax-cryptosavingstracker-revolut://oauth/callback")!
-    static let loopbackRedirect = URL(string: "https://localhost:8766/revolut/callback")!
+    nonisolated static let nativeRedirect = URL(string: "xax-cryptosavingstracker-revolut://oauth/callback")!
 
     private static let apiOrigin = "https://api.enablebanking.com"
     private static let bank = ProviderBank(name: "Revolut", country: "CY")
     private static let consentHosts = ["auth.enablebanking.com", "tilisy.enablebanking.com"]
-    private static let maximumResponseBytes = 1_048_576
+    private nonisolated static let maximumResponseBytes = 1_048_576
 
     private let appID: UUID
+    private let requestsEnabled: Bool
     private let sign: (Data) throws -> Data
     private let now: () -> Date
     private let send: (URLRequest) async throws -> (Data, HTTPURLResponse)
 
     init(credential: RevolutCredential) {
-        self.init(appID: credential.appID, sign: credential.sign, now: { Date() }, send: Self.sendRequest)
+        self.init(appID: credential.appID, requestsEnabled: !RevolutRuntime.isIsolated,
+                  sign: credential.sign, now: Date.init) { request in
+            try await Self.sendRequest(request, in: Self.session)
+        }
     }
 
     init(
         appID: UUID,
+        requestsEnabled: Bool = true,
         sign: @escaping (Data) throws -> Data,
         now: @escaping () -> Date,
         send: @escaping (URLRequest) async throws -> (Data, HTTPURLResponse)
     ) {
         self.appID = appID
+        self.requestsEnabled = requestsEnabled
         self.sign = sign
         self.now = now
         self.send = send
@@ -112,41 +143,46 @@ struct RevolutAPI {
 
     func beginAuthorization() async throws -> RevolutAuthorization {
         let application: Application = try await get("/application")
-        let allowedRedirects = [Self.nativeRedirect, Self.loopbackRedirect]
         guard application.active, application.kid == appID, application.environment == "PRODUCTION",
-              application.countries.contains(Self.bank.country), application.services.contains("AIS"),
-              let redirect = allowedRedirects.first(where: { application.redirectURLs.contains($0.absoluteString) }) else {
+              application.countries.contains(Self.bank.country), application.services.contains("AIS") else {
             throw RevolutAPIError.applicationNotReady
+        }
+        guard application.redirectURLs.contains(Self.nativeRedirect.absoluteString) else {
+            throw RevolutAPIError.nativeRedirectNotRegistered
         }
 
         let directory: Directory = try await get("/aspsps?country=CY&psu_type=personal&service=AIS")
         let matches = directory.aspsps.filter {
             $0.name == Self.bank.name && $0.country == Self.bank.country && $0.psuTypes.contains("personal")
         }
-        guard matches.count == 1, let bank = matches.first, bank.maximumConsentValidity > 5 else {
+        guard matches.count == 1, let bank = matches.first else {
             throw RevolutAPIError.revolutUnavailable
         }
         guard (bank.requiredPSUHeaders ?? []).allSatisfy({ $0.lowercased() == "psu-user-agent" }) else {
             throw RevolutAPIError.unsupportedPSUHeaders
         }
 
-        let state = UUID().uuidString.lowercased()
+        let clockMargin = 5
+        guard bank.maximumConsentValidity > clockMargin else { throw RevolutAPIError.invalidConsentValidity }
         let requestedExpiry = Date(timeIntervalSince1970:
-            floor(now().timeIntervalSince1970) + TimeInterval(min(86_400, bank.maximumConsentValidity) - 5)
+            floor(now().timeIntervalSince1970) + TimeInterval(bank.maximumConsentValidity - clockMargin)
         )
+        // RFC 3339 requires a four-digit year. Reject malformed bank metadata before formatting it.
+        guard requestedExpiry.timeIntervalSince1970 <= 253_402_300_799 else { throw RevolutAPIError.invalidConsentValidity }
+        let state = UUID().uuidString.lowercased()
         let draft: [String: Any] = [
             "aspsp": ["name": bank.name, "country": bank.country], "psu_type": "personal",
-            "state": state, "redirect_url": redirect.absoluteString,
+            "state": state, "redirect_url": Self.nativeRedirect.absoluteString,
             "access": ["valid_until": ISO8601DateFormatter().string(from: requestedExpiry),
                        "balances": true, "transactions": false]
         ]
         let response: AuthorizationResponse = try await post("/auth", body: draft)
         let address = try Self.authorizationURL(response.url)
-        return RevolutAuthorization(authorizationURL: address, redirectURL: redirect, state: state,
-                                    requestedExpiry: requestedExpiry)
+        return RevolutAuthorization(authorizationURL: address, state: state, requestedExpiry: requestedExpiry)
     }
 
-    func authorize(callback: URL, pending: RevolutAuthorization, currency: String) async throws -> RevolutConsent {
+    func authorize(callback: URL, pending: RevolutAuthorization, currency: String,
+                   onSessionIdentified: (UUID) throws -> Void = { _ in }) async throws -> RevolutConsent {
         let code = try Self.callbackCode(callback, pending: pending)
         guard ["EUR", "GBP"].contains(currency), pending.requestedExpiry > now() else {
             throw RevolutAPIError.consentNotVerified
@@ -163,6 +199,7 @@ struct RevolutAPI {
         }
 
         do {
+            try onSessionIdentified(identifier.sessionID)
             let issued = try Self.decode(IssuedSession.self, data)
             let current: CurrentSession = try await get(Self.sessionPath(identifier.sessionID))
             let expiresAt = try validateSession(current)
@@ -187,22 +224,27 @@ struct RevolutAPI {
     }
 
     func balance(for account: RevolutAccount, sessionID: UUID, currency: String) async throws -> RevolutObservation {
-        guard account.currency == currency, ["EUR", "GBP"].contains(currency) else {
-            throw RevolutAPIError.accountsNotVerified
+        guard currency == "EUR", account.canBackAsset, let linkedDeposit = account.deposit else {
+            throw RevolutAPIError.depositNotVerified
         }
         let current: CurrentSession = try await get(Self.sessionPath(sessionID))
-        _ = try validateSession(current)
-        try Self.verifyIdentity(account.id, primaryIdentity: account.identity, in: current)
-
+        let expiresAt = try validateSession(current)
+        let currentAccount = try Self.verifyIdentity(account.id, primaryIdentity: account.identity, in: current)
+        // accounts_data normally supplies only the UID and identity. The linked deposit terms originate
+        // from this exact consent's AccountResource. Any newer account metadata can disqualify it.
+        guard currentAccount.metadata.permits(linkedDeposit) else { throw RevolutAPIError.depositNotVerified }
         let path = "/accounts/\(account.id.uuidString.lowercased())/balances"
         let data = try await request(path, psuUserAgent: Self.userAgent)
         let response = try Self.decode(BalanceResponse.self, data)
         let amounts = response.balances.filter { $0.type == "ITAV" && $0.balanceAmount.currency == currency }
-        guard amounts.count == 1, let amount = amounts.first,
+        let observedAt = now()
+        guard amounts.count == 1, let amount = amounts.first, amount.applies(on: observedAt),
               let minorUnits = Self.exactMinorUnits(amount.balanceAmount.amount) else {
             throw RevolutAPIError.availableBalanceNotVerified
         }
-        return RevolutObservation(minorUnits: minorUnits, observedAt: now())
+        guard observedAt < expiresAt else { throw RevolutAPIError.consentNotVerified }
+        return RevolutObservation(minorUnits: minorUnits, observedAt: observedAt, fundingQualified: true,
+                                  consentExpiresAt: expiresAt)
     }
 
     func close(sessionID: UUID) async throws {
@@ -278,8 +320,9 @@ struct RevolutAPI {
     private static func verifiedAccounts(issued: [IssuedAccount], current: CurrentSession,
                                          currency: String) throws -> [RevolutAccount] {
         var accounts: [RevolutAccount] = []
-        for account in issued where account.usage == "PRIV" && !account.cashAccountType.isEmpty
-            && (account.currency == currency || account.currency == "XXX") {
+        guard currency == "EUR" else { throw RevolutAPIError.depositNotVerified }
+        for account in issued {
+            guard let deposit = account.euroDeposit else { continue }
             // Blocked and closed resources may omit their accessible account UID.
             guard let id = account.uid else { continue }
             guard let identity = account.identificationHash, !identity.isEmpty,
@@ -287,9 +330,10 @@ struct RevolutAPI {
                   issued.filter({ $0.identificationHash == identity }).count == 1 else {
                 throw RevolutAPIError.accountsNotVerified
             }
-            try verifyIdentity(id, primaryIdentity: identity, in: current)
+            let verified = try verifyIdentity(id, primaryIdentity: identity, in: current)
+            guard verified.metadata.permits(deposit) else { continue }
             accounts.append(RevolutAccount(id: id, identity: identity, currency: currency,
-                                           label: account.label(for: currency)))
+                                           label: account.label(for: currency), deposit: deposit))
         }
         guard !accounts.isEmpty else { throw RevolutAPIError.accountsNotVerified }
         guard Set(accounts.map(\.label)).count == accounts.count else {
@@ -298,13 +342,14 @@ struct RevolutAPI {
         return accounts
     }
 
-    private static func verifyIdentity(_ id: UUID, primaryIdentity: String, in current: CurrentSession) throws {
+    private static func verifyIdentity(_ id: UUID, primaryIdentity: String, in current: CurrentSession) throws -> AccountAlias {
         let matches = current.accountsData.filter { $0.uid == id }
         guard !primaryIdentity.isEmpty, current.accounts.filter({ $0 == id }).count == 1,
-              matches.count == 1, matches.first?.identificationHash == primaryIdentity,
+              matches.count == 1, let match = matches.first, match.identificationHash == primaryIdentity,
               current.accountsData.filter({ $0.identificationHash == primaryIdentity }).count == 1 else {
             throw RevolutAPIError.accountsNotVerified
         }
+        return match
     }
 
     private static func exactMinorUnits(_ value: String) -> Int64? {
@@ -340,6 +385,7 @@ struct RevolutAPI {
 
     private func request(_ path: String, method: String = "GET", body: Data? = nil,
                          psuUserAgent: String? = nil) async throws -> Data {
+        guard requestsEnabled else { throw RevolutAPIError.providerUnavailable }
         guard let url = URL(string: Self.apiOrigin + path) else { throw RevolutAPIError.invalidProviderResponse }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -354,6 +400,8 @@ struct RevolutAPI {
             (data, response) = try await send(request)
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as RevolutAPIError {
+            throw error
         } catch {
             throw RevolutAPIError.providerUnavailable
         }
@@ -401,10 +449,29 @@ struct RevolutAPI {
         return URLSession(configuration: configuration, delegate: RejectRedirect(), delegateQueue: nil)
     }()
 
-    private static func sendRequest(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw RevolutAPIError.invalidProviderResponse }
-        return (data, http)
+    private nonisolated static func sendRequest(_ request: URLRequest, in session: URLSession) async throws -> (Data, HTTPURLResponse) {
+        let (bytes, response) = try await session.bytes(for: request)
+        do {
+            guard let http = response as? HTTPURLResponse else { throw RevolutAPIError.invalidProviderResponse }
+            let data = try await readBody(bytes, expectedLength: response.expectedContentLength)
+            return (data, http)
+        } catch {
+            bytes.task.cancel()
+            throw error
+        }
+    }
+
+    nonisolated static func readBody<Bytes: AsyncSequence>(_ bytes: Bytes, expectedLength: Int64,
+                                                           limit: Int = maximumResponseBytes) async throws -> Data
+    where Bytes.Element == UInt8 {
+        guard expectedLength <= limit else { throw RevolutAPIError.invalidProviderResponse }
+        var data = Data()
+        if expectedLength > 0 { data.reserveCapacity(Int(expectedLength)) }
+        for try await byte in bytes {
+            guard data.count < limit else { throw RevolutAPIError.invalidProviderResponse }
+            data.append(byte)
+        }
+        return data
     }
 }
 
@@ -511,27 +578,93 @@ private struct CurrentSession: Decodable {
 private struct AccountAlias: Decodable {
     let uid: UUID
     let identificationHash: String
+    let metadata: DepositMetadata
 
     enum CodingKeys: String, CodingKey {
         case uid
         case identificationHash = "identification_hash"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        uid = try fields.decode(UUID.self, forKey: .uid)
+        identificationHash = try fields.decode(String.self, forKey: .identificationHash)
+        metadata = try DepositMetadata(from: decoder)
+    }
+}
+
+private struct DepositMetadata: Decodable {
+    private let usage: String?
+    private let holder: String?
+    let currency: String?
+    let cashAccountType: String?
+    private let credit: RevolutDeposit.CreditEvidence?
+
+    enum CodingKeys: String, CodingKey {
+        case usage, currency
+        case holder = "psu_status"
+        case cashAccountType = "cash_account_type"
+        case creditLimit = "credit_limit"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        // Omitted optional SessionAccount fields inherit the issued consent's metadata.
+        // Explicit nulls and values of the wrong type cannot establish eligibility.
+        func optionalField(_ key: CodingKeys) -> String? {
+            guard fields.contains(key) else { return nil }
+            return (try? fields.decode(String.self, forKey: key)) ?? ""
+        }
+        usage = optionalField(.usage)
+        holder = optionalField(.holder)?.lowercased()
+        currency = optionalField(.currency)
+        cashAccountType = optionalField(.cashAccountType)
+        if !fields.contains(.creditLimit) {
+            credit = .notReported
+        } else if let limit = try? fields.decode(BalanceResponse.Amount.self, forKey: .creditLimit),
+                  limit.currency == "EUR", limit.amount.utf8.count <= 64,
+                  limit.amount.range(of: #"\A0+(?:\.0+)?\z"#, options: .regularExpression) != nil {
+            credit = .explicitZeroEUR
+        } else {
+            credit = nil
+        }
+    }
+
+    var euroDeposit: RevolutDeposit? {
+        guard usage == "PRIV", holder == nil || holder == "account holder", let currency, ["EUR", "XXX"].contains(currency),
+              let kind = cashAccountType.flatMap(RevolutDeposit.Kind.init(rawValue:)), let credit else { return nil }
+        return RevolutDeposit(kind: kind, resourceCurrency: currency, creditEvidence: credit)
+    }
+
+    func permits(_ linked: RevolutDeposit) -> Bool {
+        credit != nil && (holder == nil || holder == "account holder") && (usage == nil || usage == "PRIV") &&
+            (currency == nil || currency == linked.resourceCurrency) &&
+            (cashAccountType == nil || cashAccountType == linked.kind.rawValue)
     }
 }
 
 private struct IssuedAccount: Decodable {
     let uid: UUID?
     let identificationHash: String?
-    let currency: String
-    let usage: String?
-    private let reportedAccountType: String
+    let metadata: DepositMetadata
     let accountID: AccountID?
     let product: String?
 
+    var euroDeposit: RevolutDeposit? { metadata.euroDeposit }
+
     enum CodingKeys: String, CodingKey {
-        case uid, currency, usage, product
+        case uid, product
         case identificationHash = "identification_hash"
-        case reportedAccountType = "cash_account_type"
         case accountID = "account_id"
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        uid = try fields.decodeIfPresent(UUID.self, forKey: .uid)
+        identificationHash = try fields.decodeIfPresent(String.self, forKey: .identificationHash)
+        accountID = try fields.decodeIfPresent(AccountID.self, forKey: .accountID)
+        product = try fields.decodeIfPresent(String.self, forKey: .product)
+        metadata = try DepositMetadata(from: decoder)
     }
 
     struct AccountID: Decodable {
@@ -541,17 +674,8 @@ private struct IssuedAccount: Decodable {
         struct OtherID: Decodable { let identification: String }
     }
 
-    var cashAccountType: String { reportedAccountType.trimmingCharacters(in: .whitespacesAndNewlines) }
-
     private var typeLabel: String {
-        switch cashAccountType {
-        case "CACC": "Current account"
-        case "SVGS": "Savings account"
-        case "CARD": "Card account"
-        case "CASH": "Cash account"
-        case "LOAN": "Loan account"
-        default: "Other account"
-        }
+        metadata.cashAccountType == "SVGS" ? "Savings account" : "Current account"
     }
 
     func label(for requestedCurrency: String) -> String {
@@ -567,7 +691,7 @@ private struct IssuedAccount: Decodable {
                 .trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)
             if !safeProduct.isEmpty { parts.append(String(safeProduct)) }
         }
-        parts.append(currency == "XXX" ? "\(requestedCurrency) (multi-currency)" : requestedCurrency)
+        parts.append(metadata.currency == "XXX" ? "\(requestedCurrency) (multi-currency)" : requestedCurrency)
         return parts.joined(separator: " / ")
     }
 }
@@ -578,10 +702,19 @@ private struct BalanceResponse: Decodable {
     struct BankBalance: Decodable {
         let type: String
         let balanceAmount: Amount
+        let referenceDate: String?
 
         enum CodingKeys: String, CodingKey {
             case type = "balance_type"
             case balanceAmount = "balance_amount"
+            case referenceDate = "reference_date"
+        }
+
+        func applies(on date: Date) -> Bool {
+            guard let referenceDate else { return true }
+            guard let zone = TimeZone(identifier: "Asia/Nicosia") else { return false }
+            let day = Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
+            return referenceDate == date.formatted(day)
         }
     }
 

@@ -85,6 +85,7 @@ struct GoalLifecycleService {
         removesAllocations: Bool,
         mutation: () -> Void
     ) throws {
+        if removesAllocations { try goal.requireReleasedBankAllocations() }
         guard !CashFlowLedger.projected(in: modelContext).goalHasUnsettledCashFlow(goal.id) else {
             throw GoalCompletionSettlementError.unsettledCashFlow
         }

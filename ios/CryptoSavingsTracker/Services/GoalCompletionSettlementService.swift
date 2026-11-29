@@ -14,11 +14,14 @@ enum GoalCompletionSettlementError: Error, Equatable {
     case allocationsChanged(UUID)
     case duplicateGoal(UUID)
     case unsettledCashFlow
+    case bankAllocation
 }
 
 extension GoalCompletionSettlementError: LocalizedError {
     var errorDescription: String? {
         switch self {
+        case .bankAllocation:
+            return "Review and release this goal's Revolut allocation before changing its status."
         case .invalidGoalState:
             return "This goal can no longer be finished from its current state."
         case .alreadySettled:
@@ -227,6 +230,7 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
         for goal: Goal,
         origin: GoalCompletionSettlementOrigin
     ) throws -> GoalCompletionSettlementPlan {
+        try goal.requireReleasedBankAllocations()
         let ledger = CashFlowLedger.projected(in: modelContext)
         guard !ledger.goalHasUnsettledCashFlow(goal.id) else {
             throw GoalCompletionSettlementError.unsettledCashFlow

@@ -72,8 +72,8 @@ class AssetViewModel: ObservableObject, ErrorAwareViewModel {
         self.asset = asset
         self.tatumService = tatumService
         self.modelContext = modelContext
-        self.manualBalance = asset.manualBalance
-        self.totalBalance = asset.manualBalance
+        self.manualBalance = asset.isRevolutBacked ? 0 : asset.manualBalance
+        self.totalBalance = asset.isRevolutBacked ? (asset.confirmedBalanceAmount ?? 0) : asset.manualBalance
     }
     
     func retry() async {
@@ -85,6 +85,28 @@ class AssetViewModel: ObservableObject, ErrorAwareViewModel {
         balanceError = nil
         balanceState = .loading
         viewState = .loading
+
+        if asset.isRevolutBacked {
+            await RevolutAssetBalances.shared.reload(assetID: asset.id)
+            manualBalance = 0
+            onChainBalance = 0
+            isLoadingBalance = false
+            lastBalanceUpdate = RevolutAssetBalances.shared.observedAt(for: asset.id)
+            if let amount = asset.confirmedBalanceAmount, let date = lastBalanceUpdate {
+                totalBalance = amount
+                balanceState = .loaded(balance: amount, isCached: true, lastUpdated: date)
+                viewState = .loaded
+                lastSuccessfulLoad = date
+            } else {
+                totalBalance = 0
+                let message = "The current Revolut balance is unavailable."
+                balanceError = message
+                let last = RevolutAssetBalances.shared.lastAmount(for: asset.id).map { NSDecimalNumber(decimal: $0).doubleValue }
+                balanceState = .error(message: message, cachedBalance: last, lastUpdated: lastBalanceUpdate)
+                viewState = .degraded(message)
+            }
+            return
+        }
         
         // Update manual balance
         manualBalance = asset.manualBalance
@@ -257,6 +279,10 @@ class AssetViewModel: ObservableObject, ErrorAwareViewModel {
     
     // Static method for one-off calculations without creating a ViewModel
     static func getCurrentAmount(for asset: Asset) async -> Double {
+        if asset.isRevolutBacked {
+            await RevolutAssetBalances.shared.reload(assetID: asset.id)
+            return asset.confirmedBalanceAmount ?? 0
+        }
         var total = asset.manualBalance
         
         if let address = asset.address, let chainId = asset.chainId, !address.isEmpty {

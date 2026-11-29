@@ -106,8 +106,9 @@ struct TransactionHistoryView: View {
         return transactions
     }
     
-    private var totalBalance: Double { asset.isCrypto ? asset.currentAmount : asset.manualBalance }
+    private var totalBalance: Double { asset.currentAmount }
     private var trackedBalanceIsKnown: Bool {
+        if asset.isRevolutBacked { return asset.confirmedBalanceAmount != nil }
         guard let chain = asset.chainId, !chain.isEmpty, let address = asset.address, !address.isEmpty else {
             return asset.isManuallyTracked
         }
@@ -138,6 +139,7 @@ struct TransactionHistoryView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .searchable(text: $searchText, prompt: "Search transactions")
+        // NAV-MOD: MOD-01
         .sheet(isPresented: $showingAddTransaction) {
             AddTransactionView(asset: asset)
         }
@@ -157,13 +159,15 @@ struct TransactionHistoryView: View {
                 }
             }
             ToolbarItem(placement: .primaryAction) {
-                Button {
-                    showingAddTransaction = true
-                } label: {
-                    Label("Add Transaction", systemImage: "plus")
+                if !asset.isRevolutBacked {
+                    Button {
+                        showingAddTransaction = true
+                    } label: {
+                        Label("Add Transaction", systemImage: "plus")
+                    }
+                    .labelStyle(.iconOnly)
+                    .accessibilityIdentifier("historyAddTransaction")
                 }
-                .labelStyle(.iconOnly)
-                .accessibilityIdentifier("historyAddTransaction")
             }
         }
         .alert(
@@ -293,7 +297,7 @@ struct TransactionHistoryView: View {
             ForEach(filteredTransactions) { transaction in
                 HStack {
                     TransactionRow(transaction: transaction, currency: asset.currency)
-                    if CashFlowService.isEligibleMovement(transaction, positive: transaction.amount > 0) {
+                    if !asset.isRevolutBacked, CashFlowService.isEligibleMovement(transaction, positive: transaction.amount > 0) {
                         Menu("Cash actions", systemImage: "ellipsis.circle") {
                             if transaction.amount > 0 {
                                 Button("Allocate salary") {
@@ -313,7 +317,7 @@ struct TransactionHistoryView: View {
                 }
                 .listRowBackground(DesignSystemColors.card(colorScheme))
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    if transaction.source == .manual {
+                    if !asset.isRevolutBacked, transaction.source == .manual {
                         Button(role: .destructive) {
                             deleteTransaction(transaction)
                         } label: {

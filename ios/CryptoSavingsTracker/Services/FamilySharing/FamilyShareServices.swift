@@ -2728,7 +2728,7 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject {
                 goalID: goal.id,
                 currency: goal.currency,
                 targetAmount: Decimal(goal.targetAmount),
-                allocations: goal.allocationBreakdown.map { allocation in
+                allocations: goal.allocationBreakdown.filter { !$0.asset.isRevolutBacked }.map { allocation in
                     AllocationInput(assetCurrency: allocation.asset.currency, allocatedAmount: Decimal(allocation.amount))
                 }
             )
@@ -3216,7 +3216,7 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject {
             guard (goal.allocations ?? []).allSatisfy({ $0.asset != nil }) else {
                 throw FamilyShareProjectionBuildError.orphanedAllocation(goal.id)
             }
-            var allocations = goal.allocationBreakdown.map { allocation in
+            var allocations = goal.allocationBreakdown.filter { !$0.asset.isRevolutBacked }.map { allocation in
                 AllocationInput(assetCurrency: allocation.asset.currency, allocatedAmount: Decimal(allocation.amount))
             }
             allocations.sort {

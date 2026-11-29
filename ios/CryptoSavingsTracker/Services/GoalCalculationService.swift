@@ -15,6 +15,8 @@ struct GoalFinancialInputEvidence: Equatable, Sendable {
         let consumedAmount: UInt64
         let authoritativeAmount: UInt64
         let balanceCache: BalanceCacheSnapshotEvidence?
+        var bankObservedAt: Date? = nil
+        var fundedCents: Int64? = nil
     }
 
     struct ExchangeRate: Equatable, Sendable {
@@ -118,6 +120,12 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
                 balanceCacheEvidence(for: asset) == balance.balanceCache
             else {
                 return false
+            }
+            if asset.isRevolutBacked || balance.bankObservedAt != nil {
+                guard asset.isRevolutBacked,
+                      let observedAt = balance.bankObservedAt, let funded = balance.fundedCents,
+                      RevolutAssetBalances.shared.observedAt(for: asset.id) == observedAt,
+                      asset.revolutFundingProjection?.funded[goal.id] == funded else { return false }
             }
         }
 
@@ -243,6 +251,7 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
     nonisolated static func getManualTotal(for goal: Goal) -> Double {
         return (goal.allocations ?? []).reduce(0) { result, allocation in
             guard let asset = allocation.asset else { return result }
+            if asset.isRevolutBacked { return result }
             let allocatedPortion = min(max(0, allocation.amountValue), asset.manualBalance)
             return result + allocatedPortion
         }
@@ -319,6 +328,11 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
     
     /// Get allocated value from a specific asset to a goal
     @MainActor static func getAllocatedValue(from asset: Asset, to goal: Goal) async -> Double {
+        if asset.isRevolutBacked {
+            guard asset.currency.uppercased() == goal.currency.uppercased() else { return 0 }
+            await RevolutAssetBalances.shared.reload(assetID: asset.id)
+            return asset.getAllocatedValue(for: goal, totalAssetValue: 0)
+        }
         guard let allocation = (goal.allocations ?? []).first(where: { $0.asset?.id == asset.id }) else {
             return 0.0
         }

@@ -281,6 +281,7 @@ private enum DashboardPrimaryAction {
     case createGoal
     case addAsset(Goal)
     case recordContribution(Asset)
+    case allocate(Asset)
 
     var title: String {
         switch self {
@@ -290,6 +291,8 @@ private enum DashboardPrimaryAction {
             return "Add Asset"
         case .recordContribution:
             return "Record Contribution"
+        case .allocate:
+            return "Allocate"
         }
     }
 
@@ -301,6 +304,8 @@ private enum DashboardPrimaryAction {
             return "plus.circle.fill"
         case .recordContribution:
             return "arrow.down.circle.fill"
+        case .allocate:
+            return "arrow.left.arrow.right.circle"
         }
     }
 
@@ -312,6 +317,8 @@ private enum DashboardPrimaryAction {
             return "Add the first asset for \(goal.name) to begin tracking real progress."
         case .recordContribution(let asset):
             return "Record a contribution for \(asset.currency) to update your dashboard activity."
+        case .allocate(let asset):
+            return "Allocate the available \(asset.currency) to your goals."
         }
     }
 }
@@ -404,9 +411,10 @@ struct DashboardView: View {
             return .addAsset(goalWithoutAssets)
         }
 
-        if let firstAsset = assets.first {
+        if let firstAsset = assets.first(where: { !$0.isRevolutBacked }) {
             return .recordContribution(firstAsset)
         }
+        if let bank = assets.first { return .allocate(bank) }
 
         return .addAsset(firstGoal)
     }
@@ -663,6 +671,7 @@ struct DashboardView: View {
 private struct DashboardActionStrip: View {
     let primaryAction: DashboardPrimaryAction
     @Environment(\.colorScheme) private var colorScheme
+    @State private var addingAssetFor: Goal?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -688,6 +697,8 @@ private struct DashboardActionStrip: View {
         .designSystemCard()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("portfolioQuickActions")
+        // NAV-MOD: MOD-01
+        .sheet(item: $addingAssetFor) { goal in AddAssetView(goal: goal) }
     }
 
     @ViewBuilder
@@ -709,9 +720,11 @@ private struct DashboardActionStrip: View {
         case .createGoal:
             NavigationLink(destination: AddGoalView()) { actionLabel() }
         case .addAsset(let goal):
-            NavigationLink(destination: AddAssetView(goal: goal)) { actionLabel() }
+            Button { addingAssetFor = goal } label: { actionLabel() }
         case .recordContribution(let asset):
             NavigationLink(destination: AddTransactionView(asset: asset)) { actionLabel() }
+        case .allocate(let asset):
+            NavigationLink(destination: AssetSharingView(asset: asset)) { actionLabel() }
         }
     }
 

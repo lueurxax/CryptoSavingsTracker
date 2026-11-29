@@ -65,6 +65,12 @@ final class Goal {
 
     // MARK: - Computed Properties
 
+    func requireReleasedBankAllocations() throws {
+        if (allocations ?? []).contains(where: { $0.asset?.isRevolutBacked == true && $0.amountValue > 0 }) {
+            throw GoalCompletionSettlementError.bankAllocation
+        }
+    }
+
     var lifecycleStatus: GoalLifecycleStatus {
         get { GoalLifecycleStatus(rawValue: lifecycleStatusRawValue) ?? .active }
         set { lifecycleStatusRawValue = newValue.rawValue }
@@ -77,6 +83,7 @@ final class Goal {
     
     var manualTotal: Double {
         allocationBreakdown.reduce(0) { result, allocation in
+            guard !allocation.asset.isRevolutBacked else { return result }
             let allocatedPortion = min(max(0, allocation.amount), allocation.asset.manualBalance)
             return result + allocatedPortion
         }
@@ -224,6 +231,7 @@ final class Goal {
     
     /// Get the allocated value from a specific asset (capped by asset total)
     func getAllocatedValue(from asset: Asset, totalAssetValue: Double) -> Double {
+        if asset.isRevolutBacked { return asset.getAllocatedValue(for: self, totalAssetValue: totalAssetValue) }
         let amount = getAllocationAmount(from: asset)
         return min(amount, totalAssetValue)
     }

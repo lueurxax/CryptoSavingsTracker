@@ -240,6 +240,7 @@ struct CashFlowLedger {
             .filter { !$0.affectedAssetIDs.isDisjoint(with: revision.affectedAssetIDs) }
             .map(\.revisionID)
         for asset in assets where revision.affectedAssetIDs.contains(asset.id) {
+            guard !asset.isRevolutBacked else { throw CashFlowLedgerError.invalidRevision }
             if let balance = Self.rawBalance(for: asset) { recorded.observedAssetBalances[asset.id] = balance }
         }
         let after = Self.project(before.versions + [recorded], assets: assets, goals: goals)
@@ -299,6 +300,7 @@ struct CashFlowLedger {
     }
 
     fileprivate static func rawBalance(for asset: Asset) -> Decimal? {
+        guard !asset.isRevolutBacked else { return nil }
         var total = asset.storedManualBalance
         if let chainID = asset.chainId, let address = asset.address, !chainID.isEmpty, !address.isEmpty {
             let key = BalanceCacheManager.balanceCacheKey(chainId: chainID, address: address, symbol: asset.currency)

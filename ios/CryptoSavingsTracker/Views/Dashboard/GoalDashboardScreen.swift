@@ -53,7 +53,7 @@ struct GoalDashboardScreen: View {
     private var telemetryTracker: NavigationTelemetryTracker { DIContainer.shared.navigationTelemetryTracker }
     private var primaryCtaTrackingFingerprint: String? {
         guard let next = sceneModel?.nextAction else { return nil }
-        return "\(next.resolverState.rawValue)|\(next.primaryCta.id)"
+        return "\(next.resolverState.rawValue)|\(primaryCTA(for: next).id)"
     }
     private var sceneTransitionAnimation: Animation? {
         accessibilityReduceMotion ? nil : .easeOut(duration: 0.22)
@@ -92,7 +92,7 @@ struct GoalDashboardScreen: View {
                 telemetryTracker.goalDashboardPrimaryCtaShown(
                     goalID: goal.id.uuidString.lowercased(),
                     resolverState: next.resolverState.rawValue,
-                    ctaID: next.primaryCta.id
+                    ctaID: primaryCTA(for: next).id
                 )
                 lastPrimaryCTAFingerprint = newFingerprint
             }
@@ -168,7 +168,7 @@ struct GoalDashboardScreen: View {
 
     private func assetPickerSheet(for intent: GoalDashboardAssetIntent) -> some View {
         NavigationStack {
-            List(goalAssets, id: \.id) { asset in
+            List(assets(for: intent), id: \.id) { asset in
                 Button {
                     dismissAndPresent(.assetAction(asset.id, intent))
                 } label: {
@@ -209,7 +209,8 @@ struct GoalDashboardScreen: View {
 
     @ViewBuilder
     private func assetIntentSheet(assetID: UUID, intent: GoalDashboardAssetIntent) -> some View {
-        if let asset = goalAssets.first(where: { $0.id == assetID }) {
+        let eligible = assets(for: intent)
+        if let asset = eligible.first(where: { $0.id == assetID }) {
             switch intent {
             case .addContribution:
                 AddTransactionView(asset: asset, suggestedGoalID: goal.id)
@@ -221,10 +222,10 @@ struct GoalDashboardScreen: View {
         } else {
             DashboardTransactionRecoverySheet(
                 goalName: goal.name,
-                hasAssets: !goalAssets.isEmpty,
-                primaryActionTitle: goalAssets.isEmpty ? "Add Asset" : "Choose Asset"
+                hasAssets: !eligible.isEmpty,
+                primaryActionTitle: eligible.isEmpty ? "Add Asset" : "Choose Asset"
             ) {
-                dismissAndPresent(goalAssets.isEmpty ? .addAsset : .pickAsset(intent))
+                dismissAndPresent(eligible.isEmpty ? .addAsset : .pickAsset(intent))
             } onDismiss: {
                 activeSheet = nil
             }
@@ -233,6 +234,23 @@ struct GoalDashboardScreen: View {
 
     private func reloadScene() {
         Task { await viewModel.load() }
+    }
+
+}
+
+extension GoalDashboardScreen {
+    private var bankSourcesOnly: Bool { !goalAssets.isEmpty && goalAssets.allSatisfy(\.isRevolutBacked) }
+
+    private func assets(for intent: GoalDashboardAssetIntent) -> [Asset] {
+        intent == .addContribution ? goalAssets.filter { !$0.isRevolutBacked } : goalAssets
+    }
+
+    private func primaryCTA(for next: NextActionSlice) -> DashboardCTA {
+        guard bankSourcesOnly, ["add_first_contribution", "add_contribution", "log_contribution"].contains(next.primaryCta.id) else {
+            return next.primaryCta
+        }
+        return DashboardCTA(id: "rebalance_allocations", title: "Allocate",
+                            copyKey: "dashboard.nextAction.overAllocated.primary", systemImage: "arrow.left.arrow.right.circle")
     }
 
     private var snapshotCard: some View {
@@ -284,7 +302,8 @@ struct GoalDashboardScreen: View {
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(copy(for: next.reasonCopyKey))
+                        let action = primaryCTA(for: next)
+                        Text(action.id == next.primaryCta.id ? copy(for: next.reasonCopyKey) : "Allocate the available balance to this goal.")
                             .font(.subheadline)
                             .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
@@ -292,11 +311,11 @@ struct GoalDashboardScreen: View {
                             telemetryTracker.goalDashboardPrimaryCtaTapped(
                                 goalID: goal.id.uuidString.lowercased(),
                                 resolverState: next.resolverState.rawValue,
-                                ctaID: next.primaryCta.id
+                                ctaID: action.id
                             )
-                            handleAction(id: next.primaryCta.id)
+                            handleAction(id: action.id)
                         } label: {
-                            Label(next.primaryCta.title, systemImage: next.primaryCta.systemImage)
+                            Label(action.title, systemImage: action.systemImage)
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(DesignSystemPrimaryButtonStyle())
@@ -518,7 +537,7 @@ struct GoalDashboardScreen: View {
                         .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 case .ready:
                     VStack(spacing: 8) {
-                        ForEach(utilities.actions, id: \.id) { action in
+                        ForEach(utilities.actions.filter { !bankSourcesOnly || $0.id != "add_contribution" }, id: \.id) { action in
                             Button {
                                 handleAction(id: action.id)
                             } label: {
@@ -670,7 +689,7 @@ struct GoalDashboardScreen: View {
     }
 
     private func openAssetFlow(_ intent: GoalDashboardAssetIntent) {
-        let assets = goalAssets
+        let assets = assets(for: intent)
         guard let firstAsset = assets.first else {
             activeSheet = .addAsset
             return

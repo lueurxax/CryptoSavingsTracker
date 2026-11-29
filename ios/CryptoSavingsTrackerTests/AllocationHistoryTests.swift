@@ -31,6 +31,91 @@ final class AllocationHistoryTests: XCTestCase {
         return try ModelContainer(for: schema, configurations: [config])
     }
 
+    func testRevolutAllocationUsesConfirmedCashAndTheWholeWriterSplit() async throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let asset = Asset(currency: "EUR")
+        asset.balanceSource = "revolut"
+        let first = Goal(name: "First", currency: "EUR", targetAmount: 500, deadline: .distantFuture)
+        let second = Goal(name: "Second", currency: "EUR", targetAmount: 500, deadline: .distantFuture)
+        context.insert(asset)
+        context.insert(first)
+        context.insert(second)
+        try context.save()
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var snapshot = RevolutCloudBalance(
+            assetID: asset.id, sourceID: UUID(), sourceLabel: "Mac", generation: UUID(), minorUnits: 65_000,
+            observedAt: now, consentExpiresAt: now.addingTimeInterval(3600), fundingQualified: true
+        )
+        var writer = true
+        let cache = RevolutAssetBalances(now: { now }, commit: { _, previous, proposed in
+            guard writer, previous == (snapshot.assignments ?? [:]) else { throw RevolutCloudBalanceError.sourceChanged }
+            snapshot.assignments = proposed
+        }, read: { _ in (snapshot, writer, false) })
+        let service = AllocationService(modelContext: context, bankBalances: cache)
+        XCTAssertNil(RevolutAllocationReceipt(asset, balances: cache))
+        await cache.reload(assetID: asset.id)
+        let receipt = try XCTUnwrap(RevolutAllocationReceipt(asset, balances: cache))
+        let otherContext = ModelContext(container)
+        let otherAsset = try XCTUnwrap(otherContext.fetch(FetchDescriptor<Asset>()).first)
+        let otherGoal = try XCTUnwrap(otherContext.fetch(FetchDescriptor<Goal>()).first { $0.id == first.id })
+        let otherReceipt = try XCTUnwrap(RevolutAllocationReceipt(otherAsset, balances: cache))
+        let interrupted = AllocationService(modelContext: context, saveChanges: { throw CocoaError(.fileWriteUnknown) },
+                                            bankBalances: cache)
+        await expectBankWriteRejected {
+            try await interrupted.updateRevolutAllocations(for: asset, newAllocations: [(first, 300), (second, 200)], receipt: receipt)
+        }
+        XCTAssertEqual(cache.assignments(for: asset.id), [first.id: 30_000, second.id: 20_000])
+        XCTAssertNil(asset.bankFundingProjection(using: cache))
+        try await service.restoreRevolutAllocations(for: asset)
+        XCTAssertEqual(asset.bankFundingProjection(using: cache)?.free, 15_000)
+        XCTAssertThrowsError(try service.updateAllocations(for: asset, newAllocations: [(first, 400)]))
+        await expectBankWriteRejected {
+            try await AllocationService(modelContext: otherContext, bankBalances: cache)
+                .updateRevolutAllocations(for: otherAsset, newAllocations: [(otherGoal, 400)], receipt: otherReceipt)
+        }
+        let updated = try XCTUnwrap(RevolutAllocationReceipt(asset, balances: cache))
+        await expectBankWriteRejected {
+            try await service.updateRevolutAllocations(for: asset, newAllocations: [(first, 400), (second, 400)], receipt: updated)
+        }
+        await expectBankWriteRejected {
+            try await service.updateRevolutAllocations(for: asset, newAllocations: [(first, 300.001)], receipt: updated)
+        }
+        let historyCount = try context.fetchCount(FetchDescriptor<AllocationHistory>())
+        snapshot = RevolutCloudBalance(
+            assetID: asset.id, sourceID: snapshot.sourceID, sourceLabel: "Mac", generation: snapshot.generation, minorUnits: 45_000,
+            observedAt: now, consentExpiresAt: snapshot.consentExpiresAt, fundingQualified: true
+        )
+        snapshot.assignments = [first.id: 30_000, second.id: 20_000]
+        writer = false
+        await cache.reload(assetID: asset.id)
+        XCTAssertEqual(asset.bankFundingProjection(using: cache)?.funded,
+                       [first.id: 27_000, second.id: 18_000])
+        XCTAssertNil(RevolutAllocationReceipt(asset, balances: cache))
+        await expectBankWriteRejected {
+            try await service.updateRevolutAllocations(for: asset, newAllocations: [(first, 400)], receipt: updated)
+        }
+        snapshot = RevolutCloudBalance(
+            assetID: asset.id, sourceID: snapshot.sourceID, sourceLabel: "Mac", generation: snapshot.generation,
+            minorUnits: 45_000, observedAt: now.addingTimeInterval(-RevolutAssetBalances.freshness),
+            consentExpiresAt: snapshot.consentExpiresAt, fundingQualified: true, assignments: snapshot.assignments
+        )
+        await cache.reload(assetID: asset.id)
+        XCTAssertNil(asset.bankFundingProjection(using: cache))
+        XCTAssertEqual(cache.lastAmount(for: asset.id), 450)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Transaction>()), 0)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<AllocationHistory>()), historyCount)
+    }
+
+    private func expectBankWriteRejected(_ operation: () async throws -> Void,
+                                         file: StaticString = #filePath, line: UInt = #line) async {
+        do {
+            try await operation()
+            XCTFail("The write unexpectedly succeeded", file: file, line: line)
+        } catch {}
+    }
+
     func testUpdateAllocationsRecordsHistoryOnlyOnChange() throws {
         let container = try makeContainer()
         let context = container.mainContext

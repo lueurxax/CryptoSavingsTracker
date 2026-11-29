@@ -1,9 +1,17 @@
 import Foundation
 import Security
 
+enum RevolutRuntime {
+    static var isIsolated: Bool {
+        PersistenceRuntimeEnvironment.current().isTestRun || !BootstrapLaunchContext.current().runsProductionFeatures
+    }
+}
+
 struct RevolutCredential: Codable, Sendable {
     let appID: UUID
     let pem: Data
+    var cloudOwner: String?
+    var importID: UUID?
 
     private static let maximumFileSize = 32_768
 
@@ -150,11 +158,35 @@ private struct DERReader {
     }
 }
 
-enum RevolutLocalStore {
+@MainActor
+protocol RevolutStoring {
+    static func exists(_ item: RevolutLocalStore.Item) throws -> Bool
+    static func load<T: Decodable>(_ type: T.Type, for item: RevolutLocalStore.Item) throws -> T?
+    static func save<T: Encodable>(_ value: T, for item: RevolutLocalStore.Item) throws
+    static func remove(_ item: RevolutLocalStore.Item) throws
+}
+
+extension RevolutStoring {
+    static func removeUnusedCredential() throws {
+        guard RevolutAssetBalanceFlow.canChangeCredential(in: self),
+              try !exists(.link), try !exists(.pendingSession) else { throw RevolutCredentialError.connectionInUse }
+        try remove(.credential)
+    }
+}
+
+enum RevolutLocalStore: RevolutStoring {
     enum Item: String {
         case credential
         case link
         case sourceDevice
+        case pendingSession
+    }
+
+    static func exists(_ item: Item) throws -> Bool {
+        let status = SecItemCopyMatching(query(for: item) as CFDictionary, nil)
+        if status == errSecItemNotFound { return false }
+        guard status == errSecSuccess else { throw RevolutCredentialError.storageUnavailable }
+        return true
     }
 
     static func load<T: Decodable>(_ type: T.Type, for item: Item) throws -> T? {
@@ -200,7 +232,8 @@ enum RevolutLocalStore {
     private static func query(for item: Item) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.cryptosavingstracker.revolut",
+            kSecAttrService as String: RevolutRuntime.isIsolated
+                ? "com.cryptosavingstracker.revolut.tests" : "com.cryptosavingstracker.revolut",
             kSecAttrAccount as String: item.rawValue,
             kSecAttrSynchronizable as String: false
         ]
@@ -219,6 +252,7 @@ enum RevolutCredentialError: LocalizedError {
     case cannotSign
     case invalidStoredData
     case storageUnavailable
+    case connectionInUse
 
     var errorDescription: String? {
         switch self {
@@ -229,6 +263,7 @@ enum RevolutCredentialError: LocalizedError {
         case .cannotSign: "The private key could not sign the Revolut request."
         case .invalidStoredData: "The stored Revolut connection could not be read."
         case .storageUnavailable: "The device Keychain is unavailable."
+        case .connectionInUse: "Disconnect Revolut before removing its key."
         }
     }
 }

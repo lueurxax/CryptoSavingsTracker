@@ -614,62 +614,66 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["BTC"].waitForExistence(timeout: 5))
     }
     
-    @MainActor
-    func testRevolutBalanceOpensFromAnEURAsset() throws {
-        relaunch(extraArguments: ["UITEST_SEED_GOALS"])
-        let goalRow = app.buttons["goalRow-UI Goal Seed"]
-        XCTAssertTrue(goalRow.waitForExistence(timeout: 5))
-        goalRow.tap()
-        addTestAsset(currency: "EUR")
-        expandAssetRow(for: "EUR")
-
-        let revolut = app.buttons["revolutBalanceButton"]
-        XCTAssertTrue(revolut.waitForExistence(timeout: 5))
-        tapForce(revolut)
-        selectRevolutSourceDeviceAndCheckKeyImport()
-    }
-
     #if os(iOS)
     @MainActor
-    func testAddingAnEURAssetCanOpenRevolutKeyImport() {
+    func testEditEURAssetOffersRevolutAlongsideManualSource() {
+        openNewEURAsset()
+        tapForce(app.buttons["saveAssetButton"])
+        expandAssetRow(for: "EUR")
+        let edit = app.buttons["editAssetButton"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        tapForce(edit)
+        XCTAssertTrue(app.navigationBars["Edit Asset"].waitForExistence(timeout: 5))
+        let source = app.buttons["Revolut"].firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        tapForce(source)
+        let importKey = app.buttons["revolut.connection.import"]
+        XCTAssertTrue(importKey.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["saveAssetButton"].isEnabled)
+        tapForce(app.buttons["Manual"].firstMatch)
+        let save = app.buttons["saveAssetButton"]
+        XCTAssertTrue(save.isEnabled)
+        tapForce(save)
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "assetRow-EUR").count, 1)
+        XCTAssertTrue(app.buttons["manageAllocationButton"].exists)
+    }
+
+    @MainActor
+    func testNewEURAssetImportsRevolutKeyBeforeSavingAndCancelsCleanly() {
+        openNewEURAsset()
+        tapForce(app.buttons["Revolut"].firstMatch)
+        let importKey = app.buttons["revolut.connection.import"]
+        XCTAssertTrue(importKey.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["saveAssetButton"].isEnabled)
+        tapForce(importKey)
+        let pickerCancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(pickerCancel.waitForExistence(timeout: 8))
+        tapForce(pickerCancel)
+        XCTAssertTrue(importKey.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["The file could not be opened. Choose the PEM file again."].exists)
+        tapForce(app.navigationBars.buttons["Cancel"].firstMatch)
+        XCTAssertTrue(app.buttons["addAssetButton"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["assetRow-EUR"].exists)
+    }
+
+    @MainActor
+    private func openNewEURAsset() {
         relaunch(extraArguments: ["UITEST_SEED_GOALS", "UITEST_SEED_PUBLIC_CURRENCY_CATALOG"])
         let goal = app.buttons["goalRow-UI Goal Seed"]
         XCTAssertTrue(goal.waitForExistence(timeout: 5))
-        goal.tap()
-        let addAsset = app.buttons["addAssetButton"]
-        XCTAssertTrue(addAsset.waitForExistence(timeout: 5))
-        tapForce(addAsset)
-
-        let fiat = app.buttons["Fiat"].firstMatch
-        XCTAssertTrue(fiat.waitForExistence(timeout: 5))
-        fiat.tap()
-        setAssetCurrency("EUR")
-
-        let connect = app.switches["newAsset.connectRevolut"]
-        XCTAssertTrue(connect.waitForExistence(timeout: 5))
-        connect.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertEqual(connect.value as? String, "1")
-        let save = app.buttons["saveAssetButton"]
-        XCTAssertEqual(save.label, "Save & Connect Revolut")
-        tapForce(save)
-
-        selectRevolutSourceDeviceAndCheckKeyImport()
-        XCTAssertFalse(save.exists)
-        app.buttons["Done"].tap()
-        let asset = app.buttons["assetRow-EUR"]
-        XCTAssertTrue(asset.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons.matching(identifier: "assetRow-EUR").count, 1)
+        tapForce(goal)
+        let add = app.buttons["addAssetButton"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        tapForce(add)
+        tapForce(app.buttons["Fiat"].firstMatch)
+        tapForce(app.buttons["assetCurrencyButton"])
+        let eur = app.buttons["currencyCell-EUR"].firstMatch
+        XCTAssertTrue(eur.waitForExistence(timeout: 5))
+        tapForce(eur)
+        XCTAssertTrue(eur.waitForNonExistence(timeout: 5))
     }
     #endif
-
-    private func selectRevolutSourceDeviceAndCheckKeyImport() {
-        let useThisDevice = app.buttons["revolut.connection.useThisDevice"]
-        let importKey = app.buttons["revolut.connection.import"]
-        XCTAssertTrue(useThisDevice.waitForExistence(timeout: 8))
-        XCTAssertFalse(importKey.exists)
-        tapForce(useThisDevice)
-        XCTAssertTrue(importKey.waitForExistence(timeout: 8))
-    }
 
     @MainActor
     func testAddTransactionToAsset() throws {

@@ -323,9 +323,6 @@ private struct ActiveGoalDetailContent: View {
     @Query private var allAssets: [Asset]
     @Query(sort: \Transaction.date, order: .reverse) private var allTransactions: [Transaction]
     @State private var showingAddAsset = false
-    #if os(macOS)
-    @State private var revolutSetupAsset: Asset?
-    #endif
     @State private var cashRoute: CashFlowRoute?
     @State private var paymentAsset: Asset?
     @State private var historyAsset: Asset?
@@ -493,7 +490,7 @@ private struct ActiveGoalDetailContent: View {
         }
     }
 
-    private func transactionsSection(transactions: [Transaction], hasAssets: Bool) -> some View {
+    private func transactionsSection(transactions: [Transaction], hasAssets: Bool, canAdd: Bool) -> some View {
         Section("Transactions") {
             if transactions.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
@@ -515,11 +512,13 @@ private struct ActiveGoalDetailContent: View {
                     transactionRow(transaction)
                         .goalDetailRowSurface(colorScheme)
                 }
-                Button { presentAddTransaction() } label: {
-                    Label("Add Transaction", systemImage: "plus.circle")
+                if canAdd {
+                    Button { presentAddTransaction() } label: {
+                        Label("Add Transaction", systemImage: "plus.circle")
+                    }
+                    .accessibilityIdentifier("goalDetailAddTransactionButton")
+                    .goalDetailRowSurface(colorScheme)
                 }
-                .accessibilityIdentifier("goalDetailAddTransactionButton")
-                .goalDetailRowSurface(colorScheme)
             }
         }
     }
@@ -564,37 +563,30 @@ private struct ActiveGoalDetailContent: View {
             }
         )
     }
+}
 
+extension ActiveGoalDetailContent {
     private var detailWithSheets: some View {
         refreshingDetail
-        #if os(macOS)
-            // NAV-MOD: MOD-01
-            .popover(isPresented: $showingAddAsset) {
-                AddAssetView(goal: goal) { asset in
-                    showingAddAsset = false
-                    revolutSetupAsset = asset
-                }
-                .frame(minWidth: 400, minHeight: 300)
-            }
-            // NAV-MOD: MOD-01
-            .sheet(item: $revolutSetupAsset) { asset in
-                RevolutBalanceSourceView(assetID: asset.id)
-            }
-        #else
             // NAV-MOD: MOD-01
             .sheet(isPresented: $showingAddAsset) {
                 AddAssetView(goal: goal)
+                #if os(iOS)
                     .presentationDetents([.large])
+                #endif
             }
-        #endif
             .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
                 Task { await loadBalances() }
             }
+            // NAV-MOD: MOD-01
             .sheet(isPresented: $showsCashHistory) { CashOperationHistorySheet() }
+            // NAV-MOD: MOD-01
             .sheet(item: $cashRoute) { CashFlowSheet(route: $0).environment(\.modelContext, modelContext) }
+            // NAV-MOD: MOD-01
             .sheet(item: $paymentAsset) {
                 CashPaymentProtectionSheet(asset: $0, goal: goal)
             }
+            // NAV-MOD: MOD-01
             .sheet(item: $historyAsset) { asset in
                 TransactionHistorySheet(asset: asset)
             }
@@ -608,7 +600,7 @@ private struct ActiveGoalDetailContent: View {
             // NAV-MOD: MOD-01
             .sheet(isPresented: $showingTransactionAssetPicker) {
                 GoalTransactionAssetPicker(
-                    assets: goalAssets,
+                    assets: goalAssets.filter { !$0.isRevolutBacked },
                     onSelect: selectTransactionAsset,
                     onCancel: { showingTransactionAssetPicker = false }
                 )
@@ -675,7 +667,10 @@ private struct ActiveGoalDetailContent: View {
                 .goalDetailRowSurface(colorScheme)
             }
             activeAssetsSection(assets: assets, ledger: ledger)
-            transactionsSection(transactions: transactions, hasAssets: !assets.isEmpty)
+            let canAddTransaction = assets.isEmpty || assets.contains(where: { !$0.isRevolutBacked })
+            if !transactions.isEmpty || canAddTransaction {
+                transactionsSection(transactions: transactions, hasAssets: !assets.isEmpty, canAdd: canAddTransaction)
+            }
             if let description = goal.goalDescription, !description.isEmpty { descriptionSection }
             if let linkString = goal.link, !linkString.isEmpty { linkSection }
         }
@@ -780,11 +775,12 @@ private struct ActiveGoalDetailContent: View {
     }
 
     private func presentAddTransaction() {
-        switch goalAssets.count {
+        let eligible = goalAssets.filter { !$0.isRevolutBacked }
+        switch eligible.count {
         case 0:
             showingAddAsset = true
         case 1:
-            selectedAssetForAddTransaction = goalAssets[0]
+            selectedAssetForAddTransaction = eligible[0]
         default:
             showingTransactionAssetPicker = true
         }

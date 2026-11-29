@@ -849,6 +849,7 @@ final class LocalBridgeImportApplyService {
                     logicalMatches: indexes.assetList.filter { assetLogicalKey($0) == assetLogicalKey(snapshot) },
                     id: \Asset.id
                 )
+                try RevolutLinkedAssetGuard.requireDisconnected([asset])
                 context.delete(asset)
                 keptAssetIDs.insert(asset.id)
                 continue
@@ -866,6 +867,8 @@ final class LocalBridgeImportApplyService {
             if match.isInsert {
                 context.insert(asset)
                 asset.id = snapshot.id
+            } else if asset.currency != snapshot.currency || asset.address != snapshot.address || asset.chainId != snapshot.chainId {
+                try RevolutLinkedAssetGuard.requireDisconnected([asset])
             }
             asset.currency = snapshot.currency
             asset.address = snapshot.address

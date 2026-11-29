@@ -55,6 +55,9 @@ struct GoalBalanceCalculator {
         let address: String?
         let chainId: String?
         let amountValue: Double
+        let bankBacked: Bool
+        let fundedCents: Int64?
+        let bankObservedAt: Date?
     }
 
     /// Calculate the current total balance allocated to `goal`, converting each asset's
@@ -67,17 +70,24 @@ struct GoalBalanceCalculator {
     func calculateCurrentTotal(for goal: Goal) async -> GoalBalanceCalculation {
         let goalID = goal.id
         let goalCurrency = goal.currency
-        let snapshots: [AllocationSnapshot] = goal.allocationBreakdown.map { allocation in
+        let allocations = goal.allocationBreakdown
+        for asset in allocations.map(\.asset) where asset.isRevolutBacked {
+            await RevolutAssetBalances.shared.reload(assetID: asset.id)
+        }
+        let snapshots: [AllocationSnapshot] = allocations.map { allocation in
             let asset = allocation.asset
             let existingID = goal.allocations?.first { $0.asset?.id == asset.id }?.id
             return AllocationSnapshot(
                 allocationID: existingID ?? Self.projectedID(goalID: goalID, assetID: asset.id),
                 assetID: asset.id,
                 assetCurrency: asset.currency,
-                manualBalance: asset.manualBalance,
+                manualBalance: asset.isRevolutBacked ? (asset.confirmedBalanceAmount ?? 0) : asset.manualBalance,
                 address: asset.address,
                 chainId: asset.chainId,
-                amountValue: allocation.amount
+                amountValue: allocation.amount,
+                bankBacked: asset.isRevolutBacked,
+                fundedCents: asset.isRevolutBacked ? asset.revolutFundingProjection?.funded[goalID] : nil,
+                bankObservedAt: asset.isRevolutBacked ? RevolutAssetBalances.shared.observedAt(for: asset.id) : nil
             )
         }
 
@@ -136,6 +146,17 @@ private func contribution(
     tatumService: TatumServiceProtocol,
     exchangeRateService: ExchangeRateServiceProtocol
 ) async -> GoalBalanceContribution {
+    if snapshot.bankBacked {
+        let valid = snapshot.fundedCents != nil && snapshot.assetCurrency.uppercased() == goalCurrency.uppercased()
+        return GoalBalanceContribution(
+            balanceEvidence: .init(allocationID: snapshot.allocationID, assetID: snapshot.assetID,
+                                   consumedAmount: snapshot.manualBalance.bitPattern,
+                                   authoritativeAmount: snapshot.manualBalance.bitPattern, balanceCache: nil,
+                                   bankObservedAt: snapshot.bankObservedAt, fundedCents: snapshot.fundedCents),
+            total: valid ? RevolutFundingProjection.amount(snapshot.fundedCents ?? 0) : 0,
+            hasConversionError: !valid, exchangeRateEvidence: nil
+        )
+    }
     let balanceResult = await currentAmount(
         manualBalance: snapshot.manualBalance,
         address: snapshot.address,

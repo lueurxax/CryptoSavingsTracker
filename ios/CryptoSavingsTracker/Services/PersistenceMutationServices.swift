@@ -288,7 +288,9 @@ final class AssetMutationService: AssetMutationServiceProtocol {
         currency: String,
         address: String?,
         chainId: String?,
-        goal: Goal
+        goal: Goal,
+        id: UUID,
+        revolutBacked: Bool
     ) async throws -> Asset {
         try accessGuard.assertOwnerWritable(goal: goal)
         let trimmedAddress = address?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -346,6 +348,17 @@ final class AssetMutationService: AssetMutationServiceProtocol {
             address: canonicalAddress,
             chainId: hasAddress ? canonicalChainId : nil
         )
+        newAsset.id = id
+        if revolutBacked {
+            guard RevolutAssetLink.supports(currency: currency, isManuallyTracked: newAsset.isManuallyTracked),
+                  RevolutAssetBalances.shared.allocationRevision(for: id) != nil else {
+                throw PersistenceMutationError.validationFailed("Refresh the selected Revolut account before saving this asset.")
+            }
+            newAsset.balanceSource = "revolut"
+        }
+        guard try modelContext.fetchCount(FetchDescriptor<Asset>(predicate: #Predicate { $0.id == id })) == 0 else {
+            throw PersistenceMutationError.validationFailed("This asset has already been saved.")
+        }
         let snapshot = PersistenceAllocationGraphSnapshot(assets: [], goals: [goal])
         var createdAllocation: AssetAllocation?
         var createdHistory: AllocationHistory?
@@ -367,7 +380,7 @@ final class AssetMutationService: AssetMutationServiceProtocol {
                 snapshot.restore(in: modelContext)
             }
         ) {
-            let allocation = AssetAllocation(asset: newAsset, goal: goal, amount: newAsset.currentAmount)
+            let allocation = AssetAllocation(asset: newAsset, goal: goal, amount: revolutBacked ? 0 : newAsset.currentAmount)
             let history = AllocationHistory(asset: newAsset, goal: goal, amount: allocation.amountValue)
             createdAllocation = allocation
             createdHistory = history
@@ -388,9 +401,58 @@ final class AssetMutationService: AssetMutationServiceProtocol {
         return newAsset
     }
 
+    func validateRevolutBinding(for asset: Asset) throws {
+        try accessGuard.assertOwnerWritable(asset: asset)
+        guard RevolutAssetLink.supports(currency: asset.currency, isManuallyTracked: asset.isManuallyTracked) else {
+            throw PersistenceMutationError.validationFailed("Choose a EUR asset to link a Revolut account.")
+        }
+        guard try !CashFlowLedger(context: modelContext).read().references(assetID: asset.id) else {
+            throw PersistenceMutationError.validationFailed("This asset is already used by Cash Flow.")
+        }
+    }
+
+    func revolutBindingAssignments(for asset: Asset) throws -> [UUID: Int64] {
+        try validateRevolutBinding(for: asset)
+        var assignments: [UUID: Int64] = [:]
+        for allocation in asset.allocations ?? [] where allocation.amountValue != 0 {
+            guard let goal = allocation.goal, goal.currency.uppercased() == asset.currency.uppercased(),
+                  let cents = RevolutFundingProjection.cents(allocation.amountValue), cents > 0,
+                  assignments.updateValue(cents, forKey: goal.id) == nil else {
+                throw PersistenceMutationError.validationFailed("Check the currency and amounts assigned to this asset before linking Revolut.")
+            }
+        }
+        return assignments
+    }
+
+    func setRevolutBacked(_ enabled: Bool, for asset: Asset) async throws {
+        try accessGuard.assertOwnerWritable(asset: asset)
+        guard enabled != asset.isRevolutBacked else { return }
+        if enabled {
+            let balances = RevolutAssetBalances.shared
+            await balances.reload(assetID: asset.id)
+            guard balances.allocationRevision(for: asset.id) != nil else {
+                throw PersistenceMutationError.validationFailed("Refresh the selected Revolut account before saving this asset.")
+            }
+            guard try revolutBindingAssignments(for: asset) == (balances.assignments(for: asset.id) ?? [:]) else {
+                throw RevolutCloudBalanceError.allocationsChanged
+            }
+        } else if !RevolutAssetBalances.shared.confirmedDisconnected(assetID: asset.id) {
+            throw PersistenceMutationError.validationFailed("Disconnect the account on the source device before changing this asset.")
+        }
+        try PersistenceOperationTransaction.assertNoUnrelatedPendingChanges(in: modelContext, allowing: [asset])
+        let previous = asset.balanceSource
+        asset.balanceSource = enabled ? "revolut" : nil
+        do { try saveChanges() } catch {
+            asset.balanceSource = previous
+            throw PersistenceMutationError.saveFailed("Unable to save the balance source", underlying: error)
+        }
+        postAssetSharedGoalDataDidChange(goalIDs: (asset.allocations ?? []).compactMap { $0.goal?.id })
+    }
+
     func allocateAllUnallocated(of asset: Asset, to goal: Goal, bestKnownBalance: Double) throws {
         try accessGuard.assertOwnerWritable(asset: asset)
         try accessGuard.assertOwnerWritable(goal: goal)
+        guard !asset.isRevolutBacked else { throw AllocationError.bankSourceChanged }
         let remaining = max(0, bestKnownBalance - asset.totalAllocatedAmount)
         guard remaining > 0.0000001 else { return }
 
@@ -422,6 +484,7 @@ final class AssetMutationService: AssetMutationServiceProtocol {
     func deleteAsset(_ asset: Asset) throws {
         try accessGuard.assertOwnerWritable(asset: asset)
         try assertAssetsAreNotProtectedByExecutionEvidence([asset])
+        try RevolutLinkedAssetGuard.requireDisconnected([asset])
         let goalIDs = (asset.allocations ?? []).compactMap { $0.goal?.id }
         let snapshot = PersistenceAllocationGraphSnapshot(assets: [asset])
         let assetsToDelete: [Asset]
@@ -457,6 +520,7 @@ final class AssetMutationService: AssetMutationServiceProtocol {
             try accessGuard.assertOwnerWritable(asset: asset)
         }
         try assertAssetsAreNotProtectedByExecutionEvidence(assets)
+        try RevolutLinkedAssetGuard.requireDisconnected(assets)
         let goalIDs = assets.flatMap { ($0.allocations ?? []).compactMap { $0.goal?.id } }
         let snapshot = PersistenceAllocationGraphSnapshot(assets: assets)
         let assetsToDelete: [Asset]
