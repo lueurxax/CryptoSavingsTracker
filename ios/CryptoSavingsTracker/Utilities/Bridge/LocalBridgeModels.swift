@@ -845,7 +845,7 @@ struct SnapshotEnvelope: Codable, Equatable, Sendable {
 
     var schemaShapeIssues: [String] {
         let version = manifest.snapshotSchemaVersion
-        var issues: [String] = []
+        var issues = duplicateRecordIDIssues
         if version < 2, goals.contains(where: { $0.completionSnapshotData != nil }) {
             issues.append("Snapshot schema v1 cannot contain a goal completion snapshot payload.")
         }
@@ -854,9 +854,75 @@ struct SnapshotEnvelope: Codable, Equatable, Sendable {
         }
         if version >= BridgeCapabilityManifest.protectedPlanningSchemaVersion {
             issues.append(contentsOf: protectedDraftIssues)
+            issues.append(contentsOf: Self.protectedDraftCurrencyIssues(plans: monthlyPlans, goals: goals))
             issues.append(contentsOf: protectedHistoryIssues)
         }
+        issues.append(contentsOf: duplicateFrozenGoalIDIssues)
         return issues
+    }
+
+    var duplicateRecordIDIssues: [String] {
+        var issues = duplicateIDIssues(for: goals, entityName: "Goal", id: \.id)
+        issues.append(contentsOf: duplicateIDIssues(for: assets, entityName: "Asset", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: transactions, entityName: "Transaction", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: assetAllocations, entityName: "AssetAllocation", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: allocationHistories, entityName: "AllocationHistory", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: monthlyPlans, entityName: "MonthlyPlan", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(
+            for: monthlyExecutionRecords, entityName: "MonthlyExecutionRecord", id: \.id
+        ))
+        issues.append(contentsOf: duplicateIDIssues(for: completedExecutions, entityName: "CompletedExecution", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: executionSnapshots, entityName: "ExecutionSnapshot", id: \.id))
+        issues.append(contentsOf: duplicateIDIssues(for: completionEvents, entityName: "CompletionEvent", id: \.eventId))
+        return issues
+    }
+
+    private var duplicateFrozenGoalIDIssues: [String] {
+        var issues: [String] = []
+        for snapshot in executionSnapshots where snapshot.recordState == .active {
+            issues.append(contentsOf: duplicateIDIssues(
+                for: snapshot.goalSnapshots, entityName: "ExecutionSnapshot \(snapshot.id)",
+                id: \.goalId, idName: "frozen goal ID"
+            ))
+        }
+        for snapshot in completedExecutions where snapshot.recordState == .active {
+            issues.append(contentsOf: duplicateIDIssues(
+                for: snapshot.goalSnapshots, entityName: "CompletedExecution \(snapshot.id)",
+                id: \.goalId, idName: "frozen goal ID"
+            ))
+        }
+        return issues
+    }
+
+    private func duplicateIDIssues<Element>(
+        for elements: [Element],
+        entityName: String,
+        id: KeyPath<Element, UUID>,
+        idName: String = "ID"
+    ) -> [String] {
+        var seen = Set<UUID>()
+        var duplicates = Set<UUID>()
+        for element in elements {
+            let value = element[keyPath: id]
+            if !seen.insert(value).inserted { duplicates.insert(value) }
+        }
+        return duplicates.map(\.uuidString).sorted().map { "\(entityName) contains duplicate \(idName) \($0)." }
+    }
+
+    static func protectedDraftCurrencyIssues(
+        plans: [BridgeMonthlyPlanSnapshot],
+        goals: [BridgeGoalSnapshot]
+    ) -> [String] {
+        let currencies = Dictionary(
+            goals.lazy.filter { $0.recordState == .active }.map { ($0.id, $0.currency.uppercased()) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return plans.compactMap { row in
+            guard row.recordState == .active, row.stateRawValue == MonthlyPlan.PlanState.draft.rawValue,
+                  row.hasProtectedPlanningMetadata, let currency = currencies[row.goalId],
+                  row.currency.uppercased() != currency else { return nil }
+            return "MonthlyPlan \(row.id) does not match its goal's currency."
+        }
     }
 
     private var protectedDraftIssues: [String] {
@@ -934,9 +1000,10 @@ struct SnapshotEnvelope: Codable, Equatable, Sendable {
     }
 
     private var protectedHistoryIssues: [String] {
-        let rows = executionSnapshots.filter { $0.recordState == .active }.flatMap(\.goalSnapshots)
+        let activeSnapshots = executionSnapshots.filter { $0.recordState == .active }
+        let rows = activeSnapshots.flatMap(\.goalSnapshots)
             + completedExecutions.filter { $0.recordState == .active }.flatMap(\.goalSnapshots)
-        return rows.filter { row in
+        var issues = rows.filter { row in
             let contributions = (row.preStartContributions ?? []) + (row.contributionsAtGoalDeparture ?? [])
             return (row.protectedMonthlyMinimum.map { !$0.isFinite || $0 < 0 } ?? false)
                 || contributions.contains {
@@ -945,6 +1012,24 @@ struct SnapshotEnvelope: Codable, Equatable, Sendable {
                         || !$0.exchangeRateUsed.isFinite || $0.exchangeRateUsed <= 0
                 }
         }.map { "Frozen goal \($0.goalId) contains invalid protected planning contributions." }
+
+        let starts = Dictionary(monthlyExecutionRecords.compactMap { record -> (UUID, Date)? in
+            let status = MonthlyExecutionRecord.ExecutionStatus(rawValue: record.statusRawValue)
+            let canReopen = status == .closed && record.canUndoUntil.map { $0 > manifest.exportedAt } == true
+            guard record.recordState == .active, status == .executing || canReopen,
+                  let snapshotID = record.snapshotId, let startedAt = record.startedAt else { return nil }
+            return (snapshotID, startedAt)
+        }, uniquingKeysWith: { earliest, candidate in min(earliest, candidate) })
+        for snapshot in activeSnapshots {
+            guard let startedAt = starts[snapshot.id] else { continue }
+            let hasAmbiguousCutoff = snapshot.goalSnapshots.contains { row in
+                row.preStartContributions?.contains { $0.timestamp >= startedAt } ?? false
+            }
+            if hasAmbiguousCutoff {
+                issues.append("ExecutionSnapshot \(snapshot.id) cannot separate its saved contributions from Start.")
+            }
+        }
+        return issues
     }
 
     static func hasProtectedPlanningMetadata(

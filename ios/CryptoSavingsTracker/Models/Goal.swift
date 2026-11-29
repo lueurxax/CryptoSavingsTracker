@@ -231,7 +231,10 @@ final class Goal {
     
     /// Get allocation breakdown showing asset and amount pairs
     var allocationBreakdown: [(asset: Asset, amount: Double)] {
-        let state = CashFlowLedger.projected(in: modelContext)
+        allocationBreakdown(using: CashFlowLedger.projected(in: modelContext))
+    }
+
+    func allocationBreakdown(using state: CashFlowLedgerState) -> [(asset: Asset, amount: Double)] {
         let stored = (allocations ?? []).compactMap { allocation -> (asset: Asset, amount: Double)? in
             guard let asset = allocation.asset else { return nil }
             return (asset, allocation.amountValue)

@@ -379,8 +379,7 @@ struct LocalBridgeFoundationTests {
         #expect(latest.snapshotID == snapshot.manifest.snapshotID)
         #expect(latest.entityCounts == snapshot.entityCounts)
 
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let decoder = bridgeCanonicalFileDecoder()
         let exported = try decoder.decode(SnapshotEnvelope.self, from: bridgeNormalizedCanonicalDecodingData(data))
         #expect(exported.manifest.snapshotID == snapshot.manifest.snapshotID)
         #expect(exported.manifest.canonicalEncodingVersion == snapshot.manifest.canonicalEncodingVersion)
@@ -409,6 +408,29 @@ struct LocalBridgeFoundationTests {
 
         #expect(throws: DecodingError.self) {
             try bridgeNormalizedCanonicalDecodingData(Data(contentsOf: file))
+        }
+    }
+
+    @Test("Oversized Bridge data is rejected before JSON decoding", arguments: [false, true])
+    func rejectsOversizedBridgeData(fromDisk: Bool) throws {
+        let size = 32 * 1_024 * 1_024 + 1
+        if fromDisk {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let file = directory.appendingPathComponent("large.json")
+            try Data("{}".utf8).write(to: file)
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.truncate(atOffset: UInt64(size))
+            try handle.close()
+            let store = LocalBridgeArtifactStore(appSupportURL: directory)
+            #expect(throws: LocalBridgeFile.AccessError.tooLarge) { try store.importPackage(from: file) }
+            #expect(store.latestImportPackageArtifact() == nil)
+        } else {
+            #expect(throws: LocalBridgeFile.AccessError.tooLarge) {
+                try bridgeNormalizedCanonicalDecodingData(Data(count: size))
+            }
         }
     }
 

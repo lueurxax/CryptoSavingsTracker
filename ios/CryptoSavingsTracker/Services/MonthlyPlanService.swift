@@ -1083,13 +1083,11 @@ final class MonthlyPlanService {
 
 private struct MonthlyPlanFinancialSourceFingerprint: Equatable {
     private let paymentDay: Int
-    private let goals: [GoalInput]
+    private let financialInputs: PlanningGoalSourceFingerprint
 
     init(goals: [Goal]) {
         paymentDay = MonthlyPlanningSettings.shared.paymentDay
-        self.goals = goals
-            .map(GoalInput.init)
-            .sorted { $0.id.uuidString < $1.id.uuidString }
+        financialInputs = PlanningGoalSourceFingerprint(goals: goals)
     }
 
     func assertMatches(goals: [Goal]) throws {
@@ -1098,6 +1096,19 @@ private struct MonthlyPlanFinancialSourceFingerprint: Equatable {
                 "A goal, allocation, or transaction changed while plans were being calculated. Retry with current data."
             )
         }
+    }
+}
+
+/// Value snapshot of the goal and persisted balance inputs used by planning and Start.
+struct PlanningGoalSourceFingerprint: Equatable {
+    let cashFlowAvailable: Bool
+    private let goals: [GoalInput]
+
+    init(goals: [Goal]) {
+        let cashFlow = CashFlowLedger.projected(in: goals.first?.modelContext)
+        cashFlowAvailable = !cashFlow.unavailable
+        self.goals = goals.map { GoalInput(goal: $0, cashFlow: cashFlow) }
+            .sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
     private struct GoalInput: Equatable {
@@ -1111,7 +1122,7 @@ private struct MonthlyPlanFinancialSourceFingerprint: Equatable {
         let protectsMonthlyMinimum: Bool
         let allocations: [AllocationInput]
 
-        init(goal: Goal) {
+        init(goal: Goal, cashFlow: CashFlowLedgerState) {
             id = goal.id
             name = goal.name
             currency = goal.currency
@@ -1120,8 +1131,13 @@ private struct MonthlyPlanFinancialSourceFingerprint: Equatable {
             startDate = goal.startDate.timeIntervalSinceReferenceDate.bitPattern
             lifecycleStatusRawValue = goal.lifecycleStatusRawValue
             protectsMonthlyMinimum = goal.protectsMonthlyMinimum
-            allocations = goal.allocationBreakdown
-                .map { AllocationInput(asset: $0.asset, amount: $0.amount, goalID: goal.id) }
+            allocations = goal.allocationBreakdown(using: cashFlow)
+                .map {
+                    AllocationInput(
+                        asset: $0.asset, amount: $0.amount, goalID: goal.id,
+                        cashFlowBalanceDelta: cashFlow.balanceDelta(for: $0.asset.id)
+                    )
+                }
                 .sorted { $0.id.uuidString < $1.id.uuidString }
         }
     }
@@ -1132,11 +1148,11 @@ private struct MonthlyPlanFinancialSourceFingerprint: Equatable {
         let goalID: UUID?
         let asset: AssetInput?
 
-        init(asset: Asset, amount: Double, goalID: UUID) {
+        init(asset: Asset, amount: Double, goalID: UUID, cashFlowBalanceDelta: Decimal) {
             id = GoalBalanceCalculator.projectedID(goalID: goalID, assetID: asset.id)
             self.amount = amount.bitPattern
             self.goalID = goalID
-            self.asset = AssetInput(asset: asset)
+            self.asset = AssetInput(asset: asset, cashFlowBalanceDelta: cashFlowBalanceDelta)
         }
     }
 
@@ -1145,13 +1161,15 @@ private struct MonthlyPlanFinancialSourceFingerprint: Equatable {
         let currency: String
         let address: String?
         let chainID: String?
+        let cashFlowBalanceDelta: Decimal
         let transactions: [TransactionInput]
 
-        init(asset: Asset) {
+        init(asset: Asset, cashFlowBalanceDelta: Decimal) {
             id = asset.id
             currency = asset.currency
             address = asset.address
             chainID = asset.chainId
+            self.cashFlowBalanceDelta = cashFlowBalanceDelta
             transactions = (asset.transactions ?? [])
                 .map(TransactionInput.init)
                 .sorted { $0.id.uuidString < $1.id.uuidString }

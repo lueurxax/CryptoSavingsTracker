@@ -634,17 +634,6 @@ final class LocalBridgeImportApplyService {
     private func validatePackageShape(_ envelope: SnapshotEnvelope) throws {
         var issues = envelope.schemaShapeIssues
 
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.goals, entityName: "Goal", id: \.id))
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.assets, entityName: "Asset", id: \.id))
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.transactions, entityName: "Transaction", id: \.id))
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.assetAllocations, entityName: "AssetAllocation", id: \.id))
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.allocationHistories, entityName: "AllocationHistory", id: \.id))
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.monthlyPlans, entityName: "MonthlyPlan", id: \.id))
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.monthlyExecutionRecords, entityName: "MonthlyExecutionRecord", id: \.id))
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.completedExecutions, entityName: "CompletedExecution", id: \.id))
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.executionSnapshots, entityName: "ExecutionSnapshot", id: \.id))
-        issues.append(contentsOf: duplicateIDIssues(for: envelope.completionEvents, entityName: "CompletionEvent", id: \.eventId))
-
         issues.append(contentsOf: duplicateLogicalKeyIssues(for: envelope.goals, entityName: "Goal", logicalKey: goalLogicalKey))
         issues.append(contentsOf: duplicateLogicalKeyIssues(for: envelope.assets, entityName: "Asset", logicalKey: assetLogicalKey))
         issues.append(contentsOf: duplicateLogicalKeyIssues(for: envelope.transactions, entityName: "Transaction", logicalKey: transactionLogicalKey))
@@ -1490,24 +1479,6 @@ final class LocalBridgeImportApplyService {
             ])
         }
         return matched
-    }
-
-    private func duplicateIDIssues<Element>(
-        for elements: [Element],
-        entityName: String,
-        id: KeyPath<Element, UUID>
-    ) -> [String] {
-        var seen = Set<UUID>()
-        var duplicates: [UUID] = []
-
-        for element in elements {
-            let value = element[keyPath: id]
-            if !seen.insert(value).inserted {
-                duplicates.append(value)
-            }
-        }
-
-        return duplicates.map { "\(entityName) contains duplicate ID \($0.uuidString)." }
     }
 
     private func duplicateLogicalKeyIssues<Element>(

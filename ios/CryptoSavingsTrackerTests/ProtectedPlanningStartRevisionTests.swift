@@ -5,6 +5,74 @@ import Testing
 
 @MainActor
 struct ProtectedPlanningStartRevisionTests {
+    @Test(arguments: [false, true])
+    func startRejectsAHistoricalBalanceChangeAfterCalculation(automatic: Bool) async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let month = "2031-01"
+        let startedAt = try PlanningMonthContract.startDate(for: month)
+        let deadline = startedAt.addingTimeInterval(5 * 86_400)
+        let goal = Goal(name: "Reserve", currency: "EUR", targetAmount: 100,
+                        deadline: deadline, startDate: startedAt)
+        goal.protectsMonthlyMinimum = true
+        let asset = Asset(currency: "EUR")
+        let plan = MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: 60,
+                               remainingAmount: 60, monthsRemaining: 1, currency: "EUR")
+        let record = MonthlyExecutionRecord(monthLabel: month, goalIds: [goal.id])
+        let revision = ProtectedPlanningContext(
+            month: month, budget: 60, currency: "EUR", paymentDay: 5, goalIDs: [goal.id],
+            protectedGoalIDs: [goal.id]
+        ).revised()
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(AssetAllocation(asset: asset, goal: goal, amount: 100))
+        context.insert(Transaction(amount: 40, asset: asset, date: startedAt.addingTimeInterval(-86_400)))
+        context.insert(plan)
+        context.insert(record)
+        try revision.store(on: [plan], record: record)
+        try context.save()
+
+        let writer = ModelContext(container)
+        let service = ExecutionTrackingService(
+            modelContext: context, exchangeRateService: MockExchangeRateService(), now: { startedAt }
+        )
+        service.protectedPlanValidator = { month, plans, goals in
+            try await ProtectedPlanStartValidation.validate(
+                monthLabel: month, plans: plans, goals: goals, modelContext: context, at: startedAt
+            )
+            #expect(plans.first?.protectedMonthlyMinimum == 60)
+            #expect(plans.first?.protectedMonthContribution == 0)
+            let previousDeposit = try #require(writer.fetch(FetchDescriptor<Transaction>()).first)
+            writer.delete(previousDeposit)
+            try writer.save()
+        }
+
+        if automatic {
+            let settings = MonthlyPlanningSettings()
+            let wasAutoStartEnabled = settings.autoStartEnabled
+            defer { settings.autoStartEnabled = wasAutoStartEnabled }
+            settings.autoStartEnabled = true
+            let scheduler = AutomationScheduler(
+                settings: settings, modelContext: context, executionTrackingService: service, now: { startedAt }
+            )
+            await #expect(throws: ExecutionTrackingService.ExecutionError.self) {
+                try await scheduler.checkAndExecuteAutomation()
+            }
+        } else {
+            await #expect(throws: ExecutionTrackingService.ExecutionError.self) {
+                try await service.startValidatedTracking(for: month, from: [plan], goals: [goal])
+            }
+        }
+
+        let durable = ModelContext(container)
+        #expect(try durable.fetchCount(FetchDescriptor<Transaction>()) == 0)
+        #expect(plan.protectedMonthlyMinimum == nil)
+        #expect(plan.budgetSuggestedAmount == nil)
+        #expect(try durable.fetch(FetchDescriptor<MonthlyExecutionRecord>()).first?.status == .draft)
+        #expect(try durable.fetch(FetchDescriptor<MonthlyPlan>()).first?.state == .draft)
+        #expect(try durable.fetchCount(FetchDescriptor<ExecutionSnapshot>()) == 0)
+    }
+
     @Test func headRequiresEveryReplicaToHaveTheSameRevision() throws {
         let container = try TestContainer.create()
         let context = container.mainContext

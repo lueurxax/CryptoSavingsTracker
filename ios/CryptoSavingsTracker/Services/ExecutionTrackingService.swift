@@ -206,6 +206,10 @@ final class ExecutionTrackingService {
         }
 
         let startedAt = now()
+        let financialInputs = PlanningGoalSourceFingerprint(goals: goals)
+        guard financialInputs.cashFlowAvailable else {
+            throw ExecutionProgressCalculator.CalculationError.cashFlowUnavailable
+        }
         let calculator = ExecutionProgressCalculator(modelContext: modelContext, exchangeRateService: exchangeRateService)
         let preStartContributions = try await calculator.contributionsBeforeStart(
             for: goals, monthLabel: monthLabel, startedAt: startedAt
@@ -219,6 +223,13 @@ final class ExecutionTrackingService {
             )
         }
         do {
+            // A fresh context catches edits that the calculation's models may still have cached.
+            let reader = ModelContext(modelContext.container)
+            let activeGoals = try reader.fetch(GoalListQuery.activeDescriptor())
+            guard financialInputs == PlanningGoalSourceFingerprint(goals: activeGoals),
+                  financialInputs == PlanningGoalSourceFingerprint(goals: goals) else {
+                throw ExecutionError.executionInputsChanged
+            }
             for plan in plans where plan.monthLabel == monthLabel {
                 guard let savedAmount = plan.protectedMonthContribution else { continue }
                 let recordedAmount = preStartContributions[plan.goalId, default: []]

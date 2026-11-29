@@ -325,8 +325,7 @@ struct LocalBridgeImportApplyServiceTests {
         #expect(roundTrip.manifest.baseDatasetFingerprint == edited.manifest.baseDatasetFingerprint)
         let finalWorkspace = try workspaceStore.save(roundTrip)
         let finalBytes = try Data(contentsOf: finalWorkspace.fileURL)
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let decoder = bridgeCanonicalFileDecoder()
         let decodedFinal = try decoder.decode(SnapshotEnvelope.self, from: bridgeNormalizedCanonicalDecodingData(finalBytes))
         #expect(try decodedFinal.computedDatasetFingerprint() == signed.editedDatasetFingerprint)
 
@@ -414,6 +413,171 @@ struct LocalBridgeImportApplyServiceTests {
         }
         #expect(try receipts.receipt(for: loaded.packageID) == nil)
         #expect(try ModelContext(destination).fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 0)
+    }
+
+    enum ImportCredential: CaseIterable {
+        case valid, revoked, invalidSignature
+    }
+
+    @Test("Import review reports duplicate record IDs without building a diff", arguments: ImportCredential.allCases)
+    func rejectsDuplicateRecordIDsBeforeReviewDiff(credential: ImportCredential) throws {
+        let container = try TestContainer.create()
+        let context = ModelContext(container)
+        let goal = Goal(name: "Reserve", currency: "EUR", targetAmount: 500, deadline: .distantFuture)
+        goal.protectsMonthlyMinimum = true
+        context.insert(goal)
+        try context.save()
+
+        let exporter = LocalBridgeSnapshotExportService()
+        let base = try exporter.exportSnapshot(from: context)
+        let duplicate = try #require(base.goals.first)
+        let malformed = try makeSnapshot(from: base, goals: [duplicate, duplicate])
+        let signing = TestBridgeSigningService()
+        let peer = signing.makeTrustedDevice(displayName: "Bridge Mac")
+        let package = try makeSignedPackage(
+            from: malformed, baseDatasetFingerprint: base.manifest.baseDatasetFingerprint,
+            trustedDevice: peer, signingService: signing,
+            signatureOverride: credential == .invalidSignature ? Data("invalid".utf8).base64EncodedString() : nil
+        )
+        var reviewedPeer = peer
+        if credential == .revoked { reviewedPeer.trustState = .revoked }
+        let validator = LocalBridgeImportValidationService(
+            snapshotExportService: exporter, capabilityManifest: .current(), signingService: signing
+        )
+
+        let review = try validator.review(package: package, trustedDevice: reviewedPeer, currentSnapshot: base)
+
+        #expect(review.validationStatus == .failed)
+        #expect(!review.requiresOperatorReview)
+        #expect(review.reviewSummaryDTO?.entityDeltas.isEmpty == true)
+        #expect(review.reviewSummaryDTO?.concreteDiffs.isEmpty == true)
+        switch credential {
+        case .valid:
+            #expect(review.reviewSummaryDTO?.package.trustStatus == .activeTrusted)
+        case .revoked:
+            #expect(review.reviewSummaryDTO?.package.trustStatus == .trustRevoked)
+        case .invalidSignature:
+            #expect(review.reviewSummaryDTO?.package.signatureStatus == .invalid)
+        }
+        #expect(review.blockingIssues.contains { $0.contains("Goal contains duplicate ID") })
+        let receipts = InMemoryBridgeImportReceiptStore()
+        let apply = LocalBridgeImportApplyService(
+            snapshotExportService: exporter, validationService: validator, receiptStore: receipts
+        )
+        #expect(throws: LocalBridgeImportApplyError.self) {
+            try apply.applyReviewedPackage(
+                package, trustedDevice: reviewedPeer, reviewStatus: approved(review), in: container
+            )
+        }
+        #expect(try receipts.receipt(for: package.packageID) == nil)
+        #expect(try exporter.exportSnapshot(from: ModelContext(container)).manifest.baseDatasetFingerprint
+            == base.manifest.baseDatasetFingerprint)
+    }
+
+    enum InvalidProtectedRecord: CaseIterable {
+        case draftCurrency, retainedDraftCurrency, repeatedExecutionGoal, repeatedCompletedGoal
+    }
+
+    @Test("Review and Apply reject invalid protected drafts and history", arguments: InvalidProtectedRecord.allCases)
+    func rejectsInvalidProtectedRecords(_ invalidRecord: InvalidProtectedRecord) throws {
+        let container = try TestContainer.create()
+        let context = ModelContext(container)
+        let goal = Goal(name: "Reserve", currency: "EUR", targetAmount: 500, deadline: .distantFuture)
+        goal.protectsMonthlyMinimum = true
+        context.insert(goal)
+        let draftMonth = "2030-06"
+        let revision = ProtectedPlanningContext(
+            month: draftMonth, budget: 150, currency: "EUR", paymentDay: 5, goalIDs: [goal.id]
+        )
+        if invalidRecord == .retainedDraftCurrency {
+            let row = MonthlyPlan(
+                goalId: goal.id, monthLabel: draftMonth, requiredMonthly: 100,
+                remainingAmount: 500, monthsRemaining: 5, currency: goal.currency
+            )
+            row.protectedPlanningContextData = try revision.encoded()
+            context.insert(row)
+        }
+        try context.save()
+
+        let exporter = LocalBridgeSnapshotExportService()
+        let base = try exporter.exportSnapshot(from: context)
+        let malformed: SnapshotEnvelope
+        let expectedIssue: String
+        switch invalidRecord {
+        case .draftCurrency:
+            let date = try PlanningMonthContract.startDate(for: draftMonth)
+            let row = BridgeMonthlyPlanSnapshot(
+                id: UUID(), goalId: goal.id, monthLabel: draftMonth, requiredMonthly: 100, remainingAmount: 500,
+                monthsRemaining: 5, currency: "USD", statusRawValue: "onTrack", stateRawValue: "draft",
+                executionRecordId: nil, flexStateRawValue: "flexible", customAmount: nil, isProtected: false,
+                isSkipped: false, createdDate: date, lastModifiedDate: date,
+                protectedPlanningContextData: try revision.encoded()
+            )
+            malformed = try makeSnapshot(from: base, goals: base.goals, exportedAt: date, monthlyPlans: [row])
+            expectedIssue = "does not match its goal's currency"
+        case .retainedDraftCurrency:
+            let changedGoal = BridgeGoalSnapshot(
+                id: goal.id, name: goal.name, currency: "USD", targetAmount: goal.targetAmount,
+                deadline: goal.deadline, startDate: goal.startDate, lifecycleStatusRawValue: goal.lifecycleStatusRawValue,
+                emoji: nil, goalDescription: nil, link: nil, protectsMonthlyMinimum: true
+            )
+            malformed = try makeSnapshot(from: base, goals: [changedGoal], monthlyPlans: [])
+            expectedIssue = "does not match its goal's currency"
+        case .repeatedExecutionGoal, .repeatedCompletedGoal:
+            let month = "2029-08"
+            let date = try PlanningMonthContract.startDate(for: month)
+            let recordID = UUID()
+            let executionID = UUID()
+            let completedID = UUID()
+            let frozen = ExecutionGoalSnapshot(
+                goalId: goal.id, goalName: goal.name, plannedAmount: 150, currency: "EUR",
+                flexState: "flexible", isSkipped: false, isProtected: false, protectedMonthlyMinimum: 100
+            )
+            let record = BridgeMonthlyExecutionRecordSnapshot(
+                id: recordID, monthLabel: month, statusRawValue: "closed", createdAt: date, startedAt: date,
+                completedAt: date, canUndoUntil: nil, goalIds: [goal.id], snapshotId: executionID,
+                completedExecutionId: completedID, planIds: [], completionEventIds: []
+            )
+            let execution = BridgeExecutionSnapshotPayload(
+                id: executionID, executionRecordId: recordID, capturedAt: date, totalPlanned: 150,
+                goalSnapshots: invalidRecord == .repeatedExecutionGoal ? [frozen, frozen] : [frozen]
+            )
+            let completion = BridgeCompletedExecutionSnapshot(
+                id: completedID, executionRecordId: recordID, monthLabel: month, completedAt: date,
+                exchangeRatesSnapshot: [:],
+                goalSnapshots: invalidRecord == .repeatedCompletedGoal ? [frozen, frozen] : [frozen],
+                contributionSnapshots: []
+            )
+            malformed = try makeSnapshot(
+                from: base, goals: base.goals, monthlyExecutionRecords: [record],
+                completedExecutions: [completion], executionSnapshots: [execution]
+            )
+            expectedIssue = "contains duplicate frozen goal ID"
+        }
+
+        let signing = TestBridgeSigningService()
+        let peer = signing.makeTrustedDevice(displayName: "Bridge Mac")
+        let package = try makeSignedPackage(
+            from: malformed, baseDatasetFingerprint: base.manifest.baseDatasetFingerprint,
+            trustedDevice: peer, signingService: signing
+        )
+        let validator = LocalBridgeImportValidationService(
+            snapshotExportService: exporter, capabilityManifest: .current(), signingService: signing
+        )
+        let review = try validator.review(package: package, trustedDevice: peer, currentSnapshot: base)
+        #expect(review.reviewSummaryDTO?.package.signatureStatus == .valid)
+        #expect(review.blockingIssues.contains { $0.contains(expectedIssue) })
+
+        let receipts = InMemoryBridgeImportReceiptStore()
+        let apply = LocalBridgeImportApplyService(
+            snapshotExportService: exporter, validationService: validator, receiptStore: receipts
+        )
+        #expect(throws: LocalBridgeImportApplyError.self) {
+            try apply.applyReviewedPackage(package, trustedDevice: peer, reviewStatus: approved(review), in: container)
+        }
+        #expect(try receipts.receipt(for: package.packageID) == nil)
+        #expect(try exporter.exportSnapshot(from: ModelContext(container)).manifest.baseDatasetFingerprint
+            == base.manifest.baseDatasetFingerprint)
     }
 
     @Test("Bridge preserves the old draft after its payment date when current goal protection changes")
@@ -1675,7 +1839,10 @@ struct LocalBridgeImportApplyServiceTests {
         snapshotSchemaVersion: Int? = nil,
         appModelSchemaVersion: String? = nil,
         exportedAt: Date? = nil,
-        monthlyPlans: [BridgeMonthlyPlanSnapshot]? = nil
+        monthlyPlans: [BridgeMonthlyPlanSnapshot]? = nil,
+        monthlyExecutionRecords: [BridgeMonthlyExecutionRecordSnapshot]? = nil,
+        completedExecutions: [BridgeCompletedExecutionSnapshot]? = nil,
+        executionSnapshots: [BridgeExecutionSnapshotPayload]? = nil
     ) throws -> SnapshotEnvelope {
         let manifest = SnapshotManifest(
             snapshotID: baseSnapshot.manifest.snapshotID,
@@ -1690,9 +1857,9 @@ struct LocalBridgeImportApplyServiceTests {
                 BridgeEntityCount(name: "AssetAllocation", count: baseSnapshot.assetAllocations.count),
                 BridgeEntityCount(name: "AllocationHistory", count: baseSnapshot.allocationHistories.count),
                 BridgeEntityCount(name: "MonthlyPlan", count: (monthlyPlans ?? baseSnapshot.monthlyPlans).count),
-                BridgeEntityCount(name: "MonthlyExecutionRecord", count: baseSnapshot.monthlyExecutionRecords.count),
-                BridgeEntityCount(name: "CompletedExecution", count: baseSnapshot.completedExecutions.count),
-                BridgeEntityCount(name: "ExecutionSnapshot", count: baseSnapshot.executionSnapshots.count),
+                BridgeEntityCount(name: "MonthlyExecutionRecord", count: (monthlyExecutionRecords ?? baseSnapshot.monthlyExecutionRecords).count),
+                BridgeEntityCount(name: "CompletedExecution", count: (completedExecutions ?? baseSnapshot.completedExecutions).count),
+                BridgeEntityCount(name: "ExecutionSnapshot", count: (executionSnapshots ?? baseSnapshot.executionSnapshots).count),
                 BridgeEntityCount(name: "CompletionEvent", count: baseSnapshot.completionEvents.count)
             ],
             baseDatasetFingerprint: ""
@@ -1706,9 +1873,9 @@ struct LocalBridgeImportApplyServiceTests {
             assetAllocations: baseSnapshot.assetAllocations,
             allocationHistories: baseSnapshot.allocationHistories,
             monthlyPlans: monthlyPlans ?? baseSnapshot.monthlyPlans,
-            monthlyExecutionRecords: baseSnapshot.monthlyExecutionRecords,
-            completedExecutions: baseSnapshot.completedExecutions,
-            executionSnapshots: baseSnapshot.executionSnapshots,
+            monthlyExecutionRecords: monthlyExecutionRecords ?? baseSnapshot.monthlyExecutionRecords,
+            completedExecutions: completedExecutions ?? baseSnapshot.completedExecutions,
+            executionSnapshots: executionSnapshots ?? baseSnapshot.executionSnapshots,
             completionEvents: baseSnapshot.completionEvents
         ).withComputedFingerprint()
     }
@@ -1765,7 +1932,8 @@ struct LocalBridgeImportApplyServiceTests {
         from snapshot: SnapshotEnvelope,
         baseDatasetFingerprint: String,
         trustedDevice: TrustedBridgeDevice,
-        signingService: TestBridgeSigningService
+        signingService: TestBridgeSigningService,
+        signatureOverride: String? = nil
     ) throws -> SignedImportPackage {
         guard
             let signingKeyID = trustedDevice.signingKeyID,
@@ -1802,7 +1970,7 @@ struct LocalBridgeImportApplyServiceTests {
             signedAt: unsignedPackage.signedAt,
             signature: ""
         )
-        let signature = try signingService.sign(bodyPackage.signingPayloadData(), keyID: signingKeyID)
+        let signature = try signatureOverride ?? signingService.sign(bodyPackage.signingPayloadData(), keyID: signingKeyID)
 
         return SignedImportPackage(
             packageID: packageID,

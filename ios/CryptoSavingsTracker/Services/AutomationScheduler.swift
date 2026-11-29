@@ -26,12 +26,13 @@ final class AutomationScheduler {
     init(settings: MonthlyPlanningSettings? = nil,
          notificationManager: NotificationManager? = nil,
          modelContext: ModelContext,
+         executionTrackingService: ExecutionTrackingService? = nil,
          now: @escaping () -> Date = Date.init) {
         let resolvedSettings = settings ?? .shared
         self.settings = resolvedSettings
         self.notificationManager = notificationManager ?? .shared
         self.now = now
-        self.executionTrackingService = ExecutionTrackingService(
+        self.executionTrackingService = executionTrackingService ?? ExecutionTrackingService(
             modelContext: modelContext,
             now: now,
             undoWindowHours: { resolvedSettings.undoGracePeriodHours }
