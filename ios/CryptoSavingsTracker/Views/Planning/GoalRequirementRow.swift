@@ -11,7 +11,8 @@ import SwiftUI
 struct GoalRequirementRow: View {
     let requirement: MonthlyRequirement
     let flexState: MonthlyPlan.FlexState
-    let adjustedAmount: Double?
+    let plannedAmount: Double?
+    let customAmount: Double?
     let onToggleProtection: () -> Void
     let onToggleSkip: () -> Void
     let onSetCustomAmount: ((Double?) -> Void)?
@@ -26,7 +27,8 @@ struct GoalRequirementRow: View {
     init(
         requirement: MonthlyRequirement,
         flexState: MonthlyPlan.FlexState,
-        adjustedAmount: Double?,
+        plannedAmount: Double?,
+        customAmount: Double? = nil,
         showBudgetIndicator: Bool = false,
         onToggleProtection: @escaping () -> Void,
         onToggleSkip: @escaping () -> Void,
@@ -34,7 +36,8 @@ struct GoalRequirementRow: View {
     ) {
         self.requirement = requirement
         self.flexState = flexState
-        self.adjustedAmount = adjustedAmount
+        self.plannedAmount = plannedAmount
+        self.customAmount = customAmount
         self.showBudgetIndicator = showBudgetIndicator
         self.onToggleProtection = onToggleProtection
         self.onToggleSkip = onToggleSkip
@@ -64,7 +67,7 @@ struct GoalRequirementRow: View {
                 currency: requirement.currency,
                 requiredAmount: requirement.requiredMonthly,
                 monthlyMinimum: requirement.protectedMonthlyMinimum,
-                currentCustomAmount: adjustedAmount,
+                currentCustomAmount: customAmount,
                 onSave: { amount in
                     onSetCustomAmount?(amount)
                     showCustomAmountSheet = false
@@ -245,7 +248,7 @@ struct GoalRequirementRow: View {
             Text(protectedPlanAmount)
                 .designSystemAmount(.callout.bold())
                 .fixedSize(horizontal: true, vertical: false)
-        } else if let adjusted = adjustedAmount, adjusted != requirement.requiredMonthly {
+        } else if let adjusted = plannedAmount, adjusted != requirement.requiredMonthly {
             VStack(alignment: .leading, spacing: 1) {
                 Text(formatAmount(adjusted, currency: requirement.currency))
                     .designSystemAmount(.callout.bold())
@@ -267,7 +270,7 @@ struct GoalRequirementRow: View {
 
     private var protectedPlanAmount: String {
         ProtectedMinimumSummary.formattedAmount(
-            adjustedAmount ?? requirement.requiredMonthly,
+            plannedAmount ?? requirement.requiredMonthly,
             currency: requirement.currency
         )
     }
@@ -327,12 +330,12 @@ struct GoalRequirementRow: View {
             if onSetCustomAmount != nil {
                 Button(action: { showCustomAmountSheet = true }) {
                     Label(
-                        adjustedAmount != nil ? "Edit Custom Amount" : "Set Custom Amount",
+                        customAmount != nil ? "Edit Custom Amount" : "Set Custom Amount",
                         systemImage: "dollarsign.circle"
                     )
                 }
 
-                if adjustedAmount != nil {
+                if customAmount != nil {
                     Button(role: .destructive, action: { onSetCustomAmount?(nil) }) {
                         Label("Clear Custom Amount", systemImage: "xmark.circle")
                     }
@@ -454,7 +457,7 @@ struct GoalRequirementRow: View {
                 timelineInformation
                 
                 // Impact analysis (if adjusted)
-                if let adjusted = adjustedAmount, adjusted != requirement.requiredMonthly {
+                if let adjusted = plannedAmount, adjusted != requirement.requiredMonthly {
                     impactAnalysis(adjustedAmount: adjusted)
                 }
             }

@@ -452,8 +452,9 @@ struct IOSCompactPlanningView: View {
                     CompactGoalRequirementRow(
                         requirement: requirement,
                         flexState: viewModel.getFlexState(for: requirement.goalId),
-                        adjustedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
-                        showBudgetIndicator: viewModel.hasBudget && viewModel.hasCustomAmount(for: requirement.goalId),
+                        plannedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
+                        customAmount: viewModel.getCustomAmount(for: requirement.goalId),
+                        showBudgetIndicator: viewModel.usesBudgetAmount(for: requirement.goalId),
                         onToggleProtection: {
                             Task {
                                 await viewModel.toggleProtection(for: requirement.goalId)
@@ -870,8 +871,9 @@ struct IOSRegularPlanningView: View {
                             GoalRequirementRow(
                                 requirement: requirement,
                                 flexState: viewModel.getFlexState(for: requirement.goalId),
-                                adjustedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
-                                showBudgetIndicator: viewModel.hasBudget && viewModel.hasCustomAmount(for: requirement.goalId),
+                                plannedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
+                                customAmount: viewModel.getCustomAmount(for: requirement.goalId),
+                                showBudgetIndicator: viewModel.usesBudgetAmount(for: requirement.goalId),
                                 onToggleProtection: {
                                     Task {
                                         await viewModel.toggleProtection(for: requirement.goalId)
@@ -933,8 +935,9 @@ struct IOSRegularPlanningView: View {
                             GoalRequirementRow(
                                 requirement: requirement,
                                 flexState: viewModel.getFlexState(for: requirement.goalId),
-                                adjustedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
-                                showBudgetIndicator: viewModel.hasBudget && viewModel.hasCustomAmount(for: requirement.goalId),
+                                plannedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
+                                customAmount: viewModel.getCustomAmount(for: requirement.goalId),
+                                showBudgetIndicator: viewModel.usesBudgetAmount(for: requirement.goalId),
                                 onToggleProtection: {
                                     Task {
                                         await viewModel.toggleProtection(for: requirement.goalId)
@@ -1070,8 +1073,9 @@ struct MacOSPlanningView: View {
                     GoalRequirementRow(
                         requirement: requirement,
                         flexState: viewModel.getFlexState(for: requirement.goalId),
-                        adjustedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
-                        showBudgetIndicator: viewModel.hasBudget && viewModel.hasCustomAmount(for: requirement.goalId),
+                        plannedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
+                        customAmount: viewModel.getCustomAmount(for: requirement.goalId),
+                        showBudgetIndicator: viewModel.usesBudgetAmount(for: requirement.goalId),
                         onToggleProtection: {
                             Task {
                                 await viewModel.toggleProtection(for: requirement.goalId)
@@ -1107,8 +1111,9 @@ struct MacOSPlanningView: View {
                             GoalRequirementRow(
                                 requirement: requirement,
                                 flexState: viewModel.getFlexState(for: requirement.goalId),
-                                adjustedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
-                                showBudgetIndicator: viewModel.hasBudget && viewModel.hasCustomAmount(for: requirement.goalId),
+                                plannedAmount: viewModel.getEffectiveAmount(for: requirement.goalId),
+                                customAmount: viewModel.getCustomAmount(for: requirement.goalId),
+                                showBudgetIndicator: viewModel.usesBudgetAmount(for: requirement.goalId),
                                 onToggleProtection: {
                                     Task {
                                         await viewModel.toggleProtection(for: requirement.goalId)

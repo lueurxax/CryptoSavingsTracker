@@ -22,7 +22,7 @@ import SwiftUI
         GoalRequirementRow(
             requirement: requirement,
             flexState: .flexible,
-            adjustedAmount: nil,
+            plannedAmount: nil,
             onToggleProtection: {},
             onToggleSkip: {}
         )
@@ -30,7 +30,8 @@ import SwiftUI
         GoalRequirementRow(
             requirement: requirement,
             flexState: .protected,
-            adjustedAmount: 600.0, // Adjusted down
+            plannedAmount: 600,
+            customAmount: 600,
             onToggleProtection: {},
             onToggleSkip: {}
         )
@@ -57,7 +58,7 @@ import SwiftUI
     GoalRequirementRow(
         requirement: requirement,
         flexState: .flexible,
-        adjustedAmount: nil,
+        plannedAmount: nil,
         onToggleProtection: {},
         onToggleSkip: {}
     )

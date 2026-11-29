@@ -225,21 +225,20 @@ final class MonthlyPlanningUITests: XCTestCase {
 
         XCTAssertTrue(app.buttons["Lock amount"].exists)
         XCTAssertTrue(app.buttons["Skip this month"].exists)
-        let editAmount = app.buttons.matching(NSPredicate(
-            format: "label IN %@",
-            ["Set custom amount", "Edit custom amount"]
-        )).firstMatch
-        XCTAssertTrue(editAmount.exists)
+        let setAmount = app.buttons["Set custom amount"]
+        XCTAssertTrue(setAmount.exists, "A calculated amount should not count as a custom amount.")
+        XCTAssertFalse(app.buttons["Clear custom amount"].exists)
 
         app.navigationBars["Goal Actions"].buttons["Done"].tap()
         XCTAssertTrue(app.navigationBars["Goal Actions"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(goalActionsButton.isHittable)
 
         openGoalActions()
-        editAmount.tap()
+        setAmount.tap()
         let amountEditor = app.navigationBars["Set Amount"]
         XCTAssertTrue(amountEditor.waitForExistence(timeout: 8), "The custom amount should open after Goal Actions closes.")
         XCTAssertTrue(app.buttons["Save Custom Amount"].exists)
+        XCTAssertFalse(app.buttons["Clear Custom Amount"].exists)
         amountEditor.buttons["Cancel"].tap()
         XCTAssertTrue(amountEditor.waitForNonExistence(timeout: 5))
     }

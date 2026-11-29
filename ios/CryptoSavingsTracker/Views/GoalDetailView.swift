@@ -387,7 +387,7 @@ private struct ActiveGoalDetailContent: View {
                     value: "\(goal.deadline.formatted(date: .abbreviated, time: .omitted))"
                         + " (\(goal.daysRemaining) days remaining)"
                 )
-                summaryRow(label: "Suggested deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
+                summaryRow(label: "Suggested daily deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
 
                 VStack(alignment: .leading, spacing: 4) {
                     Button { Task { await refreshBalances() } } label: {
