@@ -11,6 +11,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+import time
 from uuid import UUID, uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -81,6 +82,27 @@ def build(directory, device, scheme, subdir, enable_testing):
 
 
 
+def verify_wallet_cache(device, identifier):
+    if not identifier.startswith("xax.CryptoSavingsTracker.ReleaseQA."):
+        raise SystemExit("Only the disposable Release QA preferences may be inspected.")
+    data = Path(subprocess.check_output(
+        ["xcrun", "simctl", "get_app_container", device, identifier, "data"], text=True).strip())
+    preferences = data / "Library/Preferences" / (identifier + ".plist")
+    # cfprefsd may flush after the XCTest host exits. The ordinary editor must
+    # read the same persisted fixture from its own separate process.
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if preferences.is_file():
+            values = plistlib.loads(preferences.read_bytes())
+            entries = json.loads(values.get("com.cryptosavings.balance.cache.v5", b"{}"))
+            wallet_key = "balance_v5_a7c-fixture-chain_a7c-synthetic-wallet_eth"
+            if entries.get(wallet_key, {}).get("balance") == 1:
+                print("Verified one persisted synthetic ETH in the Release QA container", flush=True)
+                return
+        time.sleep(0.25)
+    raise SystemExit("The normal QA installation must start with exactly one cached fixture ETH.")
+
+
 def install_normal_app(directory, device):
     if device == "macOS":
         return
@@ -89,7 +111,9 @@ def install_normal_app(directory, device):
     identifier = metadata["CFBundleIdentifier"]
     if not identifier.startswith("xax.CryptoSavingsTracker.ReleaseQA."):
         raise SystemExit("An isolated Release QA bundle is required.")
+    verify_wallet_cache(device, identifier)
     subprocess.run(["xcrun", "simctl", "install", device, str(app)], check=True)
+    verify_wallet_cache(device, identifier)
     if list(app.glob("PlugIns/*ReleaseFixture*.xctest")):
         raise SystemExit("The ordinary GUI app must exclude the fixture test bundle.")
     installed = Path(subprocess.check_output(

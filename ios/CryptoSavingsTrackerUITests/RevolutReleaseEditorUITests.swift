@@ -43,8 +43,8 @@ final class RevolutReleaseEditorUITests: XCTestCase {
     }
 
     private func open(_ app: XCUIApplication, goal: String, asset: String) throws -> XCUIElement {
-        #if os(macOS)
         app.activate()
+        #if os(macOS)
         let window = app.windows.firstMatch
         if !window.waitForExistence(timeout: 3) {
             app.menuBarItems["File"].firstMatch.click()
@@ -74,6 +74,9 @@ final class RevolutReleaseEditorUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 12), app.debugDescription)
         row.tap()
         let assetRow = app.buttons["assetRow-" + asset].firstMatch
+        if !assetRow.waitForExistence(timeout: 3), row.exists && row.isHittable {
+            row.tap()
+        }
         XCTAssertTrue(assetRow.waitForExistence(timeout: 10), app.debugDescription)
         if !assetRow.isHittable { app.swipeUp() }
         assetRow.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()

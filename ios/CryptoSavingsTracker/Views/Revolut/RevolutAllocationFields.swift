@@ -24,6 +24,7 @@ struct RevolutAllocationFields: View {
                         LabeledContent("Goal target", value: goal.targetAmount.formatted(.currency(code: goal.currency)))
                         let confirmed = state.assignments[goal.id.revolutKey] ?? RevolutWireMoney(0, asset.currency)
                         LabeledContent("Assigned", value: confirmed.label)
+                            .accessibilityIdentifier("revolut.assigned.\(goal.id.revolutKey)")
                         if let p = state.projection {
                             let funded = p.funded[goal.id.revolutKey] ?? RevolutWireMoney(0, asset.currency)
                             LabeledContent("Funded", value: funded.label)

@@ -66,6 +66,16 @@ def main():
         run_currency(args, selected, results)
 
 
+def financial_records(store):
+    with store.transaction() as state:
+        ledger = state["revolut"]
+        return {
+            "journal": ledger["journal"],
+            "funding": {key: (asset["splitRevision"], asset["targets"], asset["holds"])
+                        for key, asset in ledger["assets"].items()},
+        }
+
+
 def run_currency(args, selected, output):
     fixture = str(uuid4())
     with tempfile.TemporaryDirectory(prefix="cst-revolut-owner-") as directory:
@@ -86,12 +96,17 @@ def run_currency(args, selected, output):
                 viewer = env("viewer")
                 run_case(args.viewer_plan, args.viewer_destination, "testViewerReadsConfirmedSplit",
                          viewer, output)
+                before_drawdown = financial_records(store)
                 provider = FakeProvider(store=store)
                 other = "EUR" if selected == "GBP" else "GBP"
                 for currency, amount in [(selected, "45000"), (other, "90000")]:
                     provider.set_balances(currency, [
                         {"currency": currency, "minor": amount, "basis": "ITAV", "ownFunds": True}])
                 run_case(args.viewer_plan, args.viewer_destination, "testPairedViewerRefreshesDrawdown", viewer, output)
+                run_case(args.writer_plan, args.writer_destination, "testWriterReadsConfirmedDrawdown", writer, output)
+                if financial_records(store) != before_drawdown:
+                    raise SystemExit("A read-only drawdown changed assignments, reserves or allocation history.")
+                print(selected + " drawdown preserved the confirmed split and journal on both devices", flush=True)
             finally:
                 server.shutdown()
                 worker.join(timeout=5)

@@ -100,10 +100,18 @@ final class RevolutOrdinaryReleaseFixture: XCTestCase {
         XCTAssertTrue(try context.fetch(FetchDescriptor<AssetAllocation>()).allSatisfy { $0.amountValue == 0 })
         let cacheKey = "com.cryptosavings.balance.cache.v5"
         let deadlineForPersistence = Date().addingTimeInterval(3)
-        while UserDefaults.standard.data(forKey: cacheKey) == nil && Date() < deadlineForPersistence {
+        func storedWallet() -> Double? {
+            guard let data = UserDefaults.standard.data(forKey: cacheKey),
+                  let entries = try? JSONDecoder().decode([String: BalanceCacheEntry].self, from: data)
+            else { return nil }
+            return entries[key]?.balance
+        }
+        while storedWallet() != 1 && Date() < deadlineForPersistence {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
-        XCTAssertNotNil(UserDefaults.standard.data(forKey: cacheKey))
+        XCTAssertEqual(storedWallet(), 1)
+        // The separate, optimized GUI process is installed as soon as this fixture host exits.
+        XCTAssertTrue(UserDefaults.standard.synchronize())
     }
 
     func testReadBackExactlyOneHistoryPerEditedPair() throws {
