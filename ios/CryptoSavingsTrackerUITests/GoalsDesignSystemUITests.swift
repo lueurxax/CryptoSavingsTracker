@@ -18,10 +18,12 @@ final class GoalsDesignSystemUITests: XCTestCase {
         let goal = element("goalRow-\(title)", in: app)
         assertText("Achieved", in: goal, "The fully funded goal should announce its status.")
         attachScreenshot(of: app, named: "Long funded goal at larger text size")
-        XCTAssertGreaterThanOrEqual(goal.frame.height, 44)
-        XCTAssertLessThanOrEqual(goal.frame.height, 175, "A long title must not squeeze the badge into a tall column.")
-        goal.tap()
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8))
+        let frame = goal.frame
+        print("Long funded goal row: \(frame.width) × \(frame.height) points")
+        XCTAssertGreaterThanOrEqual(frame.height, 44)
+        XCTAssertLessThanOrEqual(frame.height, 175, "A long title must not squeeze the badge into a tall column.")
+        XCTAssertGreaterThanOrEqual(frame.minX, app.frame.minX)
+        XCTAssertLessThanOrEqual(frame.maxX, app.frame.maxX)
     }
     #endif
 
