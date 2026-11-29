@@ -165,10 +165,16 @@ struct UnifiedGoalRowView: View {
                     statusBadgeView(badge)
                 }
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    title.layoutPriority(1)
-                    Spacer(minLength: 0)
-                    statusBadgeView(badge)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        title
+                        Spacer(minLength: 0)
+                        statusBadgeView(badge)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        title
+                        statusBadgeView(badge)
+                    }
                 }
             }
         } else if style == .compact {
@@ -191,10 +197,16 @@ struct UnifiedGoalRowView: View {
                     amount
                 }
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    deadline
-                    Spacer(minLength: 0)
-                    amount.layoutPriority(1)
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        deadline
+                        Spacer(minLength: 0)
+                        amount
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        deadline
+                        amount
+                    }
                 }
             }
         } else if style == .compact {
@@ -260,7 +272,13 @@ struct UnifiedGoalRowView: View {
 
     private func statusBadgeView(_ badge: (text: String, tone: GoalRowStatusTone, icon: String)) -> some View {
         let color = statusColor(badge.tone)
-        return Label(badge.text, systemImage: badge.icon)
+        return ViewThatFits(in: .horizontal) {
+            Label(badge.text, systemImage: badge.icon)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            Text(badge.text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
             .font(.caption.weight(.medium))
             .foregroundStyle(color)
             .padding(.horizontal, 8)

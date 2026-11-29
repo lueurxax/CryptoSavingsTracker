@@ -66,9 +66,11 @@ struct CryptoSavingsTrackerApp: App {
         let shouldSeedManyGoals = UITestFlags.shouldSeedManyGoals
         let shouldSeedFinishedSettlements = UITestFlags.shouldSeedFinishedSettlements
         let shouldSeedCashFlow = UITestFlags.shouldSeedCashFlow
+        let shouldSeedLongGoal = ProcessInfo.processInfo.arguments.contains("UITEST_SEED_LONG_GOAL")
         let shouldSeedCashReplacementPairs = UITestFlags.shouldSeedCashReplacementPairs
         guard shouldSeedGoalsOnly || shouldSeedExecutionGoals || shouldSeedManyGoals
-            || shouldSeedFinishedSettlements || shouldSeedCashFlow || shouldSeedCashReplacementPairs else {
+            || shouldSeedFinishedSettlements || shouldSeedCashFlow || shouldSeedCashReplacementPairs
+            || shouldSeedLongGoal else {
             return
         }
         didRunUITestSeed = true
@@ -93,6 +95,23 @@ struct CryptoSavingsTrackerApp: App {
 
         if shouldSeedCashFlow {
             seedUITestCashFlow(context: context)
+        }
+        if shouldSeedLongGoal {
+            let goal = Goal(
+                name: "Long weekend and school holiday savings",
+                currency: "GBP", targetAmount: 2_400,
+                deadline: Date().addingTimeInterval(86_400 * 4), emoji: "🎯"
+            )
+            let cash = Asset(currency: "GBP")
+            context.insert(goal)
+            context.insert(cash)
+            context.insert(Transaction(amount: 2_400, asset: cash))
+            context.insert(AssetAllocation(asset: cash, goal: goal, amount: 2_400))
+            do {
+                try context.save()
+            } catch {
+                AppLog.error("UITest long goal seed failed: \(error)", category: .ui)
+            }
         }
         if shouldSeedCashReplacementPairs {
             seedUITestCashReplacementPairs(context: context)

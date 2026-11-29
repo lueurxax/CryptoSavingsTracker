@@ -1,6 +1,30 @@
 import XCTest
 
 final class GoalsDesignSystemUITests: XCTestCase {
+    #if os(iOS)
+    @MainActor
+    func testLongGoalAndAchievedBadgeStayCompactInPortrait() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA", "UITEST_SEED_CASH_FLOW", "UITEST_SEED_LONG_GOAL", "UITEST_UI_FLOW",
+            "UITEST_START_ON_GOALS", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryXXXL"
+        ]
+        app.launch()
+
+        let title = "Long weekend and school holiday savings"
+        let goal = element("goalRow-\(title)", in: app)
+        assertText("Achieved", in: goal, "The fully funded goal should announce its status.")
+        attachScreenshot(of: app, named: "Long funded goal at larger text size")
+        XCTAssertGreaterThanOrEqual(goal.frame.height, 44)
+        XCTAssertLessThanOrEqual(goal.frame.height, 175, "A long title must not squeeze the badge into a tall column.")
+        goal.tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8))
+    }
+    #endif
+
     @MainActor
     func testGoalsSummaryAndSelection() {
         verifyGoalsSummaryAndSelection(appearance: "light")
