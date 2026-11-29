@@ -78,22 +78,37 @@ final class RevolutReleaseEditorUITests: XCTestCase {
             row.tap()
         }
         XCTAssertTrue(assetRow.waitForExistence(timeout: 10), app.debugDescription)
-        if !assetRow.isHittable { app.swipeUp() }
-        assetRow.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
+        reveal(assetRow, in: app)
+        assetRow.tap()
         let editor = app.buttons["manageAllocationButton"].firstMatch
-        if !editor.waitForExistence(timeout: 2) { assetRow.tap() }
         XCTAssertTrue(editor.waitForExistence(timeout: 7), app.debugDescription)
-        if !editor.isHittable { app.swipeUp() }
+        reveal(editor, in: app)
         editor.tap()
         #endif
         XCTAssertFalse(app.buttons["asset.balanceSource"].exists)
         let field = app.textFields["allocGoalAmountField-" + goal].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 8), app.debugDescription)
         #if os(iOS)
-        for _ in 0..<5 where !field.isHittable { app.swipeUp() }
+        reveal(field, in: app)
         #endif
         return field
     }
+
+    #if os(iOS)
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+        // The translucent tab bar can cover the center of a partially visible asset row.
+        let tabBar = app.tabBars.firstMatch
+        let top = app.frame.minY + 125
+        let bottom = (tabBar.exists ? tabBar.frame.minY : app.frame.maxY) - 40
+        for _ in 0..<5 {
+            let center = element.frame.midY
+            if center >= top, center <= bottom, element.isHittable { return }
+            if center < top { app.swipeDown(velocity: .slow) }
+            else { app.swipeUp(velocity: .slow) }
+        }
+        XCTFail("The control did not scroll into the tappable content area: " + element.identifier)
+    }
+    #endif
 
     private func edit(_ app: XCUIApplication, goal: String, asset: String, amount: String) throws {
         let field = try open(app, goal: goal, asset: asset)

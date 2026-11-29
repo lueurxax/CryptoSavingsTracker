@@ -88,7 +88,7 @@ The harness creates a private owner, provisions a device invitation for each rol
 
 Run `python -m sandbox.revolut.release_acceptance --device "$simulator_id"` on a separate booted iOS simulator with Xcode and the Ruby `xcodeproj` gem available. This creates an isolated QA bundle with the production Release configuration, seeds €100 and one synthetic ETH, drives both saves through Manage Allocations, relaunches and verifies the two saved history entries. Its loopback listener on port 8765 counts contact attempts from the Release app.
 
-To verify creation from the ordinary forms, run the following command on a dedicated iPhone simulator. Supply the same port used to build its sandbox UI plan. The case creates a new GBP asset, confirms an ordinary €12.34 transaction, saves £125 for a GBP goal and exercises the bank-backed asset’s rejection of a manual £5 deposit. The harness also reads the assignment from the owner service.
+To verify creation from the ordinary forms, run the following command on a dedicated iPhone simulator. Supply the same port used to build its sandbox UI plan. The case records an ordinary €12.34 deposit, creates a GBP asset and assigns £125 to a GBP goal. Attempting a manual £5 deposit on the linked asset shows its Revolut balance source and a single **OK** button. The editor still shows £125 funded and £527.37 free. The harness reads the assignment from the owner service.
 
 ```sh
 python -m sandbox.revolut.form_acceptance \
