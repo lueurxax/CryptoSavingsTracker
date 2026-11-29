@@ -101,27 +101,26 @@ struct AddTransactionView: View {
 
     private var transactionForm: some View {
 #if os(macOS)
-        VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
-            Text("New Transaction")
-                .font(.title2.weight(.semibold))
-                .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
-                .accessibilityAddTraits(.isHeader)
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
+                Text("New Transaction")
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(DesignSystemColors.primaryText(colorScheme))
+                    .accessibilityAddTraits(.isHeader)
 
-            transactionFields
+                transactionFields
+            }
+            .padding(24)
 
-            HStack(spacing: 12) {
-                Spacer()
+            DesignSystemSheetActions {
                 Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
+            } primary: {
                 saveButton
-                    .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
-                    .keyboardShortcut(.defaultAction)
             }
         }
         .textFieldStyle(.roundedBorder)
         .controlSize(.large)
         .defaultFocus($amountFieldFocused, true)
-        .padding(24)
         .frame(width: 440)
         .background(DesignSystemColors.canvas(colorScheme))
         .tint(DesignSystemColors.link(colorScheme))

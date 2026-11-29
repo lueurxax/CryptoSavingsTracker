@@ -358,33 +358,13 @@ extension AddAssetView {
                     .padding(.horizontal, 24)
                 }
                 .padding(.top, 8)
-
-                Divider()
-
-                // MARK: Action buttons
-                HStack {
-                    Button("Cancel", action: cancelEditor)
-                        .keyboardShortcut(.cancelAction)
-
-                    Spacer()
-
-                    Button {
-                        Task { await saveAsset() }
-                    } label: {
-                        if bankDraft.isSaving {
-                            ProgressView().scaleEffect(0.8)
-                        } else {
-                            Text("Save")
-                        }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    DesignSystemSheetActions {
+                        cancelAssetButton
+                    } primary: {
+                        newAssetSaveButton
                     }
-                    .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
-                    .disabled(!canSave)
-                    .keyboardShortcut(.defaultAction)
-                    .accessibilityIdentifier("saveAssetButton")
-                    .accessibilityLabel(saveAccessibilityLabel)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 16)
             }
             .frame(minWidth: 500, minHeight: 450)
 
@@ -654,24 +634,10 @@ extension AddAssetView {
                 .navigationTitle("New Asset")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        Button("Cancel", action: cancelEditor)
-                    }
-                    
+                    ToolbarItem(placement: .navigationBarLeading) { cancelAssetButton }
+
                     ToolbarItem(placement: .navigationBarTrailing) {
-                        Button(action: {
-                            Task { await saveAsset() }
-                        }) {
-                            if bankDraft.isSaving {
-                                ProgressView()
-                                    .scaleEffect(0.8)
-                            } else {
-                                Text("Save")
-                            }
-                        }
-                        .disabled(!canSave)
-                        .accessibilityIdentifier("saveAssetButton")
-                        .accessibilityLabel(saveAccessibilityLabel)
+                        newAssetSaveButton
                     }
                 }
             }
@@ -760,6 +726,31 @@ extension AddAssetView {
 }
 
 extension AddAssetView {
+    private var newAssetSaveButton: some View {
+        Button {
+            Task { await saveAsset() }
+        } label: {
+            if bankDraft.isSaving {
+                ProgressView().scaleEffect(0.8)
+            } else {
+                Text("Save")
+            }
+        }
+        .disabled(!canSave)
+        .accessibilityIdentifier("saveAssetButton")
+        .accessibilityLabel(saveAccessibilityLabel)
+    }
+
+    private var cancelAssetButton: some View {
+        Button("Cancel", action: cancelEditor)
+    }
+
+    private var editedAssetSaveButton: some View {
+        Button("Save") { Task { await saveAsset() } }
+            .disabled(!canSave)
+            .accessibilityIdentifier("saveAssetButton")
+    }
+
     private func editForm(_ asset: Asset) -> some View {
         NavigationStack {
             Form {
@@ -768,14 +759,23 @@ extension AddAssetView {
                 if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
             }
             .navigationTitle("Edit Asset")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: cancelEditor) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await saveAsset() } }
-                        .disabled(!canSave)
-                        .accessibilityIdentifier("saveAssetButton")
+            #if os(macOS)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DesignSystemSheetActions(allowsDefaultAction: false) {
+                    cancelAssetButton
+                } primary: {
+                    editedAssetSaveButton
                 }
             }
+            #else
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { cancelAssetButton }
+                ToolbarItem(placement: .confirmationAction) {
+                    editedAssetSaveButton
+                }
+            }
+            #endif
         }
         #if os(macOS)
         .frame(minWidth: 460, minHeight: 360)

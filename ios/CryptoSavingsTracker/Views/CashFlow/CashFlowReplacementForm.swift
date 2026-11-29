@@ -99,13 +99,14 @@ struct CashFlowReplacementForm: View {
             if let cash, let planCurrency, cash.currency.uppercased() != planCurrency {
                 CashFlowNotice(message: "Only \(planCurrency) cash reduces this plan’s shortfall.")
             }
-        } footer: {
+        } primaryAction: {
             Button(busy ? "Checking…" : previousQuote == nil ? "Confirm replacement" : "Confirm new amount") {
                 Task { await save() }
             }
-            .buttonStyle(DesignSystemPrimaryButtonStyle())
             .disabled(busy || waiting || !isValidAmount)
             .accessibilityIdentifier("cashFlowConfirmReplacement")
+        } additionalActions: {
+            EmptyView()
         }
         .task { populateChoices() }
         .task(id: cashSelection) { await inspectSources() }

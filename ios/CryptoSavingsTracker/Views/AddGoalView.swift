@@ -351,28 +351,20 @@ struct AddGoalView: View {
                     .padding(.horizontal, 24)
                 }
                 .padding(.top, 8)
-                
-                Divider()
-                
-                HStack {
+
+                DesignSystemSheetActions {
                     Button("Cancel") {
                         requestCancel(stage: "mac_toolbar_cancel")
                     }
-                    .keyboardShortcut(.cancelAction)
-                    
-                    Spacer()
-                    
+                } primary: {
                     Button("Save") {
                         Task {
                             await saveGoal()
                         }
                     }
-                    .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
                     .disabled(!isValidInput || isSaving)
-                    .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("saveGoalButtonMac")
                 }
-                .padding()
             }
             .frame(minWidth: 450, minHeight: 350)
 #else

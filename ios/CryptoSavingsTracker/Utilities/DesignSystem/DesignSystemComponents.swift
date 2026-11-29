@@ -9,6 +9,7 @@ enum DesignSystemLayout {
 struct DesignSystemSheetActions<Cancel: View, Primary: View>: View {
     @Environment(\.colorScheme) private var colorScheme
 
+    var allowsDefaultAction = true
     @ViewBuilder var cancel: () -> Cancel
     @ViewBuilder var primary: () -> Primary
 
@@ -20,7 +21,7 @@ struct DesignSystemSheetActions<Cancel: View, Primary: View>: View {
                 .keyboardShortcut(.cancelAction)
             primary()
                 .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(allowsDefaultAction ? .defaultAction : nil)
         }
         .padding(DesignSystemLayout.contentInset)
         .background(DesignSystemColors.card(colorScheme))

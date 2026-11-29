@@ -24,9 +24,10 @@ struct CashEditorSheet<Content: View>: View {
                             .foregroundStyle(DesignSystemColors.error(scheme))
                             .accessibilityAddTraits(.updatesFrequently)
                     }
-                    Button(action, action: onSave)
+                    #if !os(macOS)
+                    saveButton
                         .buttonStyle(DesignSystemPrimaryButtonStyle())
-                        .disabled(isSaving)
+                    #endif
                 }
                 .padding(DesignSystemLayout.contentInset)
                 .frame(maxWidth: 500)
@@ -34,15 +35,34 @@ struct CashEditorSheet<Content: View>: View {
             }
             .background(DesignSystemColors.canvas(scheme))
             .navigationTitle(title)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            #if os(macOS)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DesignSystemSheetActions(allowsDefaultAction: false) {
+                    cancelButton
+                } primary: {
+                    saveButton
+                }
             }
+            #else
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { cancelButton }
+            }
+            #endif
         }
         #if os(iOS)
         .presentationCornerRadius(DesignSystemLayout.sheetCornerRadius)
         #elseif os(macOS)
         .frame(minWidth: 440, minHeight: 330)
         #endif
+    }
+
+    private var cancelButton: some View {
+        Button("Cancel") { dismiss() }
+    }
+
+    private var saveButton: some View {
+        Button(action, action: onSave)
+            .disabled(isSaving)
     }
 }
 

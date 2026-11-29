@@ -83,8 +83,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
 
         let currency = app.buttons["currencyButton"]
         currency.staticTexts["currencyValueLabel"].tap()
-        let usd = app.buttons["currencyCell-USD"].firstMatch
-        XCTAssertTrue(usd.waitForExistence(timeout: 5))
+        let usd = catalogCell("USD", search: app.textFields["currencySearchField"])
         usd.tap()
         XCTAssertTrue(usd.waitForNonExistence(timeout: 5))
         XCTAssertEqual(currency.value as? String, "USD")

@@ -19,40 +19,55 @@ final class MonthlyPlanningDesignSystemUITests: XCTestCase {
         #endif
     }
 
+    #if os(macOS)
+    @MainActor
+    func testCustomAmountSheetEscapeDiscardsUnsubmittedAmount() {
+        continueAfterFailure = false
+        let (app, screen) = launchPlanning(appearance: "dark")
+        let goalActions = screen.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "goalActionsButton_")
+        ).firstMatch
+        let editAmount = goalActions.menuItems["dollarsign.circle"].firstMatch
+        let amount = app.textFields["Custom amount in USD"].firstMatch
+        let save = app.buttons["Save Custom Amount"].firstMatch
+        let cancel = app.buttons["Cancel"].firstMatch
+
+        func openAmountEditor() {
+            XCTAssertTrue(goalActions.waitForExistence(timeout: 8))
+            goalActions.click()
+            XCTAssertTrue(editAmount.waitForExistence(timeout: 5))
+            editAmount.click()
+            XCTAssertTrue(amount.waitForExistence(timeout: 8))
+            XCTAssertTrue(save.exists)
+            XCTAssertTrue(cancel.isHittable)
+        }
+
+        openAmountEditor()
+        let originalAmount = amount.value as? String
+        let quickAmount = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "50%")).firstMatch
+        XCTAssertTrue(quickAmount.isHittable)
+        quickAmount.click()
+        XCTAssertNotEqual(amount.value as? String, originalAmount)
+        XCTAssertTrue(save.isEnabled && save.isHittable)
+
+        let attachment = XCTAttachment(screenshot: screen.screenshot())
+        attachment.name = "Set Amount (dark)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(amount.waitForNonExistence(timeout: 8))
+        openAmountEditor()
+        XCTAssertEqual(amount.value as? String, originalAmount)
+        cancel.click()
+        XCTAssertTrue(amount.waitForNonExistence(timeout: 8))
+    }
+    #endif
+
     @MainActor
     private func verifyMonthlyPlan(appearance: String) {
         continueAfterFailure = false
-        #if os(iOS)
-        XCUIDevice.shared.orientation = .portrait
-        #endif
-
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "UITEST_RESET_DATA",
-            "UITEST_SEED_GOALS",
-            "UITEST_UI_FLOW",
-            "-AppleLanguages", "(en)",
-            "-AppleLocale", "en_US",
-            "-ApplePersistenceIgnoreState", "YES",
-            "-mvp.settings.appearance", appearance,
-            "-MonthlyPlanning.DisplayCurrency", "USD",
-            "-MonthlyPlanning.FlexAdjustment", "1",
-            "-MonthlyPlanning.FixedBudget.Currency", "USD",
-            "-MonthlyPlanning.FixedBudget.MonthlyBudget", "750"
-        ]
-        app.launch()
-
-        #if os(macOS)
-        let screen = app.openMainTestWindow()
-        let planning = screen.outlines.firstMatch.staticTexts.matching(
-            NSPredicate(format: "value == %@ OR label == %@", "Planning", "Planning")
-        ).firstMatch
-        #else
-        let screen = app
-        let planning = app.rootTab(named: "Planning")
-        #endif
-        XCTAssertTrue(planning.waitForExistence(timeout: 8), "Planning should be available from the app navigation.")
-        activate(planning)
+        let (app, screen) = launchPlanning(appearance: appearance)
 
         let summary = screen.descendants(matching: .any)["budgetSummaryCard"].firstMatch
         let editBudget = screen.buttons["editBudgetButton"].firstMatch
@@ -103,6 +118,42 @@ final class MonthlyPlanningDesignSystemUITests: XCTestCase {
         XCTAssertTrue(confirmTracking.waitForNonExistence(timeout: 8))
         XCTAssertTrue(startTracking.isHittable, "Cancel should keep the current month in planning.")
         XCTAssertFalse(screen.buttons["finishMonthButton"].exists, "The test must leave contribution tracking unopened.")
+    }
+
+    @MainActor
+    private func launchPlanning(appearance: String) -> (XCUIApplication, XCUIElement) {
+        #if os(iOS)
+        XCUIDevice.shared.orientation = .portrait
+        #endif
+
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA",
+            "UITEST_SEED_GOALS",
+            "UITEST_UI_FLOW",
+            "-AppleLanguages", "(en)",
+            "-AppleLocale", "en_US",
+            "-ApplePersistenceIgnoreState", "YES",
+            "-mvp.settings.appearance", appearance,
+            "-MonthlyPlanning.DisplayCurrency", "USD",
+            "-MonthlyPlanning.FlexAdjustment", "1",
+            "-MonthlyPlanning.FixedBudget.Currency", "USD",
+            "-MonthlyPlanning.FixedBudget.MonthlyBudget", "750"
+        ]
+        app.launch()
+
+        #if os(macOS)
+        let screen = app.openMainTestWindow()
+        let planning = screen.outlines.firstMatch.staticTexts.matching(
+            NSPredicate(format: "value == %@ OR label == %@", "Planning", "Planning")
+        ).firstMatch
+        #else
+        let screen = app
+        let planning = app.rootTab(named: "Planning")
+        #endif
+        XCTAssertTrue(planning.waitForExistence(timeout: 8), "Planning should be available from the app navigation.")
+        activate(planning)
+        return (app, screen)
     }
 
     private func activate(_ element: XCUIElement) {

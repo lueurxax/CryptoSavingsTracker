@@ -68,22 +68,23 @@ struct CashFlowExchangeForm: View {
             if let error {
                 CashFlowNotice(message: error, symbol: "exclamationmark.circle", warning: true)
             }
-        } footer: {
+        } primaryAction: {
             Button(busy ? "Saving…" : actionTitle) {
                 Task { await save(draft: false) }
             }
-            .buttonStyle(DesignSystemPrimaryButtonStyle())
             .disabled(busy || !canRecord)
             .accessibilityIdentifier("cashFlowRecordExchange")
-
-            if entry == nil || entry?.status == .draft {
-                Button("Save draft") { Task { await save(draft: true) } }
-                    .disabled(busy || !canSaveDraft)
+        } additionalActions: {
+            #if os(macOS)
+            HStack(spacing: DesignSystemSpacing.row) {
+                Spacer()
+                exchangeActions
             }
-            if entry != nil {
-                Button("Remove record", role: .destructive) { showRemove = true }
-                    .disabled(busy)
-            }
+            .padding(.horizontal, DesignSystemLayout.contentInset)
+            .padding(.vertical, DesignSystemSpacing.compact)
+            #else
+            exchangeActions
+            #endif
         }
         .task { load() }
         .task(id: outgoing?.id) { loadLegacyDuplicates() }
@@ -92,6 +93,24 @@ struct CashFlowExchangeForm: View {
         .confirmationDialog("Remove exchange record?", isPresented: $showRemove, titleVisibility: .visible) {
             Button("Remove record", role: .destructive) { removeEntry() }
             Button("Keep record", role: .cancel) {}
+        }
+    }
+
+    @ViewBuilder
+    private var exchangeActions: some View {
+        if entry == nil || entry?.status == .draft {
+            Button("Save draft") { Task { await save(draft: true) } }
+                .disabled(busy || !canSaveDraft)
+                #if os(macOS)
+                .designSystemSecondaryButton()
+                #endif
+        }
+        if entry != nil {
+            Button("Remove record", role: .destructive) { showRemove = true }
+                .disabled(busy)
+                #if os(macOS)
+                .designSystemSecondaryButton()
+                #endif
         }
     }
 

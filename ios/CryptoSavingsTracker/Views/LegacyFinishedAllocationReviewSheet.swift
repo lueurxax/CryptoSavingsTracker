@@ -77,24 +77,43 @@ struct LegacyFinishedAllocationReviewSheet: View {
             .background(DesignSystemColors.canvas(colorScheme))
             .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Review Finished Allocations")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Later", action: onLater)
-                        .disabled(coordinator.isApplying)
-                        .accessibilityIdentifier("laterLegacyFinishedAllocationReview")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply Review", action: onApply)
-                        .disabled(coordinator.canApply == false)
-                        .accessibilityIdentifier("applyLegacyFinishedAllocationReview")
+            #if os(macOS)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DesignSystemSheetActions(allowsDefaultAction: false) {
+                    laterButton
+                } primary: {
+                    applyButton
                 }
             }
+            #else
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    laterButton
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    applyButton
+                }
+            }
+            #endif
             .interactiveDismissDisabled(coordinator.isApplying)
         }
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 380)
         #endif
         .accessibilityIdentifier("legacyFinishedAllocationReviewSheet")
+    }
+
+    private var laterButton: some View {
+        Button("Later", action: onLater)
+            .disabled(coordinator.isApplying)
+            .accessibilityIdentifier("laterLegacyFinishedAllocationReview")
+    }
+
+    private var applyButton: some View {
+        Button("Apply Review", action: onApply)
+            .disabled(coordinator.canApply == false)
+            .accessibilityIdentifier("applyLegacyFinishedAllocationReview")
     }
 
     private var sortedPlans: [GoalCompletionSettlementPlan] {

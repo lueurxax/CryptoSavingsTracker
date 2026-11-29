@@ -123,7 +123,11 @@ final class CashFlowUITests: XCTestCase {
         fill("Cash received, GBP", with: "79.31", in: app)
         let record = app.buttons["cashFlowRecordExchange"]
         waitUntilEnabled(record)
+        #if os(macOS)
+        let preview = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        #else
         let preview = XCTAttachment(screenshot: app.screenshot())
+        #endif
         preview.name = "Record exchange from BTC to GBP"
         preview.lifetime = .keepAlways
         add(preview)
