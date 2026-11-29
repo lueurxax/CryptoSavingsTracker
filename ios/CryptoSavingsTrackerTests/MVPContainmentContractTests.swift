@@ -26,6 +26,24 @@ struct MVPContainmentContractTests {
         #expect(total == 200)
     }
 
+    @Test("Dashboard totals confirmed zero without an exchange rate")
+    @MainActor
+    func dashboardTotalsConfirmedZeroWithoutAnExchangeRate() async throws {
+        let exchangeRates = MockExchangeRateService()
+        exchangeRates.shouldFail = true
+
+        let total = try await DashboardPortfolioTotalCalculator.total(
+            entries: [
+                DashboardPortfolioEntry(amount: 652.37, currency: "GBP"),
+                DashboardPortfolioEntry(amount: 0, currency: "EUR")
+            ],
+            displayCurrency: "GBP",
+            exchangeRateService: exchangeRates
+        )
+
+        #expect(total == 652.37)
+    }
+
     @Test("Dashboard delegates portfolio aggregation in the selected display currency")
     func dashboardUsesSelectedCurrencyForPortfolioAggregation() throws {
         let root = repositoryRoot()

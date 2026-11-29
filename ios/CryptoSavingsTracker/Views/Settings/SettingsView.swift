@@ -109,14 +109,6 @@ struct SettingsView: View {
         return DesignSystemSettingsSection(
             "Sync & Sharing", headerID: "settings.section.syncSharing", footer: Self.syncSectionFooterCopy
         ) {
-            #if REVOLUT_SANDBOX
-            NavigationLink { RevolutSandboxSettingsView() } label: {
-                DesignSystemSettingsRow(Text("Revolut Sandbox"), systemImage: "building.columns") { accessory("chevron.forward") }
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("settings.revolut")
-            DesignSystemSettingsRowDivider()
-            #endif
             ForEach(rows) { row in
                 syncSharingLink(row)
                 if row.id != rows.last?.id {

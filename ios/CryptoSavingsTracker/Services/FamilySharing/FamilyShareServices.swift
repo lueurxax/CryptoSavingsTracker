@@ -448,9 +448,6 @@ final class DefaultFamilyShareProjectionPublisher: FamilyShareProjectionPublishi
     }
 
     func publish(_ payload: FamilyShareProjectionPayload) async throws -> FamilySharePublicationResult {
-        #if REVOLUT_SANDBOX
-        let payload = RevolutBoundary.familyPayload(payload)
-        #endif
         let activeParticipantCount = max(0, payload.participantCount - payload.pendingParticipantCount - payload.revokedParticipantCount)
         let ownerLifecycleState: FamilyShareOwnerLifecycleState = payload.pendingParticipantCount > 0 && activeParticipantCount == 0
             ? .invitePending
@@ -877,9 +874,6 @@ final class FamilyShareProjectionPublishCoordinator {
     }
 
     func publish(_ payload: FamilyShareProjectionPayload) async throws -> FamilySharePublicationResult {
-        #if REVOLUT_SANDBOX
-        let payload = RevolutBoundary.familyPayload(payload)
-        #endif
         let outboxItem = FamilyShareProjectionOutboxItem(
             id: UUID(),
             namespaceID: payload.namespaceID,
@@ -1536,9 +1530,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject {
     }
 
     func makeFamilyAccessModel(currentGoals: [Goal]) -> FamilyAccessModel {
-        #if REVOLUT_SANDBOX
-        let currentGoals = RevolutBoundary.familySafeGoals(currentGoals)
-        #endif
         let currentOwnerState = ownerState
         let ownerName = normalizedOwnerDisplayName()
         let ownerSection = FamilyShareOwnerSection(
@@ -2601,11 +2592,7 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject {
         ) else {
             return .suppressed
         }
-        #if REVOLUT_SANDBOX
-        let payload = RevolutBoundary.familyPayload(buildResult.payload)
-        #else
         let payload = buildResult.payload
-        #endif
         if let cachedPayload = try registry.seededState(for: ownerNamespaceID)?.projectionPayload,
            let incomingHash = payload.contentHash,
            let cachedHash = cachedPayload.contentHash,
@@ -3225,9 +3212,6 @@ final class FamilyShareAcceptanceCoordinator: ObservableObject {
     private func makeGoalProjectionSnapshots(
         from goals: [Goal]
     ) throws -> [FamilyShareGoalProjectionSnapshot] {
-        #if REVOLUT_SANDBOX
-        let goals = RevolutBoundary.familySafeGoals(goals)
-        #endif
         var goalSnapshots = try goals.map { goal in
             guard (goal.allocations ?? []).allSatisfy({ $0.asset != nil }) else {
                 throw FamilyShareProjectionBuildError.orphanedAllocation(goal.id)

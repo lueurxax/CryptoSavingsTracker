@@ -27,9 +27,6 @@ final class LocalBridgeTransientWorkspaceStore {
     }
 
     func save(_ snapshot: SnapshotEnvelope, workspaceID: UUID? = nil, createdAt: Date? = nil) throws -> LocalBridgeTransientWorkspaceArtifact {
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.validateBridge(snapshot)
-        #endif
         try ensureDirectoryExists(workspaceDirectoryURL)
         let id = workspaceID ?? UUID()
         let fileURL = workspaceDirectoryURL.appendingPathComponent("bridge-workspace-\(id.uuidString).json")
@@ -50,9 +47,6 @@ final class LocalBridgeTransientWorkspaceStore {
             throw LocalBridgeTransientWorkspaceStoreError.invalidWorkspace
         }
 
-        #if REVOLUT_SANDBOX
-        try RevolutBoundary.validateBridge(snapshot)
-        #endif
         let values = try latestURL.resourceValues(forKeys: [.creationDateKey])
         let createdAt = values.creationDate ?? Date()
         let workspaceID = UUID(uuidString: latestURL.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "bridge-workspace-", with: "")) ?? UUID()

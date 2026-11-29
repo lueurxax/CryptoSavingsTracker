@@ -32,19 +32,6 @@ struct UnifiedGoalRowView: View {
     
     // MARK: - Body
     var body: some View {
-        #if REVOLUT_SANDBOX
-        if goal.revolutEnrollmentCurrency != nil {
-            VStack(alignment: .leading) {
-                Text(goal.name).font(.headline)
-                RevolutOwnerGoalValue(goal: goal)
-            }
-        } else { ordinaryBody }
-        #else
-        ordinaryBody
-        #endif
-    }
-
-    private var ordinaryBody: some View {
         rowContent
             .contentShape(Rectangle())
             .task {

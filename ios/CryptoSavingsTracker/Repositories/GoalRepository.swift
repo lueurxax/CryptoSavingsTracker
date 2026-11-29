@@ -123,41 +123,30 @@ class GoalRepository: GoalRepositoryProtocol {
     }
     
     func save(_ goal: Goal) async throws {
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            #if REVOLUT_SANDBOX
-            try RevolutBoundary.authorize("edit", in: modelContext, goalIDs: [goal.id])
-            #endif
-            modelContext.insert(goal)
-            try modelContext.save()
-        }
+        modelContext.insert(goal)
+        try modelContext.save()
     }
     
     func delete(_ goal: Goal) async throws {
-        let id = goal.id
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            #if REVOLUT_SANDBOX
-            try RevolutBoundary.authorizeGoalRemoval("delete", in: modelContext, goals: [goal])
-            #endif
-            modelContext.delete(goal)
-            try modelContext.save()
-        }
-        await NotificationManager.shared.cancelNotifications(forGoalID: id)
-        NotificationCenter.default.post(name: Notification.Name("goalDeleted"), object: goal)
+        // Cancel notifications before deletion
+        await NotificationManager.shared.cancelNotifications(for: goal)
+
+        modelContext.delete(goal)
+        try modelContext.save()
+
+        // Post notification for UI updates
+        let notification = Notification(name: Notification.Name("goalDeleted"), object: goal)
+        NotificationCenter.default.post(notification)
     }
 
     func deleteGoals(withIds ids: [UUID]) async throws {
-        let unique = Set(ids)
-        let removed = try await PersistenceOperationTransaction.withMutationAdmission {
-            let goals = try modelContext.fetch(FetchDescriptor<Goal>()).filter { unique.contains($0.id) }
-            #if REVOLUT_SANDBOX
-            try RevolutBoundary.authorizeGoalRemoval("delete", in: modelContext, goals: goals, requestedIDs: unique)
-            #endif
-            let removedIDs = goals.map(\.id)
-            for goal in goals { modelContext.delete(goal) }
-            try modelContext.save()
-            return removedIDs
+        for id in ids {
+            if let goal = try await fetchGoal(by: id) {
+                await NotificationManager.shared.cancelNotifications(for: goal)
+                modelContext.delete(goal)
+            }
         }
-        for id in removed { await NotificationManager.shared.cancelNotifications(forGoalID: id) }
+        try modelContext.save()
     }
 
     func goalExists(withId id: UUID) async throws -> Bool {
@@ -206,12 +195,6 @@ class AssetRepository: AssetRepositoryProtocol {
             }
         }
         
-        #if REVOLUT_SANDBOX
-        if let goal = try modelContext.fetch(FetchDescriptor<Goal>(predicate: #Predicate { $0.id == goalId })).first,
-           let assetID = goal.revolutEnrollmentAssetID, !seenIds.contains(assetID), let bank = try await fetchAsset(by: assetID) {
-            uniqueAssets.append(bank)
-        }
-        #endif
         return uniqueAssets
     }
     
@@ -224,36 +207,23 @@ class AssetRepository: AssetRepositoryProtocol {
     }
     
     func save(_ asset: Asset) async throws {
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            #if REVOLUT_SANDBOX
-            try RevolutBoundary.authorize("edit", in: modelContext, assetIDs: [asset.id])
-            #endif
-            modelContext.insert(asset)
-            try modelContext.save()
-        }
+        modelContext.insert(asset)
+        try modelContext.save()
     }
     
     func delete(_ asset: Asset) async throws {
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            #if REVOLUT_SANDBOX
-            try RevolutBoundary.authorize("delete", in: modelContext, assetIDs: [asset.id])
-            #endif
-            modelContext.delete(asset)
-            try modelContext.save()
-        }
+        modelContext.delete(asset)
+        try modelContext.save()
     }
     
     func updateBalance(for assetId: UUID, newBalance: Double) async throws {
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            guard try modelContext.fetch(FetchDescriptor<Asset>(predicate: #Predicate { $0.id == assetId })).first != nil else {
-                throw RepositoryError.assetNotFound
-            }
-            #if REVOLUT_SANDBOX
-            try RevolutBoundary.authorize("manualBalance", in: modelContext, assetIDs: [assetId])
-            #endif
-            // Balances are calculated from transactions.
-            try modelContext.save()
+        guard (try await fetchAsset(by: assetId)) != nil else {
+            throw RepositoryError.assetNotFound
         }
+
+        // Note: This would require adding a balance property to Asset model
+        // For now, balance is calculated from transactions
+        try modelContext.save()
     }
 }
 
@@ -318,25 +288,13 @@ class TransactionRepository: TransactionRepositoryProtocol {
     }
     
     func save(_ transaction: Transaction) async throws {
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            #if REVOLUT_SANDBOX
-            guard let asset = transaction.asset else { throw RevolutBoundary.Error.invalidImport }
-            try RevolutBoundary.authorize("manualBalance", in: modelContext, assetIDs: [asset.id])
-            #endif
-            modelContext.insert(transaction)
-            try modelContext.save()
-        }
+        modelContext.insert(transaction)
+        try modelContext.save()
     }
     
     func delete(_ transaction: Transaction) async throws {
-        try await PersistenceOperationTransaction.withMutationAdmission {
-            #if REVOLUT_SANDBOX
-            guard let asset = transaction.asset else { throw RevolutBoundary.Error.invalidImport }
-            try RevolutBoundary.authorize("manualBalance", in: modelContext, assetIDs: [asset.id])
-            #endif
-            modelContext.delete(transaction)
-            try modelContext.save()
-        }
+        modelContext.delete(transaction)
+        try modelContext.save()
     }
     
     func fetchRecentTransactions(limit: Int = 10) async throws -> [Transaction] {

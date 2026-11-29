@@ -338,7 +338,7 @@ extension CashFlowReplacementForm {
             goals = try context.fetch(FetchDescriptor<Goal>(sortBy: [SortDescriptor(\.name)]))
             assets = try context.fetch(FetchDescriptor<Asset>())
             let ledger = try CashFlowLedger(context: context).read()
-            for asset in assets where asset.isOrdinaryCashFlowFiat {
+            for asset in assets where asset.isManualFiatCash {
                 cashAllocations[asset.id] = ledger.allocations(for: asset)
             }
             if let goalID {

@@ -116,7 +116,7 @@ struct CashFlowExchangeForm: View {
 
     private var source: Asset? { assets.first { $0.isCrypto && sourceSelection?.matches($0) == true } }
 
-    private var cash: Asset? { assets.first { $0.isOrdinaryCashFlowFiat && cashSelection?.matches($0) == true } }
+    private var cash: Asset? { assets.first { $0.isManualFiatCash && cashSelection?.matches($0) == true } }
 
     private var feeAsset: Asset? { assets.first { feeSelection?.matches($0) == true } }
 
@@ -125,7 +125,7 @@ struct CashFlowExchangeForm: View {
     }
 
     private var cashAssets: [Asset] {
-        assets.filter(\.isOrdinaryCashFlowFiat).sorted { CashFlowText.asset($0) < CashFlowText.asset($1) }
+        assets.filter(\.isManualFiatCash).sorted { CashFlowText.asset($0) < CashFlowText.asset($1) }
     }
 
     private var matchingMovements: [Transaction] {

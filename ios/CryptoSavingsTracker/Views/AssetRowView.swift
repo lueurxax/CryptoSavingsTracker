@@ -81,22 +81,6 @@ struct AssetRowView: View {
     @State private var exchangeRates: [String: Double] = [:]
     @State private var mutationRetryState = PersistenceMutationRetryPresentationState<MutationAction>()
     
-    #if REVOLUT_SANDBOX
-    @ObservedObject private var revolut = RevolutSandboxClient.shared
-    @State private var showingBalanceSource = false
-    @State private var initialRevolutAllocateAll: UUID?
-    #endif
-
-    private var canAllocateAll: Bool {
-        #if REVOLUT_SANDBOX
-        if revolut.isEnrolled(asset) {
-            return revolut.canWrite && goal?.currency == asset.currency &&
-                (revolut.state(for: asset)?.projection?.free.units ?? 0) > 0
-        }
-        #endif
-        return unallocatedAmountForAllocationUI > 0.0000001
-    }
-
     private var safeAssetAddress: String? {
         guard let address = asset.address else { return nil }
         return address.isEmpty ? nil : address
@@ -184,17 +168,6 @@ struct AssetRowView: View {
             // Expanded Content
             if isExpanded {
                 VStack(alignment: .leading, spacing: 12) {
-                    #if REVOLUT_SANDBOX
-                    if asset.isManualFiatCash && RevolutWireMoney.supports(asset.currency) {
-                        Button { showingBalanceSource = true } label: {
-                            Label("Balance source", systemImage: "building.columns")
-                        }
-                        .designSystemSecondaryButton()
-                        .accessibilityIdentifier("asset.balanceSource")
-                        .padding(.horizontal)
-                    }
-                    #endif
-
                     assetActions
 
                     Divider()
@@ -361,18 +334,9 @@ struct AssetRowView: View {
             AddTransactionView(asset: asset, suggestedGoalID: goal?.id)
         }
         // NAV-MOD: MOD-01
-        #if REVOLUT_SANDBOX
-        .sheet(isPresented: $showingAllocationView, onDismiss: {
-            initialRevolutAllocateAll = nil
-        }) {
-            allocationEditor
-        }
-        .sheet(isPresented: $showingBalanceSource) { RevolutBalanceSourceView(asset: asset) }
-        #else
         .sheet(isPresented: $showingAllocationView) {
             AssetSharingView(asset: asset, currentGoalId: goal?.id)
         }
-        #endif
         .alert(
             "Change Not Saved",
             isPresented: Binding(
@@ -419,7 +383,7 @@ struct AssetRowView: View {
                 .designSystemSecondaryButton()
                 .accessibilityIdentifier("manageAllocationButton")
 
-                if let goal, canAllocateAll {
+                if let goal, unallocatedAmountForAllocationUI > 0.0000001 {
                     Button { allocateAllUnallocated(to: goal) } label: {
                         #if os(macOS)
                         Label("Allocate All", systemImage: "arrow.down.right")
@@ -469,22 +433,7 @@ struct AssetRowView: View {
         .padding(.top, 8)
     }
 
-    #if REVOLUT_SANDBOX
-    private var allocationEditor: some View {
-        var editor = AssetSharingView(asset: asset, currentGoalId: goal?.id)
-        editor.initialRevolutAllocateAll = initialRevolutAllocateAll
-        return editor
-    }
-    #endif
-
     private func allocateAllUnallocated(to goal: Goal) {
-        #if REVOLUT_SANDBOX
-        if revolut.isEnrolled(asset) {
-            initialRevolutAllocateAll = goal.id
-            showingAllocationView = true
-            return
-        }
-        #endif
         performMutation(.allocateAll(goal))
     }
     
@@ -512,7 +461,7 @@ struct AssetRowView: View {
     private func retryFailedMutation() {
         Task { @MainActor in
             var retryState = mutationRetryState
-            _ = await retryState.retryAdmittedAfterDismissal { action in
+            _ = await retryState.retryAfterDismissal { action in
                 try executeMutation(action)
             }
             mutationRetryState = retryState
@@ -520,11 +469,11 @@ struct AssetRowView: View {
     }
 
     private func performMutation(_ action: MutationAction) {
-        Task { @MainActor in
-            var retryState = mutationRetryState
-            _ = await retryState.performAdmitted(action) { try executeMutation(action) }
-            mutationRetryState = retryState
+        var retryState = mutationRetryState
+        _ = retryState.perform(action) {
+            try executeMutation(action)
         }
+        mutationRetryState = retryState
     }
 
     private func executeMutation(_ action: MutationAction) throws {
@@ -704,24 +653,7 @@ private extension AssetRowView {
         }
     }
 
-    @ViewBuilder
     func balanceSummary(alignment: HorizontalAlignment) -> some View {
-        #if REVOLUT_SANDBOX
-        if revolut.isEnrolled(asset) {
-            VStack(alignment: alignment, spacing: 2) {
-                if let p = revolut.state(for: asset)?.projection {
-                    let amount = goal.map { p.funded[$0.id.revolutKey] ?? RevolutWireMoney(0, asset.currency) } ?? p.balance
-                    Text(amount.label).font(.headline.monospacedDigit())
-                    Text("\(p.free.label) free").font(.footnote.monospacedDigit())
-                } else { Text("Current funding unknown").font(.footnote) }
-            }
-        } else { ordinaryBalanceSummary(alignment: alignment) }
-        #else
-        ordinaryBalanceSummary(alignment: alignment)
-        #endif
-    }
-
-    func ordinaryBalanceSummary(alignment: HorizontalAlignment) -> some View {
         VStack(alignment: alignment, spacing: 2) {
             if isLoadingBalance && lastBalanceUpdate == nil {
                 Text("Updating balance…")

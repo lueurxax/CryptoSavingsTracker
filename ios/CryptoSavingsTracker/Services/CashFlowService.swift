@@ -225,7 +225,7 @@ struct CashFlowService {
         useReserve: Bool,
         refresh: Bool = false
     ) async throws -> CashReplacementQuote {
-        guard source.isCrypto, cash.isOrdinaryCashFlowFiat else { throw CashFlowServiceError.wrongReplacementAssetPair }
+        guard source.isCrypto, cash.isManualFiatCash else { throw CashFlowServiceError.wrongReplacementAssetPair }
         guard goal.lifecycleStatus == .active else { throw CashFlowServiceError.inactiveGoal }
         let sourceCurrency = source.currency.uppercased()
         let cashCurrency = cash.currency.uppercased()
@@ -270,7 +270,7 @@ struct CashFlowService {
     }
 
     func replacementCashCapacity(asset: Asset, goal: Goal, state: CashFlowLedgerState) throws -> Decimal {
-        guard asset.isOrdinaryCashFlowFiat else { throw CashFlowServiceError.wrongReplacementAssetPair }
+        guard asset.isManualFiatCash else { throw CashFlowServiceError.wrongReplacementAssetPair }
         guard !state.unavailable else { throw CashFlowLedgerError.unavailable }
         guard !state.blockedAssetIDs.contains(asset.id) else { throw CashFlowServiceError.changedEntry }
         guard asset.storedManualBalance.isFinite else { throw CashFlowServiceError.unavailableBalance }

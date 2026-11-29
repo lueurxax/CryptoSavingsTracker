@@ -365,9 +365,6 @@ final class MonthlyPlanningViewModel: ObservableObject {
 
             // Map plans to MonthlyRequirement adapters for UI compatibility
             let requirements = goals.compactMap { goal -> MonthlyRequirement? in
-                #if REVOLUT_SANDBOX
-                if goal.revolutEnrollmentCurrency != nil { return nil }
-                #endif
                 guard let plan = plans.first(where: { $0.goalId == goal.id }) else { return nil }
                 return requirement(from: plan, goal: goal)
             }
@@ -940,9 +937,6 @@ final class MonthlyPlanningViewModel: ObservableObject {
         error = nil
 
         let requirements = goals.compactMap { goal -> MonthlyRequirement? in
-                #if REVOLUT_SANDBOX
-                if goal.revolutEnrollmentCurrency != nil { return nil }
-                #endif
             guard let plan = plans.first(where: { $0.goalId == goal.id }) else { return nil }
             return requirement(from: plan, goal: goal)
         }

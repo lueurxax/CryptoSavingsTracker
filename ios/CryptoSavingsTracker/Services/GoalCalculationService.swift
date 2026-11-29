@@ -48,10 +48,6 @@ struct GoalCurrentTotalResult: Equatable, Sendable {
     let total: Double
     let error: UserFacingError?
     let financialInputEvidence: GoalFinancialInputEvidence?
-    #if REVOLUT_SANDBOX
-    var revolutFunding: RevolutWireMoney?
-    var exactFundedTotal: Decimal?
-    #endif
 
     init(
         total: Double,

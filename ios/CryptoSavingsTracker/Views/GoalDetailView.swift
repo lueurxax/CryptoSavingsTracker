@@ -358,10 +358,7 @@ private struct ActiveGoalDetailContent: View {
     }
 
     private func hasStoredAllocation(_ asset: Asset) -> Bool {
-        #if REVOLUT_SANDBOX
-        if goal.revolutEnrollmentAssetID == asset.id { return true }
-        #endif
-        return (asset.allocations ?? []).contains { $0.goal?.id == goal.id }
+        (asset.allocations ?? []).contains { $0.goal?.id == goal.id }
     }
 
     private func goalTransactions(assets: [Asset]) -> [Transaction] {
@@ -372,40 +369,24 @@ private struct ActiveGoalDetailContent: View {
         }
     }
 
-    @ViewBuilder
-    private var ordinaryProgressRows: some View {
-        summaryRow(label: "Current", value: currencyAmount(goalViewModel.currentTotal), highlightsAmount: true)
-        summaryRow(label: "Progress", value: "\(Int((goalViewModel.progress * 100).rounded()))%")
-            .accessibilityIdentifier("goalSummaryProgress")
-        DesignSystemLinearProgress(progress: goalViewModel.progress, accessibilityLabel: Text("Goal progress"))
-            .accessibilityHidden(true)
-    }
-
     private var goalSummarySection: some View {
         Section("Goal Summary") {
             VStack(alignment: .leading, spacing: DesignSystemSpacing.row) {
                 summaryRow(label: "Target", value: currencyAmount(goal.targetAmount))
-                #if REVOLUT_SANDBOX
-                if goal.revolutEnrollmentCurrency != nil {
-                    RevolutOwnerGoalValue(goal: goal)
-                } else {
-                    ordinaryProgressRows
-                }
-                #else
-                ordinaryProgressRows
-                #endif
+                summaryRow(label: "Current", value: currencyAmount(goalViewModel.currentTotal), highlightsAmount: true)
+                summaryRow(
+                    label: "Progress",
+                    value: "\(Int((goalViewModel.progress * 100).rounded()))%"
+                )
+                .accessibilityIdentifier("goalSummaryProgress")
+                DesignSystemLinearProgress(progress: goalViewModel.progress, accessibilityLabel: Text("Goal progress"))
+                    .accessibilityHidden(true)
                 summaryRow(
                     label: "Deadline",
                     value: "\(goal.deadline.formatted(date: .abbreviated, time: .omitted))"
                         + " (\(goal.daysRemaining) days remaining)"
                 )
-                #if REVOLUT_SANDBOX
-                if goal.revolutEnrollmentCurrency == nil {
-                    summaryRow(label: "Suggested deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
-                }
-                #else
                 summaryRow(label: "Suggested deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
-                #endif
 
                 VStack(alignment: .leading, spacing: 4) {
                     Button { Task { await refreshBalances() } } label: {
@@ -805,11 +786,13 @@ private struct ActiveGoalDetailContent: View {
     }
 
     private func performAssetMutation(_ action: AssetMutationAction) {
-        Task { @MainActor in
-            var retryState = assetMutationRetryState
-            let didSucceed = await retryState.performAdmitted(action) { try executeAssetMutation(action) }
-            assetMutationRetryState = retryState
-            if didSucceed { removeExpandedAssetIDs(action.assetIDs) }
+        var retryState = assetMutationRetryState
+        let didSucceed = retryState.perform(action) {
+            try executeAssetMutation(action)
+        }
+        assetMutationRetryState = retryState
+        if didSucceed {
+            removeExpandedAssetIDs(action.assetIDs)
         }
     }
 
@@ -817,7 +800,7 @@ private struct ActiveGoalDetailContent: View {
         Task { @MainActor in
             var retryState = assetMutationRetryState
             let action = retryState.action
-            let didSucceed = await retryState.retryAdmittedAfterDismissal { action in
+            let didSucceed = await retryState.retryAfterDismissal { action in
                 try executeAssetMutation(action)
             }
             assetMutationRetryState = retryState

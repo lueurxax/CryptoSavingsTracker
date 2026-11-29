@@ -475,6 +475,5 @@ flowchart LR
 
 ## Related Documentation
 
-- Native funding and period-end evidence for a linked sandbox asset are described in the [Revolut balance sandbox](REVOLUT_BALANCE_SANDBOX.md#history-and-protected-money).
 - `CONTRIBUTION_TRACKING_REDESIGN.md` - Architecture overview and design decisions
 - `CLOUDKIT_MIGRATION_PLAN.md` - CloudKit compatibility requirements

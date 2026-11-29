@@ -58,28 +58,6 @@ struct PersistenceMutationRetryPresentationState<Action> {
         return didSucceed
     }
 
-    @MainActor
-    @discardableResult
-    mutating func performAdmitted(_ action: Action, operation: () throws -> Void) async -> Bool {
-        let outcome: Result<Void, Error>
-        do {
-            try await PersistenceOperationTransaction.withMutationAdmission(operation)
-            outcome = .success(())
-        } catch {
-            outcome = .failure(error)
-        }
-        return perform(action, operation: outcome.get)
-    }
-
-    @MainActor
-    @discardableResult
-    mutating func retryAdmittedAfterDismissal(operation: (Action) throws -> Void) async -> Bool {
-        guard let action else { return true }
-        isPresented = false
-        await Task.yield()
-        return await performAdmitted(action) { try operation(action) }
-    }
-
     /// Records SwiftUI's presentation dismissal without discarding the retry
     /// action. Only explicit cancellation or successful persistence clears it.
     mutating func presentationDismissed() {
@@ -579,16 +557,5 @@ struct PersistenceAllocationGraphSnapshot {
             state.goal.allocations = state.allocations
             state.goal.allocationHistory = state.allocationHistory
         }
-    }
-}
-
-extension PersistenceOperationTransaction {
-    /// The synchronous closure verifies every authority guard before staging any model changes.
-    @MainActor static func withMutationAdmission<Value>(_ operation: () throws -> Value) async throws -> Value {
-        #if REVOLUT_SANDBOX
-        return try await RevolutSandboxClient.shared.withAdmission(operation)
-        #else
-        return try operation()
-        #endif
     }
 }
