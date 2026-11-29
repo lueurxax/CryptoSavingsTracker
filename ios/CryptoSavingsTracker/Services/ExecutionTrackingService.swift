@@ -16,7 +16,9 @@ final class ExecutionTrackingService {
     private let saveChanges: () throws -> Void
     private let now: () -> Date
     private let undoWindowHours: @MainActor () -> Int
-    var protectedPlanValidator: (@MainActor (String, [MonthlyPlan], [Goal]) async throws -> Void)?
+    var protectedPlanValidator: (
+        @MainActor (String, [MonthlyPlan], [Goal]) async throws -> ProtectedDraftFinancialInputs?
+    )?
     private let makeCompletionEvent: (
         MonthlyExecutionRecord,
         Int,
@@ -215,10 +217,11 @@ final class ExecutionTrackingService {
         let (_, contributions) = try await calculator.contributionSnapshots(for: events)
         let preStartContributions = Dictionary(grouping: contributions, by: \.goalId)
         let originalPlans = plans.map(ProtectedStartPlanState.init)
+        let calculationInputs: ProtectedDraftFinancialInputs?
         if let protectedPlanValidator {
-            try await protectedPlanValidator(monthLabel, plans, goals)
+            calculationInputs = try await protectedPlanValidator(monthLabel, plans, goals)
         } else {
-            try await ProtectedPlanStartValidation.validate(
+            calculationInputs = try await ProtectedPlanStartValidation.validate(
                 monthLabel: monthLabel, plans: plans, goals: goals, modelContext: modelContext, at: startedAt
             )
         }
@@ -247,6 +250,10 @@ final class ExecutionTrackingService {
                 guard MoneyQuantizer.compare(expected, actual) == .orderedSame else {
                     throw ExecutionError.executionInputsChanged
                 }
+            }
+            // The fingerprints matched. Use the calculation's context for the exact balance sum.
+            if let calculationInputs, !calculationInputs.isCurrent(for: goals) {
+                throw ExecutionError.executionInputsChanged
             }
             return try persistStart(
                 for: monthLabel, from: plans, goals: goals, preStartContributions: preStartContributions, at: startedAt

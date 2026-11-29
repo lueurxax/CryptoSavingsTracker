@@ -404,7 +404,7 @@ final class MonthlyPlanService {
               context.protectionMatches(goals) else {
             throw Self.incompleteProtectedDraft
         }
-        let (draft, preparedContext) = try await ProtectedPlanStartValidation.prepare(
+        let (draft, preparedContext, _) = try await ProtectedPlanStartValidation.prepare(
             monthLabel: monthLabel, plans: plans, goals: goals, modelContext: modelContext
         )
         let snapshots = plans.map(MonthlyPlanMutationSnapshot.init)

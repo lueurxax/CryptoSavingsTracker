@@ -100,8 +100,7 @@ final class DeduplicationService {
             var totalRemoved = 0
 
             totalRemoved += try deduplicateGoals(in: operationContext)
-            totalRemoved += try deduplicateMonthlyPlans(in: operationContext)
-            totalRemoved += try deduplicateExecutionRecords(in: operationContext)
+            totalRemoved += try deduplicateMonthlyPlanning(in: operationContext)
             totalRemoved += try deduplicateCompletedExecutions(in: operationContext)
             totalRemoved += try deduplicateAssets(in: operationContext)
             totalRemoved += try deduplicateAssetAllocations(in: operationContext)
@@ -305,11 +304,19 @@ final class DeduplicationService {
     /// Deduplicate MonthlyPlan by (monthLabel, goalId). Keep the most recently modified.
     @discardableResult
     func deduplicateMonthlyPlans(in context: ModelContext) throws -> Int {
-        let descriptor = FetchDescriptor<MonthlyPlan>(
-            sortBy: [SortDescriptor(\.lastModifiedDate, order: .reverse)]
-        )
-        let plans = try context.fetch(descriptor)
+        let plans = try fetchMonthlyPlans(in: context)
+        let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        let protectedMonths = protectedMonthLabels(plans: plans, records: records)
+        return deduplicateMonthlyPlans(plans.filter { !protectedMonths.contains($0.monthLabel) }, in: context)
+    }
 
+    private func fetchMonthlyPlans(in context: ModelContext) throws -> [MonthlyPlan] {
+        try context.fetch(FetchDescriptor<MonthlyPlan>(
+            sortBy: [SortDescriptor(\.lastModifiedDate, order: .reverse)]
+        ))
+    }
+
+    private func deduplicateMonthlyPlans(_ plans: [MonthlyPlan], in context: ModelContext) -> Int {
         var seen = Set<String>()
         var removed = 0
 
@@ -338,6 +345,12 @@ final class DeduplicationService {
     @discardableResult
     func deduplicateExecutionRecords(in context: ModelContext) throws -> Int {
         let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        let plans = try context.fetch(FetchDescriptor<MonthlyPlan>())
+        let protectedMonths = protectedMonthLabels(plans: plans, records: records)
+        return try deduplicateExecutionRecords(records.filter { !protectedMonths.contains($0.monthLabel) }, in: context)
+    }
+
+    private func deduplicateExecutionRecords(_ records: [MonthlyExecutionRecord], in context: ModelContext) throws -> Int {
         let groups = Dictionary(grouping: records, by: \.monthLabel)
         var recordsToDelete: [MonthlyExecutionRecord] = []
 
@@ -387,6 +400,97 @@ final class DeduplicationService {
             )
         }
         return recordsToDelete.count
+    }
+
+    private func deduplicateMonthlyPlanning(in context: ModelContext) throws -> Int {
+        let plans = try fetchMonthlyPlans(in: context)
+        let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        let protectedMonths = protectedMonthLabels(plans: plans, records: records)
+        var removed = deduplicateMonthlyPlans(plans.filter { !protectedMonths.contains($0.monthLabel) }, in: context)
+        removed += try deduplicateExecutionRecords(records.filter { !protectedMonths.contains($0.monthLabel) }, in: context)
+
+        let plansByMonth = Dictionary(grouping: plans.filter { protectedMonths.contains($0.monthLabel) }, by: \.monthLabel)
+        let recordsByMonth = Dictionary(grouping: records.filter { protectedMonths.contains($0.monthLabel) }, by: \.monthLabel)
+        for (month, heads) in recordsByMonth where heads.count > 1 {
+            removed += try deduplicateProtectedMonth(heads: heads, rows: plansByMonth[month, default: []], in: context)
+        }
+        return removed
+    }
+
+    private func protectedMonthLabels(plans: [MonthlyPlan], records: [MonthlyExecutionRecord]) -> Set<String> {
+        Set(records.lazy.filter { $0.protectedDraftContextData != nil }.map(\.monthLabel))
+            .union(plans.lazy.filter(hasProtectedPlanningFields).map(\.monthLabel))
+    }
+
+    private func hasProtectedPlanningFields(_ plan: MonthlyPlan) -> Bool {
+        plan.protectedPlanningContextData != nil || plan.protectedMonthlyMinimum != nil
+            || plan.protectedMonthContribution != nil || plan.isBudgetCalculatedZero
+    }
+
+    private func deduplicateProtectedMonth(
+        heads: [MonthlyExecutionRecord], rows: [MonthlyPlan], in context: ModelContext
+    ) throws -> Int {
+        let executionHeads = heads.filter { !isEvidenceFreeDraft($0) }
+        guard executionHeads.count <= 1 else {
+            throw DeduplicationError.conflictingExecutionEvidence(
+                monthLabel: heads[0].monthLabel, recordIDs: executionHeads.map(\.id)
+            )
+        }
+
+        let execution = executionHeads.first
+        let linkedRows = rows.filter { $0.executionRecord != nil }
+        if let execution {
+            guard execution.status == .executing || execution.status == .closed else { return 0 }
+            let state: MonthlyPlan.PlanState = execution.status == .closed ? .completed : .executing
+            let linkedGoals = Set(linkedRows.map(\.goalId))
+            guard !linkedRows.isEmpty, linkedGoals.count == linkedRows.count,
+                  Set(execution.goalIds).isSubset(of: linkedGoals),
+                  linkedRows.allSatisfy({ $0.executionRecord === execution && $0.stateRawValue == state.rawValue })
+            else { return 0 }
+        } else if !linkedRows.isEmpty {
+            return 0
+        }
+
+        // A revision may arrive as separate records. Leave all candidates intact until every
+        // protected head has its complete set of matching rows and all protected rows are accounted for.
+        var drafts: [UUID: (head: MonthlyExecutionRecord, revision: ProtectedPlanningContext)] = [:]
+        for head in heads where isEvidenceFreeDraft(head) {
+            guard let data = head.protectedDraftContextData, let revision = try? ProtectedPlanningContext.decode(data),
+                  let id = revision.revisionID, drafts[id] == nil, revision.month == head.monthLabel
+            else { return 0 }
+            drafts[id] = (head, revision)
+        }
+        let draftGoals = Set(drafts.values.map { $0.revision.goalIDs })
+        let protectedGoals = Set(drafts.values.map { $0.revision.protectedGoalIDs })
+        guard draftGoals.count <= 1, protectedGoals.count <= 1 else { return 0 }
+        let coveredGoals = Set(drafts.values.flatMap { $0.revision.goalIDs }).union(linkedRows.map(\.goalId))
+
+        var rowsByRevision: [UUID: [MonthlyPlan]] = [:]
+        for row in rows where row.executionRecord == nil {
+            if row.stateRawValue == MonthlyPlan.PlanState.draft.rawValue,
+               !hasProtectedPlanningFields(row), !coveredGoals.contains(row.goalId) { continue }
+            guard row.stateRawValue == MonthlyPlan.PlanState.draft.rawValue,
+                  let data = row.protectedPlanningContextData,
+                  let replica = try? ProtectedPlanningContext.decode(data), let id = replica.revisionID,
+                  let (_, revision) = drafts[id], replica == revision else { return 0 }
+            rowsByRevision[id, default: []].append(row)
+        }
+        for (id, draft) in drafts {
+            guard let cohort = rowsByRevision[id], draft.revision.matches(cohort) else { return 0 }
+        }
+
+        let survivingHead = execution ?? drafts.values.map(\.head).max { lhs, rhs in
+            if lhs.createdAt == rhs.createdAt { return lhs.id.uuidString > rhs.id.uuidString }
+            return lhs.createdAt < rhs.createdAt
+        }
+        var removed = 0
+        for (id, draft) in drafts where draft.head !== survivingHead {
+            let cohort = rowsByRevision[id, default: []]
+            cohort.forEach(context.delete)
+            context.delete(draft.head)
+            removed += cohort.count + 1
+        }
+        return removed
     }
 
     /// CompletedExecution is append-only lifecycle evidence. A month can have

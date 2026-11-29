@@ -157,21 +157,23 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
 
 @MainActor
 enum ProtectedPlanStartValidation {
+    @discardableResult
     static func validate(
         monthLabel: String, plans: [MonthlyPlan], goals: [Goal], modelContext: ModelContext,
         at referenceDate: Date = Date()
-    ) async throws {
-        let (draft, context) = try await prepare(
+    ) async throws -> ProtectedDraftFinancialInputs {
+        let (draft, context, financialInputs) = try await prepare(
             monthLabel: monthLabel, plans: plans, goals: goals, modelContext: modelContext,
             startReferenceDate: referenceDate
         )
         try apply(draft: draft, to: plans, context: context, startingExecution: true)
+        return financialInputs
     }
 
     static func prepare(
         monthLabel: String, plans: [MonthlyPlan], goals: [Goal], modelContext: ModelContext,
         startReferenceDate: Date? = nil
-    ) async throws -> (BudgetCalculatorPlan, ProtectedPlanningContext) {
+    ) async throws -> (BudgetCalculatorPlan, ProtectedPlanningContext, ProtectedDraftFinancialInputs) {
         let eligible = goals.filter { $0.lifecycleStatus == .active }
         let goalIDs = eligible.map(\.id)
         guard Set(goalIDs) == Set(plans.map(\.goalId)), goalIDs.count == plans.count,
@@ -200,7 +202,7 @@ enum ProtectedPlanStartValidation {
         let contributionsThrough = startReferenceDate.map {
             Date(timeIntervalSinceReferenceDate: $0.timeIntervalSinceReferenceDate.nextDown)
         }
-        let draft = try await calculator.protectedDraft(
+        let (draft, financialInputs) = try await calculator.protectedDraft(
             goals: eligible, plans: plans, context: context,
             referenceDate: startReferenceDate, contributionsThrough: contributionsThrough
         )
@@ -211,7 +213,7 @@ enum ProtectedPlanStartValidation {
                                         draftSignature: draftSignature, in: modelContext) else {
             throw MonthlyPlanningError.calculationFailed("Planning inputs changed. Refresh the plan and retry.")
         }
-        return (draft, context)
+        return (draft, context, financialInputs)
     }
 
     private static func matchesPersistedDraft(

@@ -5,6 +5,126 @@ import Testing
 
 @MainActor
 struct ProtectedPlanningStartRevisionTests {
+    @Test(arguments: [false, true])
+    func startRejectsAWalletBalanceChangeAfterCalculation(automatic: Bool) async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let month = "2031-01"
+        let monthStart = try PlanningMonthContract.startDate(for: month)
+        let startedAt = monthStart.addingTimeInterval(3_600)
+        let goal = Goal(name: "Wallet reserve", currency: "ETH", targetAmount: 20,
+                        deadline: monthStart.addingTimeInterval(5 * 86_400), startDate: monthStart)
+        goal.protectsMonthlyMinimum = true
+        let address = "0x" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() + "01234567"
+        let asset = Asset(currency: "ETH", address: address, chainId: "ETH")
+        let plan = MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: 10,
+                               remainingAmount: 10, monthsRemaining: 1, currency: "ETH")
+        let head = MonthlyExecutionRecord(monthLabel: month, goalIds: [goal.id])
+        let revision = ProtectedPlanningContext(month: month, budget: 10, currency: "ETH", paymentDay: 5,
+                                               goalIDs: [goal.id], protectedGoalIDs: [goal.id]).revised()
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(AssetAllocation(asset: asset, goal: goal, amount: 20))
+        context.insert(plan)
+        context.insert(head)
+        try revision.store(on: [plan], record: head)
+        try context.save()
+
+        // The real balance service reads this cache entry without contacting its provider.
+        let key = BalanceCacheManager.balanceCacheKey(chainId: "ETH", address: address, symbol: "ETH")
+        BalanceCacheManager.shared.cacheBalance(10, for: key)
+        let service = ExecutionTrackingService(modelContext: context, now: { startedAt })
+        service.protectedPlanValidator = { label, plans, goals in
+            let inputs = try await ProtectedPlanStartValidation.validate(
+                monthLabel: label, plans: plans, goals: goals, modelContext: context, at: startedAt
+            )
+            #expect(plans.first?.protectedMonthlyMinimum == 10)
+            #expect(plans.first?.protectedMonthContribution == 0)
+            BalanceCacheManager.shared.cacheBalance(0, for: key)
+            return inputs
+        }
+
+        func start() async throws {
+            if automatic {
+                let settings = MonthlyPlanningSettings()
+                let wasEnabled = settings.autoStartEnabled
+                defer { settings.autoStartEnabled = wasEnabled }
+                settings.autoStartEnabled = true
+                let scheduler = AutomationScheduler(settings: settings, modelContext: context,
+                                                    executionTrackingService: service, now: { startedAt })
+                try await scheduler.checkAndExecuteAutomation()
+            } else {
+                _ = try await service.startValidatedTracking(for: month, from: [plan], goals: [goal])
+            }
+        }
+
+        await #expect(throws: ExecutionTrackingService.ExecutionError.self) { try await start() }
+        let reader = ModelContext(container)
+        try #require(try reader.fetch(FetchDescriptor<MonthlyExecutionRecord>()).first?.status == .draft)
+        #expect(try reader.fetchCount(FetchDescriptor<ExecutionSnapshot>()) == 0)
+        #expect(plan.protectedMonthlyMinimum == nil)
+
+        service.protectedPlanValidator = nil
+        await #expect(throws: MonthlyPlanningError.self) { try await start() }
+        #expect(head.status == .draft)
+
+        let recoveredRevision = ProtectedPlanningContext(
+            month: month, budget: 20, currency: "ETH", paymentDay: 5,
+            goalIDs: [goal.id], protectedGoalIDs: [goal.id]
+        ).revised()
+        try recoveredRevision.store(on: [plan], record: head)
+        try context.save()
+        try await start()
+
+        #expect(head.status == .executing)
+        let frozen = try #require(head.snapshot?.snapshot(for: goal.id))
+        #expect(frozen.plannedAmount == 20)
+        #expect(frozen.preStartContributions?.isEmpty == true)
+    }
+
+    @Test
+    func startCanUseStableProjectedCashAllocation() async throws {
+        let schema = PersistenceStackFactory.schema
+        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [configuration])
+        let context = container.mainContext
+        let month = "2031-01"
+        let monthStart = try PlanningMonthContract.startDate(for: month)
+        let depositDate = monthStart.addingTimeInterval(-86_400)
+        let startedAt = monthStart.addingTimeInterval(3_600)
+        let goal = Goal(name: "Cash reserve", currency: "EUR", targetAmount: 100,
+                        deadline: monthStart.addingTimeInterval(5 * 86_400), startDate: depositDate)
+        goal.protectsMonthlyMinimum = true
+        let asset = Asset(currency: "EUR")
+        let plan = MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: 60,
+                               remainingAmount: 60, monthsRemaining: 1, currency: "EUR")
+        let head = MonthlyExecutionRecord(monthLabel: month, goalIds: [goal.id])
+        let revision = ProtectedPlanningContext(month: month, budget: 60, currency: "EUR", paymentDay: 5,
+                                               goalIDs: [goal.id], protectedGoalIDs: [goal.id]).revised()
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(Transaction(amount: 40, asset: asset, date: depositDate))
+        context.insert(plan)
+        context.insert(head)
+        try revision.store(on: [plan], record: head)
+        try context.save()
+
+        var salary = CashFlowRevision(kind: .salary, status: .recorded)
+        salary.allocationDeltas = [
+            CashFlowAllocationDelta(assetID: asset.id, goalID: goal.id, amount: 40, date: depositDate)
+        ]
+        try CashFlowLedger(context: context).commit(salary)
+        #expect(goal.allocations?.isEmpty != false)
+        #expect(goal.allocationBreakdown.first?.amount == 40)
+
+        let service = ExecutionTrackingService(modelContext: context, now: { startedAt })
+        let record = try await service.startValidatedTracking(for: month, from: [plan], goals: [goal])
+        let frozen = try #require(record.snapshot?.snapshot(for: goal.id))
+        #expect(record.status == .executing)
+        #expect(frozen.plannedAmount == 60)
+        #expect(frozen.preStartContributions?.isEmpty == true)
+    }
+
     enum HistoryCorrection: CaseIterable {
         case alreadyFundedInDecember
         case revisedJanuaryTimestamp
@@ -45,7 +165,7 @@ struct ProtectedPlanningStartRevisionTests {
         let rates = MockExchangeRateService()
         let tracking = ExecutionTrackingService(modelContext: context, exchangeRateService: rates, now: { startedAt })
         tracking.protectedPlanValidator = { label, plans, goals in
-            try await ProtectedPlanStartValidation.validate(
+            let inputs = try await ProtectedPlanStartValidation.validate(
                 monthLabel: label, plans: plans, goals: goals, modelContext: context, at: startedAt
             )
             #expect(plans.first?.effectiveAmount == 100)
@@ -63,6 +183,7 @@ struct ProtectedPlanningStartRevisionTests {
                 history.timestamp = correctedDate
             }
             try writer.save()
+            return inputs
         }
 
         func start(_ service: ExecutionTrackingService) async throws {
@@ -135,7 +256,7 @@ struct ProtectedPlanningStartRevisionTests {
             modelContext: context, exchangeRateService: MockExchangeRateService(), now: { startedAt }
         )
         service.protectedPlanValidator = { month, plans, goals in
-            try await ProtectedPlanStartValidation.validate(
+            let inputs = try await ProtectedPlanStartValidation.validate(
                 monthLabel: month, plans: plans, goals: goals, modelContext: context, at: startedAt
             )
             #expect(plans.first?.protectedMonthlyMinimum == 60)
@@ -143,6 +264,7 @@ struct ProtectedPlanningStartRevisionTests {
             let previousDeposit = try #require(writer.fetch(FetchDescriptor<Transaction>()).first)
             writer.delete(previousDeposit)
             try writer.save()
+            return inputs
         }
 
         if automatic {

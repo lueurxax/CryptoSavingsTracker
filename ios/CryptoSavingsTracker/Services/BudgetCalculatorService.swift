@@ -10,6 +10,25 @@ import SwiftData
 import Combine
 import CryptoKit
 
+struct ProtectedDraftFinancialInputs {
+    let goals: [UUID: GoalFinancialInputEvidence]
+    let rates: [ExchangeRateSnapshotEvidence]
+
+    @MainActor
+    func isCurrent(for activeGoals: [Goal]) -> Bool {
+        let exchangeRateService = DIContainer.shared.exchangeRateService
+        let goalCalculationService = GoalCalculationService(
+            exchangeRateService: exchangeRateService, tatumService: DIContainer.shared.tatumService
+        )
+        return goals.count == activeGoals.count && activeGoals.allSatisfy { goal in
+            guard let evidence = goals[goal.id] else { return false }
+            return goalCalculationService.financialInputEvidenceIsCurrent(evidence, for: goal)
+        } && rates.allSatisfy { rate in
+            exchangeRateService.rateSnapshotEvidence(from: rate.from, to: rate.to) == rate
+        }
+    }
+}
+
 /// Service for computing budget calculator previews with optimal contribution sequencing.
 @MainActor
 final class BudgetCalculatorService: ObservableObject {
@@ -861,6 +880,7 @@ final class BudgetCalculatorService: ObservableObject {
         let snapshotId: String?
         let ratesByPair: [String: Double]
         let affectedCurrencies: [String]
+        var financialInputs: [ExchangeRateSnapshotEvidence] = []
     }
 
     private struct CachedRateSnapshot {
@@ -871,6 +891,7 @@ final class BudgetCalculatorService: ObservableObject {
     private struct RemainingSnapshotState {
         let remainingByGoal: [UUID: Double]
         let error: Error?
+        var financialInputs: [UUID: GoalFinancialInputEvidence] = [:]
 
         var isComplete: Bool {
             error == nil
@@ -885,6 +906,7 @@ final class BudgetCalculatorService: ObservableObject {
 
     private func evaluateRemainingSnapshot(for goals: [Goal]) async -> RemainingSnapshotState {
         var remainingByGoal: [UUID: Double] = [:]
+        var financialInputs: [UUID: GoalFinancialInputEvidence] = [:]
 
         for goal in goals {
             let currentTotalResult = await GoalCalculationService.getCurrentTotalResult(for: goal)
@@ -897,9 +919,10 @@ final class BudgetCalculatorService: ObservableObject {
                 )
             }
             remainingByGoal[goal.id] = max(0, goal.targetAmount - currentTotalResult.total)
+            financialInputs[goal.id] = currentTotalResult.financialInputEvidence
         }
 
-        return RemainingSnapshotState(remainingByGoal: remainingByGoal, error: nil)
+        return RemainingSnapshotState(remainingByGoal: remainingByGoal, error: nil, financialInputs: financialInputs)
     }
 
     private func unavailablePlan(budget: Double, currency: String) -> BudgetCalculatorPlan {
@@ -982,10 +1005,12 @@ final class BudgetCalculatorService: ObservableObject {
     func protectedDraft(
         goals: [Goal], plans: [MonthlyPlan], context: ProtectedPlanningContext,
         referenceDate: Date? = nil, contributionsThrough: Date? = nil
-    ) async throws -> BudgetCalculatorPlan {
+    ) async throws -> (plan: BudgetCalculatorPlan, financialInputs: ProtectedDraftFinancialInputs) {
         let remaining = await evaluateRemainingSnapshot(for: goals)
         if let error = remaining.error { throw error }
-        let rates = await evaluateRateSnapshot(for: goals, targetCurrency: context.currency, reusing: nil)
+        let rates = await evaluateRateSnapshot(
+            for: goals, targetCurrency: context.currency, reusing: nil, captureFinancialInputs: true
+        )
         guard rates.affectedCurrencies.isEmpty else {
             throw MonthlyPlanningError.currencyConversionFailed(rates.affectedCurrencies.joined(separator: ", "))
         }
@@ -1017,7 +1042,7 @@ final class BudgetCalculatorService: ObservableObject {
             month: context.month, paymentDay: context.paymentDay
         )
         guard let plan = result.plan else { throw lastError ?? MonthlyPlanningError.calculationFailed("The draft is not feasible.") }
-        return plan
+        return (plan, ProtectedDraftFinancialInputs(goals: remaining.financialInputs, rates: rates.financialInputs))
     }
 
     private func solveProtectedBudget<Result: Sendable>(
@@ -1124,7 +1149,8 @@ final class BudgetCalculatorService: ObservableObject {
     private func evaluateRateSnapshot(
         for goals: [Goal],
         targetCurrency: String,
-        reusing preferredSnapshotId: String?
+        reusing preferredSnapshotId: String?,
+        captureFinancialInputs: Bool = false
     ) async -> RateSnapshotState {
         let targetCurrencyUpper = targetCurrency.uppercased()
         let conversions = Set(goals.map { $0.currency.uppercased() }.filter { $0 != targetCurrencyUpper })
@@ -1155,6 +1181,7 @@ final class BudgetCalculatorService: ObservableObject {
         var failed: [String] = []
         var ratesByPair: [String: Double] = [:]
         var snapshotEntries: [RateSnapshotEntry] = []
+        var financialInputs: [ExchangeRateSnapshotEvidence] = []
         let timestampFormatter = ISO8601DateFormatter()
         let snapshotDate = now()
         let snapshotTimestamp = timestampFormatter.string(from: snapshotDate)
@@ -1162,6 +1189,14 @@ final class BudgetCalculatorService: ObservableObject {
         for source in conversions.sorted() {
             do {
                 let rate = try await exchangeRateService.fetchRate(from: source, to: targetCurrency)
+                if captureFinancialInputs {
+                    guard let snapshot = exchangeRateService.rateSnapshotEvidence(from: source, to: targetCurrencyUpper),
+                          snapshot.rate == rate.bitPattern else {
+                        failed.append(source)
+                        continue
+                    }
+                    financialInputs.append(snapshot)
+                }
                 ratesByPair[rateKey(from: source, to: targetCurrencyUpper)] = rate
                 snapshotEntries.append(
                     RateSnapshotEntry(
@@ -1189,7 +1224,8 @@ final class BudgetCalculatorService: ObservableObject {
             lastUpdated: snapshotDate,
             snapshotId: snapshotId,
             ratesByPair: ratesByPair,
-            affectedCurrencies: []
+            affectedCurrencies: [],
+            financialInputs: financialInputs
         )
     }
 

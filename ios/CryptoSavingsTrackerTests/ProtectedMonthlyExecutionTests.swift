@@ -130,7 +130,7 @@ struct ProtectedMonthlyExecutionTests {
             exchangeRateService: MockExchangeRateService(),
             now: { Date(timeIntervalSince1970: 1_704_410_000) }
         )
-        service.protectedPlanValidator = { _, _, _ in }
+        service.protectedPlanValidator = { _, _, _ in nil }
         let record = try await service.startValidatedTracking(for: "2024-01", from: [plan], goals: [goal])
         let snapshot = try #require(record.snapshot?.snapshot(for: goal.id))
         #expect(snapshot.protectedMonthlyMinimum == 0)
@@ -176,6 +176,7 @@ struct ProtectedMonthlyExecutionTests {
             plans[0].protectedMonthContribution = 120
             plans[0].budgetSuggestedAmount = 150
             plans[0].skipThisMonth(false)
+            return nil
         }
         await #expect(throws: ExecutionTrackingService.ExecutionError.self) {
             try await service.startValidatedTracking(for: "2024-01", from: [plan], goals: [goal])
@@ -197,7 +198,7 @@ struct ProtectedMonthlyExecutionTests {
         var clock = startedAt
         let rates = MockExchangeRateService()
         let service = ExecutionTrackingService(modelContext: context, exchangeRateService: rates, now: { clock })
-        service.protectedPlanValidator = { _, _, _ in }
+        service.protectedPlanValidator = { _, _, _ in nil }
 
         let goal = Goal(
             name: "Protected Goal", currency: "EUR", targetAmount: 500,
