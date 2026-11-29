@@ -640,6 +640,12 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         let importKey = app.buttons["revolut.connection.import"]
         XCTAssertTrue(importKey.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["saveAssetButton"].isEnabled)
+        let setup = app.buttons["How to set up Enable Banking"].firstMatch
+        XCTAssertTrue(setup.waitForExistence(timeout: 5))
+        setup.tap()
+        let redirect = app.staticTexts["https://lueurxax.github.io/revolut/callback.html"]
+        XCTAssertTrue(redirect.waitForExistence(timeout: 5))
+        setup.tap()
         tapForce(importKey)
         let pickerCancel = app.buttons["Cancel"].firstMatch
         XCTAssertTrue(pickerCancel.waitForExistence(timeout: 8))
@@ -697,11 +703,10 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
 
     @MainActor
     private func catalogCell(_ currency: String, search: XCUIElement) -> XCUIElement {
+        // Keep the selected row above the iPhone keyboard before tapping it.
+        search.tap()
+        search.typeText(String(currency.prefix(1)))
         let cell = app.buttons["currencyCell-\(currency)"].firstMatch
-        if !cell.isHittable {
-            search.tap()
-            search.typeText(String(currency.prefix(1)))
-        }
         XCTAssertTrue(cell.waitForExistence(timeout: 5), "The public catalog should list \(currency).")
         XCTAssertTrue(cell.isHittable, "The currency must be selectable through its catalog cell.")
         return cell

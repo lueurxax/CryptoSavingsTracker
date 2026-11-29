@@ -2,7 +2,7 @@ import Foundation
 
 struct RevolutAuthorization: Sendable {
     let authorizationURL: URL
-    var redirectURL: URL { RevolutAPI.nativeRedirect }
+    var redirectURL: URL { RevolutAPI.redirectURL }
     fileprivate let state: String
     fileprivate let requestedExpiry: Date
 }
@@ -51,7 +51,7 @@ struct RevolutObservation: Codable, Equatable, Sendable {
 
 enum RevolutAPIError: LocalizedError, Equatable, Sendable {
     case applicationNotReady
-    case nativeRedirectNotRegistered
+    case redirectNotRegistered
     case invalidConsentValidity
     case revolutUnavailable
     case unsupportedPSUHeaders
@@ -73,8 +73,8 @@ enum RevolutAPIError: LocalizedError, Equatable, Sendable {
         switch self {
         case .applicationNotReady:
             "Check that your Enable Banking app is active in Production and allows account information access in Cyprus."
-        case .nativeRedirectNotRegistered:
-            "In Enable Banking Control Panel, choose your API application → Edit. Add \(RevolutAPI.nativeRedirect.absoluteString) to Allowed redirect URLs and save."
+        case .redirectNotRegistered:
+            "In Enable Banking Control Panel, choose your API application → Edit. Add \(RevolutAPI.redirectURL.absoluteString) to Allowed redirect URLs and save."
         case .invalidConsentValidity:
             "Enable Banking returned an unusable maximum consent duration for Revolut."
         case .revolutUnavailable:
@@ -113,7 +113,7 @@ enum RevolutAPIError: LocalizedError, Equatable, Sendable {
 
 @MainActor
 struct RevolutAPI {
-    nonisolated static let nativeRedirect = URL(string: "xax-cryptosavingstracker-revolut://oauth/callback")!
+    nonisolated static let redirectURL = URL(string: "https://lueurxax.github.io/revolut/callback.html")!
 
     private static let apiOrigin = "https://api.enablebanking.com"
     private static let bank = ProviderBank(name: "Revolut", country: "CY")
@@ -153,8 +153,8 @@ struct RevolutAPI {
               application.countries.contains(Self.bank.country), application.services.contains("AIS") else {
             throw RevolutAPIError.applicationNotReady
         }
-        guard application.redirectURLs.contains(Self.nativeRedirect.absoluteString) else {
-            throw RevolutAPIError.nativeRedirectNotRegistered
+        guard application.redirectURLs.contains(Self.redirectURL.absoluteString) else {
+            throw RevolutAPIError.redirectNotRegistered
         }
 
         let directory: Directory = try await get("/aspsps?country=CY&psu_type=personal&service=AIS")
@@ -178,7 +178,7 @@ struct RevolutAPI {
         let state = UUID().uuidString.lowercased()
         let draft: [String: Any] = [
             "aspsp": ["name": bank.name, "country": bank.country], "psu_type": "personal",
-            "state": state, "redirect_url": Self.nativeRedirect.absoluteString,
+            "state": state, "redirect_url": Self.redirectURL.absoluteString,
             "access": ["valid_until": ISO8601DateFormatter().string(from: requestedExpiry),
                        "balances": true, "transactions": false]
         ]

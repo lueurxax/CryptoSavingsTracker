@@ -15,17 +15,6 @@
 			</dict>
 		</dict>
 	</dict>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>xax.CryptoSavingsTracker.Revolut</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>xax-cryptosavingstracker-revolut</string>
-			</array>
-		</dict>
-	</array>
 	<key>CKSharingSupported</key>
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
