@@ -58,7 +58,11 @@ struct BudgetCalculatorSheet: View {
             #endif
             #if os(macOS)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                desktopActions
+                DesignSystemSheetActions {
+                    cancelButton
+                } primary: {
+                    saveButton
+                }
             }
             #else
             .toolbar {
@@ -211,29 +215,6 @@ struct BudgetCalculatorSheet: View {
         .accessibilityIdentifier("saveBudgetPlanButton")
         .disabled(!canApply)
     }
-
-    #if os(macOS)
-    private var desktopActions: some View {
-        HStack(spacing: DesignSystemSpacing.row) {
-            Spacer()
-            cancelButton
-                .designSystemSecondaryButton()
-                .keyboardShortcut(.cancelAction)
-            saveButton
-                .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
-                .keyboardShortcut(.defaultAction)
-        }
-        .padding(DesignSystemLayout.contentInset)
-        .background(DesignSystemColors.card(colorScheme))
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(DesignSystemColors.surfaceStroke(colorScheme))
-                .frame(height: 1)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
-        }
-    }
-    #endif
 
     @ViewBuilder
     private var formSections: some View {
