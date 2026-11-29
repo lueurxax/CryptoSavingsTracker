@@ -663,8 +663,10 @@ struct DashboardView: View {
             // A different payment date or leaving the dashboard cancels the timer.
         }
     }
+}
 
-    private func loadSnapshots() async {
+private extension DashboardView {
+    func loadSnapshots() async {
         guard !Task.isCancelled else {
             return
         }
@@ -674,9 +676,11 @@ struct DashboardView: View {
         let refreshedGoals = activeGoals
         let refreshedDisplayCurrency = displayCurrency
         let refreshedCalendarDayStart = calendarDayStart
-        let refreshedReferenceDate = referenceDate
-        let refreshedPaymentDay = planningSettings.paymentDay
-        let refreshedBudgetCurrency = planningSettings.budgetCurrency
+        let forecastSettings = (
+            referenceDate: referenceDate,
+            paymentDay: planningSettings.paymentDay,
+            budgetCurrency: planningSettings.budgetCurrency
+        )
         let exchangeRates = DIContainer.shared.exchangeRateService
         let refreshedAssets = activeAssets(for: refreshedGoals)
         let refreshedActivityEntries: [DashboardActivityEntry] = recentTransactions(for: refreshedAssets)
@@ -742,45 +746,60 @@ struct DashboardView: View {
         }
         guard didUpdateSummary, !refreshedGoals.isEmpty else { return }
 
-        let forecastGoals = refreshedGoals.map { goal in
+        let forecastState = await minimumBudgetForecast(
+            for: refreshedGoals, snapshots: updatedSnapshots, settings: forecastSettings,
+            displayCurrency: refreshedDisplayCurrency, exchangeRates: exchangeRates
+        )
+        refreshGenerationGuard.commitIfCurrent(generation) {
+            budgetForecast = DashboardBudgetForecastSnapshot(requestID: requestID, state: forecastState)
+        }
+    }
+
+    func minimumBudgetForecast(
+        for goals: [Goal],
+        snapshots: [UUID: DashboardGoalSnapshot],
+        settings: (referenceDate: Date, paymentDay: Int, budgetCurrency: String),
+        displayCurrency: String,
+        exchangeRates: ExchangeRateServiceProtocol
+    ) async -> DashboardMinimumBudgetCard.State {
+        let forecastGoals = goals.map { goal in
             MinimumMonthlyBudgetForecast.GoalBalance(
                 deadline: goal.deadline,
                 currency: goal.currency,
                 targetAmount: goal.targetAmount,
-                currentTotal: updatedSnapshots[goal.id]?.currentTotal
+                currentTotal: snapshots[goal.id]?.currentTotal
             )
         }
-        let forecastState: DashboardMinimumBudgetCard.State
         do {
             let forecast: MinimumMonthlyBudgetForecast
             let record = executingBudgetRecord
             let activeRows = record?.snapshot?.goalSnapshots ?? []
-            let month = PlanningMonthContract.storageLabel(for: refreshedReferenceDate)
+            let month = PlanningMonthContract.storageLabel(for: settings.referenceDate)
             let hasProtectedDraft = budgetExecutionRecords.contains {
                 $0.status == .draft && $0.monthLabel >= month && $0.protectedDraftContextData != nil
             } || budgetDraftPlans.contains {
                 $0.state == .draft && $0.monthLabel >= month && $0.protectedPlanningContextData != nil
             }
             if DashboardBudgetPlanningRoute.usesProtectedForecast(
-                hasProtectedGoals: hasProtectedDraft || refreshedGoals.contains(where: \.protectsMonthlyMinimum),
+                hasProtectedGoals: hasProtectedDraft || goals.contains(where: \.protectsMonthlyMinimum),
                 executingRows: activeRows
             ) {
-                guard let modelContext = refreshedGoals.first?.modelContext else {
+                guard let modelContext = goals.first?.modelContext else {
                     throw MonthlyPlanningError.calculationFailed("The planning data is unavailable.")
                 }
                 var remaining: [UUID: Double] = [:]
-                for goal in refreshedGoals {
-                    guard let current = updatedSnapshots[goal.id]?.currentTotal else {
+                for goal in goals {
+                    guard let current = snapshots[goal.id]?.currentTotal else {
                         throw MonthlyPlanningError.calculationFailed("A goal balance is unavailable.")
                     }
                     remaining[goal.id] = max(0, goal.targetAmount - current)
                 }
                 let execution = DIContainer.shared.executionTrackingService(modelContext: modelContext)
                 let route = try DashboardBudgetPlanningRoute(
-                    referenceDate: refreshedReferenceDate, executingMonth: record?.monthLabel,
+                    referenceDate: settings.referenceDate, executingMonth: record?.monthLabel,
                     closedMonth: latestClosedBudgetRecord?.monthLabel,
-                    defaultPaymentDay: refreshedPaymentDay, defaultCurrency: refreshedBudgetCurrency,
-                    draftContext: { try budgetDraftContext(for: $0, goals: refreshedGoals, at: refreshedReferenceDate) }
+                    defaultPaymentDay: settings.paymentDay, defaultCurrency: settings.budgetCurrency,
+                    draftContext: { try budgetDraftContext(for: $0, goals: goals, at: settings.referenceDate) }
                 )
                 var activeRemainder: [UUID: Double]?
                 var activePaymentDate: Date?
@@ -797,32 +816,29 @@ struct DashboardView: View {
                         ?? record.plans?.compactMap(\.protectedPlanningContextData).first
                     let activeContext = try activeContextData.map(ProtectedPlanningContext.decode)
                     activePaymentDate = try PlanningMonthContract.nextPaymentDate(
-                        in: record.monthLabel, paymentDay: activeContext?.paymentDay ?? refreshedPaymentDay,
+                        in: record.monthLabel, paymentDay: activeContext?.paymentDay ?? settings.paymentDay,
                         now: PlanningMonthContract.startDate(for: record.monthLabel)
                     )
                 }
                 let calculator = DIContainer.shared.budgetCalculatorService(modelContext: modelContext)
                 forecast = try await calculator.protectedForecast(
-                    goals: refreshedGoals, remaining: remaining,
+                    goals: goals, remaining: remaining,
                     currency: route.currency, month: route.draftMonth, paymentDay: route.paymentDay,
-                    referenceDate: refreshedReferenceDate, activeRemainder: activeRemainder,
+                    referenceDate: settings.referenceDate, activeRemainder: activeRemainder,
                     activePaymentDate: activePaymentDate
                 )
             } else {
                 forecast = try await MinimumMonthlyBudgetForecast.calculate(
                     goals: forecastGoals,
-                    currency: refreshedDisplayCurrency,
-                    paymentDay: refreshedPaymentDay,
-                    referenceDate: refreshedReferenceDate,
+                    currency: displayCurrency,
+                    paymentDay: settings.paymentDay,
+                    referenceDate: settings.referenceDate,
                     fetchRate: { try await exchangeRates.fetchRate(from: $0, to: $1) }
                 )
             }
-            forecastState = .loaded(forecast)
+            return .loaded(forecast)
         } catch {
-            forecastState = .unavailable
-        }
-        refreshGenerationGuard.commitIfCurrent(generation) {
-            budgetForecast = DashboardBudgetForecastSnapshot(requestID: requestID, state: forecastState)
+            return .unavailable
         }
     }
 }

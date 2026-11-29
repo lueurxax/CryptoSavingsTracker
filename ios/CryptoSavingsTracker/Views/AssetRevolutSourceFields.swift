@@ -160,7 +160,7 @@ struct AssetRevolutSourceFields: View {
             }
             DisclosureGroup("How to set up Enable Banking") {
                 Text("In Enable Banking, open Applications → Edit → Allowed redirect URLs and add the address below. Activate your Cyprus application by linking your own Revolut account.")
-                Text(verbatim: RevolutAPI.nativeRedirect.absoluteString)
+                Text(verbatim: RevolutAPI.redirectURL.absoluteString)
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
                 Link("Enable Banking setup guide", destination: URL(string: "https://enablebanking.com/docs/api/linked-accounts/")!)
@@ -235,13 +235,14 @@ extension AssetRevolutSourceFields {
             if !flow.cloudReady { await flow.reloadCloud() }
             await flow.begin()
             guard flow.usingThisDevice, let pending = flow.pending else { return }
-            guard pending.redirectURL == RevolutAPI.nativeRedirect, let scheme = RevolutAPI.nativeRedirect.scheme else {
+            let redirect = pending.redirectURL
+            guard redirect.scheme == "https", let host = redirect.host else {
                 flow.openFailed()
                 return
             }
             do {
                 let callback = try await authentication.authenticate(
-                    using: pending.authorizationURL, callback: .customScheme(scheme),
+                    using: pending.authorizationURL, callback: .https(host: host, path: redirect.path),
                     preferredBrowserSession: .ephemeral, additionalHeaderFields: [:]
                 )
                 await flow.authorize(with: callback, currency: currency)

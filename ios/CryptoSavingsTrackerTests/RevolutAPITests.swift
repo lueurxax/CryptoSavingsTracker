@@ -46,7 +46,7 @@ final class RevolutAPITests: XCTestCase {
         let pending = try await stub.api.beginAuthorization()
 
         XCTAssertEqual(pending.authorizationURL.absoluteString, "https://auth.enablebanking.com/start")
-        XCTAssertEqual(pending.redirectURL.absoluteString, Stub.nativeRedirect)
+        XCTAssertEqual(pending.redirectURL.absoluteString, Stub.registeredRedirect)
         XCTAssertEqual(stub.requests.map(\.httpMethod), ["GET", "GET", "POST"])
         XCTAssertEqual(stub.requests.map { $0.url?.host }, Array(repeating: "api.enablebanking.com", count: 3))
         let directory = try XCTUnwrap(stub.requests[1].url?.query)
@@ -56,7 +56,7 @@ final class RevolutAPITests: XCTestCase {
         let access = try XCTUnwrap(body["access"] as? [String: Any])
         XCTAssertEqual(access["balances"] as? Bool, true)
         XCTAssertEqual(access["transactions"] as? Bool, false)
-        XCTAssertEqual(body["redirect_url"] as? String, Stub.nativeRedirect)
+        XCTAssertEqual(body["redirect_url"] as? String, Stub.registeredRedirect)
         XCTAssertEqual(body["psu_type"] as? String, "personal")
         XCTAssertEqual(Set(stub.requests.compactMap { $0.value(forHTTPHeaderField: "Authorization") }).count, 1)
         let header = try XCTUnwrap(stub.requests.first?.value(forHTTPHeaderField: "Authorization"))
@@ -70,16 +70,22 @@ final class RevolutAPITests: XCTestCase {
         XCTAssertEqual(claims["exp"] as? Int, (claims["iat"] as? Int ?? 0) + 60)
     }
 
-    func testOnlyTheExactNativeRedirectInTheApplicationAllowlistCanStartConsent() async throws {
-        for redirects in [["https://localhost:8766/revolut/callback"], [Stub.nativeRedirect + "/"], []] {
+    func testOnlyTheExactHTTPSRedirectInTheApplicationAllowlistCanStartConsent() async throws {
+        let unregistered: [[String]] = [
+            ["xax-cryptosavingstracker-revolut://oauth/callback"],
+            ["https://localhost:8766/revolut/callback"],
+            [Stub.registeredRedirect + "/"],
+            []
+        ]
+        for redirects in unregistered {
             let stub = Stub()
             stub.redirects = redirects
             do {
                 _ = try await stub.api.beginAuthorization()
-                XCTFail("An unregistered native callback must stop before starting bank authorization.")
+                XCTFail("An unregistered HTTPS callback must stop before starting bank authorization.")
             } catch let error as RevolutAPIError {
-                XCTAssertEqual(error, .nativeRedirectNotRegistered)
-                XCTAssertTrue(error.localizedDescription.contains(Stub.nativeRedirect))
+                XCTAssertEqual(error, .redirectNotRegistered)
+                XCTAssertTrue(error.localizedDescription.contains(Stub.registeredRedirect))
                 XCTAssertTrue(error.localizedDescription.contains("Edit"))
             }
             XCTAssertEqual(stub.requests.compactMap { $0.url?.path }, ["/application"])
@@ -318,14 +324,22 @@ final class RevolutAPITests: XCTestCase {
         }
     }
 
-    func testRejectsUnregisteredCallbackOrDuplicateStateBeforeExchangingCode() async throws {
+    func testRejectsMismatchedCallbackOriginPathOrStateBeforeExchangingCode() async throws {
         let stub = Stub()
         let pending = try await stub.api.beginAuthorization()
         let correct = try stub.callback(for: pending)
-        let wrongPath = try XCTUnwrap(URL(string: correct.absoluteString.replacingOccurrences(of: "oauth/callback", with: "oauth/other")))
-        let repeated = try XCTUnwrap(URL(string: correct.absoluteString + "&state=duplicate"))
+        let query = try XCTUnwrap(URLComponents(url: correct, resolvingAgainstBaseURL: false)?.percentEncodedQuery)
+        let invalid = [
+            "https://another.example.invalid" + pending.redirectURL.path + "?" + query,
+            Stub.registeredRedirect + "/other?" + query,
+            "xax-cryptosavingstracker-revolut://oauth/callback?" + query,
+            Stub.registeredRedirect + "?code=sample-code&state=wrong",
+            correct.absoluteString + "&state=duplicate",
+            correct.absoluteString + "&code=second"
+        ]
 
-        for callback in [wrongPath, repeated] {
+        for address in invalid {
+            let callback = try XCTUnwrap(URL(string: address))
             do {
                 _ = try await stub.api.authorize(callback: callback, pending: pending, currency: "EUR")
                 XCTFail("A callback outside the pending authorization must not be exchanged.")
@@ -459,13 +473,13 @@ final class RevolutProviderFixture {
     static let secondID = UUID(uuidString: "dddddddd-dddd-4ddd-8ddd-dddddddddddd")!
     static let otherID = UUID(uuidString: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")!
     static let now = Date(timeIntervalSince1970: 0)
-    static let nativeRedirect = "xax-cryptosavingstracker-revolut://oauth/callback"
+    static let registeredRedirect = "https://lueurxax.github.io/revolut/callback.html"
 
     var onRequest: ((URLRequest) -> Void)?
     var beforeResponse: ((URLRequest) async -> Void)?
     var issuedExpiry = "1970-01-01T00:50:00.000+00:00"
     var requests: [URLRequest] = []
-    var redirects = [nativeRedirect]
+    var redirects = [registeredRedirect]
     var maximumConsentValidity = 3600
     var requiredHeaders = ["psu-user-agent"]
     var widenScope = false

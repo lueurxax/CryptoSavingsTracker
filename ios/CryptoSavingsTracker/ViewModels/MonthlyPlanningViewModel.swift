@@ -1163,40 +1163,13 @@ final class MonthlyPlanningViewModel: ObservableObject {
             return
         }
         guard hasBudget else {
-            budgetPreviewTask?.cancel()
-            budgetFeasibility = .empty
-            budgetComputationResult = nil
-            budgetPreviewPlan = nil
-            budgetPreviewTimeline = []
-            budgetSaveDisabledReason = nil
-            latestPreviewRateSnapshotId = nil
-            latestPreviewGoalsSignature = nil
-            latestPreviewCurrency = nil
-            latestPreviewPlanningMonthLabel = nil
-            latestBudgetPublicationRequestId = nil
-            showBudgetRecalculationPrompt = false
-            budgetHasStaleRates = false
-            budgetRateLastUpdated = nil
-            budgetRateAffectedCurrencies = []
+            resetEmptyBudgetPreview(clearRecalculationPrompt: true)
             return
         }
 
         let eligibleGoals = budgetEligibleGoals()
         guard !eligibleGoals.isEmpty else {
-            budgetPreviewTask?.cancel()
-            budgetFeasibility = .empty
-            budgetComputationResult = nil
-            budgetPreviewPlan = nil
-            budgetPreviewTimeline = []
-            budgetSaveDisabledReason = nil
-            latestPreviewRateSnapshotId = nil
-            latestPreviewGoalsSignature = nil
-            latestPreviewCurrency = nil
-            latestPreviewPlanningMonthLabel = nil
-            latestBudgetPublicationRequestId = nil
-            budgetHasStaleRates = false
-            budgetRateLastUpdated = nil
-            budgetRateAffectedCurrencies = []
+            resetEmptyBudgetPreview(clearRecalculationPrompt: false)
             return
         }
 
@@ -1258,6 +1231,26 @@ final class MonthlyPlanningViewModel: ObservableObject {
                 currentAppliedSignature == nil
                 || settings.budgetAppliedSignature != currentAppliedSignature
         }
+    }
+
+    private func resetEmptyBudgetPreview(clearRecalculationPrompt: Bool) {
+        budgetPreviewTask?.cancel()
+        budgetFeasibility = .empty
+        budgetComputationResult = nil
+        budgetPreviewPlan = nil
+        budgetPreviewTimeline = []
+        budgetSaveDisabledReason = nil
+        latestPreviewRateSnapshotId = nil
+        latestPreviewGoalsSignature = nil
+        latestPreviewCurrency = nil
+        latestPreviewPlanningMonthLabel = nil
+        latestBudgetPublicationRequestId = nil
+        if clearRecalculationPrompt {
+            showBudgetRecalculationPrompt = false
+        }
+        budgetHasStaleRates = false
+        budgetRateLastUpdated = nil
+        budgetRateAffectedCurrencies = []
     }
 
     private func handleBudgetMigrationIfNeeded(

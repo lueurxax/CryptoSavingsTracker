@@ -190,8 +190,8 @@ struct RevolutBalanceFlowRecoveryTests {
         #expect(projection?.free == 15_000)
     }
 
-    @Test("A rejected native callback ends the attempt before exchanging a session")
-    func rejectedNativeCallback() async throws {
+    @Test("A rejected HTTPS callback ends the attempt before exchanging a session")
+    func rejectedHTTPSCallback() async throws {
         let flow = makeFlow()
         let callback = try await start(flow)
         let invalid = try #require(URL(string: callback.absoluteString + "&state=duplicate"))
@@ -476,7 +476,7 @@ struct RevolutBalanceFlowRecoveryTests {
             let originalTransactions = try context.fetch(FetchDescriptor<Transaction>()).map(\.id)
             let flow = makeFlow()
             let callback = try await start(flow)
-            #expect(flow.pending?.redirectURL == RevolutAPI.nativeRedirect)
+            #expect(flow.pending?.redirectURL == RevolutAPI.redirectURL)
             await flow.authorize(with: callback, currency: currency)
             let selected = try #require(flow.consent?.accounts.first { $0.id == RevolutProviderFixture.secondID })
             let seed = try manual.map { try service.revolutBindingAssignments(for: $0) }
