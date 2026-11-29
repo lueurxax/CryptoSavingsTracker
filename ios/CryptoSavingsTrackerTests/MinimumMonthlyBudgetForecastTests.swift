@@ -77,8 +77,8 @@ final class MinimumMonthlyBudgetForecastTests: XCTestCase {
         )
 
         XCTAssertTrue(forecast.includesUrgentGoals)
-        XCTAssertEqual(forecast.payments.map(\.date), [date("2027-02-05"), date("2027-03-05")])
-        XCTAssertEqual(forecast.payments.map(\.amount.value), [100, 90])
+        XCTAssertEqual(forecast.payments.map(\.date), [date("2027-01-05"), date("2027-02-05"), date("2027-03-05")])
+        XCTAssertEqual(forecast.payments.map(\.amount.value), [100, 45, 45])
     }
 
     func testReusesRateAndIgnoresFundedGoals() async throws {

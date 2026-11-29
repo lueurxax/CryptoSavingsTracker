@@ -11,13 +11,16 @@ import CryptoKit
 enum BudgetSnapshotIdentity {
     static func goalsSignature(goals: [Goal], skippedGoalIds: Set<UUID>) -> String {
         let formatter = ISO8601DateFormatter()
+        let usesProtectedPlanning = goals.contains(where: \.protectsMonthlyMinimum)
         let canonical = goals
             .sorted { $0.id.uuidString < $1.id.uuidString }
             .map { goal in
                 let deadline = formatter.string(from: goal.deadline)
                 let target = canonicalDecimal(Decimal(goal.targetAmount), scale: 6)
                 let isSkipped = skippedGoalIds.contains(goal.id) ? "1" : "0"
-                return "\(goal.id.uuidString)|\(goal.currency.uppercased())|\(target)|\(deadline)|\(isSkipped)"
+                let protected = goal.protectsMonthlyMinimum ? "1" : "0"
+                let base = "\(goal.id.uuidString)|\(goal.currency.uppercased())|\(target)|\(deadline)|\(isSkipped)"
+                return usesProtectedPlanning ? base + "|\(protected)|\(goal.startDate.timeIntervalSinceReferenceDate.bitPattern)" : base
             }
             .joined(separator: ";")
         return sha256(canonical)
@@ -63,6 +66,7 @@ enum BudgetSnapshotIdentity {
         goals: [Goal],
         remainingByGoal: [UUID: Double]
     ) -> String {
+        let usesProtectedPlanning = goals.contains(where: \.protectsMonthlyMinimum)
         let canonical = goals
             .sorted { $0.id.uuidString < $1.id.uuidString }
             .map { goal in
@@ -71,16 +75,38 @@ enum BudgetSnapshotIdentity {
                     canonicalDecimal(Decimal($0), scale: 6)
                 } ?? "missing"
                 let deadline = String(goal.deadline.timeIntervalSinceReferenceDate.bitPattern)
-                return [
+                var inputs = [
                     goal.id.uuidString,
                     goal.currency.uppercased(),
                     target,
                     deadline,
                     remaining
-                ].joined(separator: "|")
+                ]
+                if usesProtectedPlanning {
+                    inputs.append(String(goal.startDate.timeIntervalSinceReferenceDate.bitPattern))
+                    inputs.append(goal.protectsMonthlyMinimum ? "1" : "0")
+                }
+                return inputs.joined(separator: "|")
             }
             .joined(separator: ";")
         return sha256(canonical)
+    }
+
+    static func protectedDraftInputSignature(plans: [MonthlyPlan]) -> String {
+        let rows = plans.sorted { $0.id.uuidString < $1.id.uuidString }.map { plan in
+            [
+                plan.id.uuidString,
+                plan.goalId.uuidString,
+                plan.monthLabel,
+                plan.currency.uppercased(),
+                plan.stateRawValue,
+                plan.customAmount.map { String($0.bitPattern) } ?? "none",
+                plan.flexStateRawValue,
+                plan.isProtected ? "1" : "0",
+                plan.isSkipped ? "1" : "0"
+            ].joined(separator: "|")
+        }.joined(separator: ";")
+        return sha256(rows)
     }
 
     /// Identity persisted after Apply. It binds the source state to the exact

@@ -235,8 +235,35 @@ struct LocalBridgeFoundationTests {
         #expect(manifest.minimumSupportedCanonicalEncodingVersion == "bridge-snapshot-v2")
         #expect(manifest.maximumSupportedCanonicalEncodingVersion == "bridge-snapshot-v2")
         #expect(manifest.minimumSupportedSnapshotSchemaVersion == 1)
-        #expect(manifest.maximumSupportedSnapshotSchemaVersion == 2)
-        #expect(manifest.appModelSchemaVersion == "cloudkit-model-v2")
+        #expect(manifest.maximumSupportedSnapshotSchemaVersion == 3)
+        #expect(manifest.appModelSchemaVersion == "cloudkit-model-v3")
+    }
+
+    @Test("Protected goal data requires a version 3 bridge snapshot")
+    func protectedGoalRequiresVersion3() throws {
+        let container = try TestContainer.create()
+        let context = ModelContext(container)
+        let goal = Goal(
+            name: "Protected Bridge Goal",
+            currency: "EUR",
+            targetAmount: 500,
+            deadline: Date(timeIntervalSince1970: 1_900_000_000)
+        )
+        context.insert(goal)
+        try context.save()
+
+        let exporter = LocalBridgeSnapshotExportService()
+        #expect(try exporter.exportSnapshot(from: context).manifest.snapshotSchemaVersion == 2)
+
+        goal.protectsMonthlyMinimum = true
+        try context.save()
+        let snapshot = try exporter.exportSnapshot(from: context)
+        #expect(snapshot.manifest.snapshotSchemaVersion == 3)
+        let restored = try JSONDecoder().decode(SnapshotEnvelope.self, from: JSONEncoder().encode(snapshot))
+        #expect(restored.goals.first?.protectsMonthlyMinimum == true)
+        #expect(try restored.computedDatasetFingerprint() == snapshot.manifest.baseDatasetFingerprint)
+        let canonical = String(decoding: try restored.canonicalEncodingData(), as: UTF8.self)
+        #expect(canonical.contains("\"protectsMonthlyMinimum\":true"))
     }
 
     @Test("manual bootstrap token roundtrip restores trusted device identity")
@@ -352,8 +379,7 @@ struct LocalBridgeFoundationTests {
         #expect(latest.snapshotID == snapshot.manifest.snapshotID)
         #expect(latest.entityCounts == snapshot.entityCounts)
 
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let decoder = bridgeCanonicalFileDecoder()
         let exported = try decoder.decode(SnapshotEnvelope.self, from: bridgeNormalizedCanonicalDecodingData(data))
         #expect(exported.manifest.snapshotID == snapshot.manifest.snapshotID)
         #expect(exported.manifest.canonicalEncodingVersion == snapshot.manifest.canonicalEncodingVersion)
@@ -369,6 +395,43 @@ struct LocalBridgeFoundationTests {
         #expect(exported.allocationHistories.first?.assetId == asset.id)
         #expect(exported.allocationHistories.first?.goalId == goal.id)
         #expect(exported.allocationHistories.first?.amount == history.amount)
+    }
+
+    @Test("Bridge file decoding rejects timestamps outside the wire format range", arguments: [-1.0, 1.0])
+    func rejectsOutOfRangeFileTimestamp(sign: Double) throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("invalid-timestamp.json")
+        let data = try JSONSerialization.data(withJSONObject: ["timestamp": sign * Double(UInt64.max)])
+        try data.write(to: file, options: .atomic)
+
+        #expect(throws: DecodingError.self) {
+            try bridgeNormalizedCanonicalDecodingData(Data(contentsOf: file))
+        }
+    }
+
+    @Test("Oversized Bridge data is rejected before JSON decoding", arguments: [false, true])
+    func rejectsOversizedBridgeData(fromDisk: Bool) throws {
+        let size = 32 * 1_024 * 1_024 + 1
+        if fromDisk {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let file = directory.appendingPathComponent("large.json")
+            try Data("{}".utf8).write(to: file)
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.truncate(atOffset: UInt64(size))
+            try handle.close()
+            let store = LocalBridgeArtifactStore(appSupportURL: directory)
+            #expect(throws: LocalBridgeFile.AccessError.tooLarge) { try store.importPackage(from: file) }
+            #expect(store.latestImportPackageArtifact() == nil)
+        } else {
+            #expect(throws: LocalBridgeFile.AccessError.tooLarge) {
+                try bridgeNormalizedCanonicalDecodingData(Data(count: size))
+            }
+        }
     }
 
     @Test("snapshot export keeps dataset fingerprint stable across repeated exports of unchanged data")

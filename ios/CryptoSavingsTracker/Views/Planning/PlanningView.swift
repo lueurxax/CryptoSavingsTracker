@@ -15,6 +15,8 @@ struct PlanningView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.modelContext) private var modelContext
     @Query private var allPlans: [MonthlyPlan]
+    @Query(filter: #Predicate<MonthlyExecutionRecord> { $0.protectedDraftContextData != nil })
+    private var protectedMonths: [MonthlyExecutionRecord]
     @Query(sort: \Goal.name) private var allGoals: [Goal]
     @State private var loggedUnresolvedGoalIDs: Set<UUID> = []
 
@@ -23,10 +25,13 @@ struct PlanningView: View {
         self.onAddGoal = onAddGoal
     }
 
-    // Get stale draft plans (past months that are still in draft state)
     private var staleDrafts: [MonthlyPlan] {
         let currentMonth = viewModel.planningMonthLabel
-        return allPlans.filter { $0.monthLabel < currentMonth && $0.state == .draft }
+        let revisionMonths = Set(protectedMonths.map(\.monthLabel))
+        return allPlans.filter {
+            $0.monthLabel < currentMonth && $0.state == .draft
+                && $0.protectedPlanningContextData == nil && !revisionMonths.contains($0.monthLabel)
+        }
             .sorted { $0.monthLabel > $1.monthLabel } // Most recent first
     }
 

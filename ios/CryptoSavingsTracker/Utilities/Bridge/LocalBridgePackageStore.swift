@@ -38,26 +38,25 @@ final class LocalBridgePackageStore {
     @discardableResult
     func writeSnapshot(_ snapshot: SnapshotEnvelope) throws -> URL {
         let fileURL = outboundDirectoryURL.appendingPathComponent("\(snapshot.manifest.snapshotID.uuidString).bridge-snapshot.json")
-        try snapshot.canonicalEncodingData().write(to: fileURL, options: .atomic)
+        try LocalBridgeFile.write(snapshot.canonicalEncodingData(), to: fileURL)
         return fileURL
     }
 
     @discardableResult
     func writePackage(_ package: SignedImportPackage) throws -> URL {
         let fileURL = inboundDirectoryURL.appendingPathComponent("\(package.packageID).bridge-import.json")
-        try package.canonicalEncodingData().write(to: fileURL, options: .atomic)
+        try LocalBridgeFile.write(package.canonicalEncodingData(), to: fileURL)
         return fileURL
     }
 
     func loadPackage(from data: Data) throws -> SignedImportPackage {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .millisecondsSince1970
+        let decoder = bridgeCanonicalFileDecoder()
         return try decoder.decode(SignedImportPackage.self, from: bridgeNormalizedCanonicalDecodingData(data))
     }
 
     func loadLatestImportedPackage() throws -> SignedImportPackage {
         let fileURL = try latestFile(in: inboundDirectoryURL, matching: ".bridge-import.json")
-        let data = try Data(contentsOf: fileURL)
+        let data = try LocalBridgeFile.read(from: fileURL)
         return try loadPackage(from: data)
     }
 

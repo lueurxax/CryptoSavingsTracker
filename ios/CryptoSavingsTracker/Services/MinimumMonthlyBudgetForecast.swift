@@ -18,6 +18,15 @@ struct MinimumMonthlyBudgetForecast {
     let payments: [Payment]
     let includesUrgentGoals: Bool
 
+    static func fromProtectedSchedule(_ schedule: ProtectedMonthlyBudget.Schedule, currency: String) -> Self {
+        Self(
+            payments: schedule.payments.map {
+                Payment(date: $0.date, amount: MoneyQuantizer.normalize($0.cost, currency: currency, mode: .up))
+            },
+            includesUrgentGoals: schedule.conflict != nil
+        )
+    }
+
     @MainActor
     static func calculate(
         goals: [GoalBalance],

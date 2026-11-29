@@ -85,9 +85,14 @@ final class DeduplicationService {
 
     private let logger = Logger(subsystem: "xax.CryptoSavingsTracker", category: "deduplication")
 
+    enum Trigger {
+        case localRepair
+        case completedRemoteImport
+    }
+
     // MARK: - Full Deduplication
 
-    func runFullDeduplication(in context: ModelContext) async throws {
+    func runFullDeduplication(in context: ModelContext, trigger: Trigger = .localRepair) async throws {
         logger.info("Starting full deduplication pass")
         // CloudKit monitoring calls this service from the shared main context,
         // which can also contain unsaved UI drafts. Perform the repair against
@@ -99,9 +104,8 @@ final class DeduplicationService {
         do {
             var totalRemoved = 0
 
-            totalRemoved += try deduplicateGoals(in: operationContext)
-            totalRemoved += try deduplicateMonthlyPlans(in: operationContext)
-            totalRemoved += try deduplicateExecutionRecords(in: operationContext)
+            totalRemoved += try deduplicateGoals(in: operationContext, trigger: trigger)
+            totalRemoved += try deduplicateMonthlyPlanning(in: operationContext)
             totalRemoved += try deduplicateCompletedExecutions(in: operationContext)
             totalRemoved += try deduplicateAssets(in: operationContext)
             totalRemoved += try deduplicateAssetAllocations(in: operationContext)
@@ -125,12 +129,12 @@ final class DeduplicationService {
 
     // MARK: - Per-Entity Deduplication
 
-    /// Deduplicate Goal by (name, currency, startDate-day). Keep the most recently modified.
+    /// Deduplicate Goal by (name, currency, startDate-day), preserving protected and frozen identities.
     /// startDate anchors the goal's creation moment, distinguishing re-created goals
     /// with the same name and currency but different creation dates.
     /// This matches the logical key used by GoalRepository.deduplicateInMemory.
     @discardableResult
-    func deduplicateGoals(in context: ModelContext) throws -> Int {
+    func deduplicateGoals(in context: ModelContext, trigger: Trigger = .localRepair) throws -> Int {
         let descriptor = FetchDescriptor<Goal>(
             sortBy: [SortDescriptor(\.lastModifiedDate, order: .reverse)]
         )
@@ -142,17 +146,37 @@ final class DeduplicationService {
             let key = GoalRepository.goalLogicalKey(goal)
             groups[key, default: []].append(goal)
         }
+        let duplicateGroups = groups.values.filter { $0.count > 1 }
+        guard !duplicateGroups.isEmpty else { return 0 }
+
+        let imported = trigger == .completedRemoteImport
+        // An import can deliver the goals before the drafts that reference them.
+        // Even an ordinary goal can be a member of a protected draft.
+        if imported, ProtectedMonthlyMinimumAvailability.canEnable(in: context)
+            || goals.contains(where: \.protectsMonthlyMinimum) {
+            return 0
+        }
 
         // Prefetch UUID-keyed entities that reference goals by ID (not relationship)
         let allPlans = try context.fetch(FetchDescriptor<MonthlyPlan>())
         let allExecRecords = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        guard let preservedIDs = try goalIDsReferencedByProtectedPlansOrHistory(
+            plans: allPlans, records: allExecRecords, afterRemoteImport: imported, in: context
+        ) else { return 0 }
 
         var removed = 0
-        for (_, group) in groups where group.count > 1 {
-            // group is already sorted most-recently-modified first (from fetch)
-            let survivor = group[0]
-            let duplicateIDs = Set(group.dropFirst().map(\.id))
-            for duplicate in group.dropFirst() {
+        for group in duplicateGroups {
+            let referenced = group.filter { preservedIDs.contains($0.id) }
+            guard referenced.count <= 1 else { continue }
+            // Ordinary duplicates keep the most recently modified goal.
+            let survivor = referenced.first ?? group[0]
+            let duplicates = group.filter { $0 !== survivor }
+            if !referenced.isEmpty,
+               duplicates.contains(where: { $0.lifecycleStatusRawValue != survivor.lifecycleStatusRawValue }) {
+                continue
+            }
+            let duplicateIDs = Set(duplicates.map(\.id))
+            for duplicate in duplicates {
                 // Merge relationship-based references
                 for allocation in (duplicate.allocations ?? []) {
                     allocation.goal = survivor
@@ -190,6 +214,47 @@ final class DeduplicationService {
             logger.debug("Goal: removed \(removed) duplicate(s)")
         }
         return removed
+    }
+
+    private func goalIDsReferencedByProtectedPlansOrHistory(
+        plans: [MonthlyPlan], records: [MonthlyExecutionRecord], afterRemoteImport: Bool, in context: ModelContext
+    ) throws -> Set<UUID>? {
+        let protectedMonths = protectedMonthLabels(plans: plans, records: records)
+        if afterRemoteImport, !protectedMonths.isEmpty { return nil }
+        var preserved = Set(plans.lazy.filter { protectedMonths.contains($0.monthLabel) }.map(\.goalId))
+        let revisions = Set(plans.compactMap(\.protectedPlanningContextData))
+            .union(records.compactMap(\.protectedDraftContextData))
+        for data in revisions {
+            // A partial delivery can name goals whose individual rows have not arrived yet.
+            guard let revision = try? ProtectedPlanningContext.decode(data) else { return nil }
+            preserved.formUnion(revision.goalIDs)
+        }
+        for record in records where record.protectedDraftContextData != nil || record.snapshot != nil
+            || record.completedExecution != nil || record.completionEvents?.isEmpty == false {
+            preserved.formUnion(record.goalIds)
+        }
+        for snapshot in try context.fetch(FetchDescriptor<ExecutionSnapshot>()) {
+            let goals = snapshot.goalSnapshots
+            if afterRemoteImport, goals.contains(where: hasFrozenMinimumEvidence) { return nil }
+            preserved.formUnion(goals.map(\.goalId))
+        }
+        for completion in try context.fetch(FetchDescriptor<CompletedExecution>()) {
+            let goals = completion.goalSnapshots
+            if afterRemoteImport, goals.contains(where: hasFrozenMinimumEvidence) { return nil }
+            preserved.formUnion(goals.map(\.goalId))
+            preserved.formUnion(completion.contributionSnapshots.map(\.goalId))
+        }
+        if CashFlowLedger(context: context).supportsRevisions {
+            for record in try context.fetch(FetchDescriptor<CashFlowRevisionRecord>()) {
+                guard let revision = try? record.decode() else { return nil }
+                preserved.formUnion(revision.affectedGoalIDs)
+            }
+        }
+        return preserved
+    }
+
+    private func hasFrozenMinimumEvidence(_ goal: ExecutionGoalSnapshot) -> Bool {
+        goal.protectedMonthlyMinimum != nil || goal.preStartContributions != nil || goal.contributionsAtGoalDeparture != nil
     }
 
     /// Deduplicate Transaction by externalId (for on-chain transactions).
@@ -305,11 +370,19 @@ final class DeduplicationService {
     /// Deduplicate MonthlyPlan by (monthLabel, goalId). Keep the most recently modified.
     @discardableResult
     func deduplicateMonthlyPlans(in context: ModelContext) throws -> Int {
-        let descriptor = FetchDescriptor<MonthlyPlan>(
-            sortBy: [SortDescriptor(\.lastModifiedDate, order: .reverse)]
-        )
-        let plans = try context.fetch(descriptor)
+        let plans = try fetchMonthlyPlans(in: context)
+        let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        let protectedMonths = protectedMonthLabels(plans: plans, records: records)
+        return deduplicateMonthlyPlans(plans.filter { !protectedMonths.contains($0.monthLabel) }, in: context)
+    }
 
+    private func fetchMonthlyPlans(in context: ModelContext) throws -> [MonthlyPlan] {
+        try context.fetch(FetchDescriptor<MonthlyPlan>(
+            sortBy: [SortDescriptor(\.lastModifiedDate, order: .reverse)]
+        ))
+    }
+
+    private func deduplicateMonthlyPlans(_ plans: [MonthlyPlan], in context: ModelContext) -> Int {
         var seen = Set<String>()
         var removed = 0
 
@@ -338,13 +411,19 @@ final class DeduplicationService {
     @discardableResult
     func deduplicateExecutionRecords(in context: ModelContext) throws -> Int {
         let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        let plans = try context.fetch(FetchDescriptor<MonthlyPlan>())
+        let protectedMonths = protectedMonthLabels(plans: plans, records: records)
+        return try deduplicateExecutionRecords(records.filter { !protectedMonths.contains($0.monthLabel) }, in: context)
+    }
+
+    private func deduplicateExecutionRecords(_ records: [MonthlyExecutionRecord], in context: ModelContext) throws -> Int {
         let groups = Dictionary(grouping: records, by: \.monthLabel)
         var recordsToDelete: [MonthlyExecutionRecord] = []
 
         // Build the complete repair plan before mutating the context so direct
         // callers also get fail-closed behavior, not just runFullDeduplication.
         for (monthLabel, group) in groups where group.count > 1 {
-            let evidenceBearing = group.filter { !isEvidenceFreeDraft($0) }
+            let evidenceBearing = group.filter { !$0.isEvidenceFreeDraft }
 
             if evidenceBearing.count > 1 {
                 throw DeduplicationError.conflictingExecutionEvidence(
@@ -355,7 +434,7 @@ final class DeduplicationService {
 
             if let authoritative = evidenceBearing.first {
                 recordsToDelete.append(contentsOf: group.filter {
-                    $0.id != authoritative.id && isEvidenceFreeDraft($0)
+                    $0.id != authoritative.id && $0.isEvidenceFreeDraft
                 })
                 continue
             }
@@ -387,6 +466,122 @@ final class DeduplicationService {
             )
         }
         return recordsToDelete.count
+    }
+
+    private func deduplicateMonthlyPlanning(in context: ModelContext) throws -> Int {
+        let plans = try fetchMonthlyPlans(in: context)
+        let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        let protectedMonths = protectedMonthLabels(plans: plans, records: records)
+        var removed = deduplicateMonthlyPlans(plans.filter { !protectedMonths.contains($0.monthLabel) }, in: context)
+        removed += try deduplicateExecutionRecords(records.filter { !protectedMonths.contains($0.monthLabel) }, in: context)
+
+        let plansByMonth = Dictionary(grouping: plans.filter { protectedMonths.contains($0.monthLabel) }, by: \.monthLabel)
+        let recordsByMonth = Dictionary(grouping: records.filter { protectedMonths.contains($0.monthLabel) }, by: \.monthLabel)
+        for (month, heads) in recordsByMonth where heads.count > 1 {
+            removed += try deduplicateProtectedMonth(heads: heads, rows: plansByMonth[month, default: []], in: context)
+        }
+        return removed
+    }
+
+    private func protectedMonthLabels(plans: [MonthlyPlan], records: [MonthlyExecutionRecord]) -> Set<String> {
+        Set(records.lazy.filter { $0.protectedDraftContextData != nil }.map(\.monthLabel))
+            .union(plans.lazy.filter(hasProtectedPlanningFields).map(\.monthLabel))
+    }
+
+    private func hasProtectedPlanningFields(_ plan: MonthlyPlan) -> Bool {
+        plan.protectedPlanningContextData != nil || plan.protectedMonthlyMinimum != nil
+            || plan.protectedMonthContribution != nil || plan.isBudgetCalculatedZero
+    }
+
+    private func deduplicateProtectedMonth(
+        heads: [MonthlyExecutionRecord], rows: [MonthlyPlan], in context: ModelContext
+    ) throws -> Int {
+        let executionHeads = heads.filter { !$0.isEvidenceFreeDraft }
+        guard executionHeads.count <= 1 else {
+            throw DeduplicationError.conflictingExecutionEvidence(
+                monthLabel: heads[0].monthLabel, recordIDs: executionHeads.map(\.id)
+            )
+        }
+
+        let execution = executionHeads.first
+        let linkedRows = rows.filter { $0.executionRecord != nil }
+        if let execution {
+            guard execution.status == .executing || execution.status == .closed else { return 0 }
+            let state: MonthlyPlan.PlanState = execution.status == .closed ? .completed : .executing
+            let linkedGoals = Set(linkedRows.map(\.goalId))
+            guard !linkedRows.isEmpty, linkedGoals.count == linkedRows.count,
+                  Set(execution.goalIds).isSubset(of: linkedGoals),
+                  linkedRows.allSatisfy({ $0.executionRecord === execution && $0.stateRawValue == state.rawValue })
+            else { return 0 }
+        } else if !linkedRows.isEmpty {
+            return 0
+        }
+
+        // A revision may arrive as separate records. Leave all candidates intact until every
+        // protected head has its complete set of matching rows and all protected rows are accounted for.
+        let draftHeads = heads.filter(\.isEvidenceFreeDraft)
+        let ordinaryHeads = draftHeads.filter { $0.protectedDraftContextData == nil }
+        let protectedRows = rows.filter { $0.executionRecord == nil && hasProtectedPlanningFields($0) }
+        guard let drafts = ProtectedPlanningContext.completeDrafts(
+            records: draftHeads.filter { $0.protectedDraftContextData != nil }, plans: protectedRows
+        ) else { return 0 }
+
+        let draftGoalIDs = Set(drafts.flatMap { $0.revision.goalIDs })
+        let coveredGoals = draftGoalIDs.union(linkedRows.map(\.goalId)).union(ordinaryHeads.flatMap(\.goalIds))
+        guard rows.filter({ $0.executionRecord == nil && !hasProtectedPlanningFields($0) }).allSatisfy({
+            $0.stateRawValue == MonthlyPlan.PlanState.draft.rawValue && !coveredGoals.contains($0.goalId)
+        }) else { return 0 }
+
+        let sameMembership = Set(drafts.map { $0.revision.goalIDs }).count <= 1
+            && Set(drafts.map { $0.revision.protectedGoalIDs }).count <= 1
+        let survivingHead: MonthlyExecutionRecord
+        let survivingGoalIDs: Set<UUID>
+        if let execution {
+            guard sameMembership else { return 0 }
+            survivingHead = execution
+            survivingGoalIDs = Set(execution.goalIds)
+        } else {
+            var candidates = drafts
+            if !sameMembership {
+                // The eligible membership is independent of the goals currently visible on a device.
+                // If different devices observe different flags or lifecycle state, either can defer
+                // cleanup without deleting the candidate that the other device would keep.
+                candidates = drafts.filter { candidate in
+                    drafts.allSatisfy { candidate.revision.includesMembership(of: $0.revision) }
+                }
+                guard !candidates.isEmpty else { return 0 }
+            }
+            if !sameMembership || !ordinaryHeads.isEmpty {
+                guard let goals = try ProtectedPlanningContext.goalsForMembershipSelection(drafts: drafts, in: context)
+                else { return 0 }
+                let activeGoals = goals.filter { $0.lifecycleStatusRawValue == GoalLifecycleStatus.active.rawValue }
+                candidates = candidates.filter { $0.revision.matches(goals: activeGoals) }
+            }
+            guard let winner = candidates.max(by: { lhs, rhs in
+                if lhs.record.createdAt == rhs.record.createdAt {
+                    return lhs.record.id.uuidString > rhs.record.id.uuidString
+                }
+                return lhs.record.createdAt < rhs.record.createdAt
+            }) else { return 0 }
+            survivingHead = winner.record
+            survivingGoalIDs = Set(winner.revision.goalIDs)
+        }
+
+        // A plain head can be removed only when it describes the same goal set and has
+        // no independent draft rows. Keep any unversioned plan or different membership.
+        guard ordinaryHeads.isEmpty || (!survivingGoalIDs.isEmpty && ordinaryHeads.allSatisfy {
+            $0.goalIds.count == survivingGoalIDs.count && Set($0.goalIds) == survivingGoalIDs
+        }) else { return 0 }
+        for head in ordinaryHeads {
+            context.delete(head)
+        }
+        var removed = ordinaryHeads.count
+        for draft in drafts where draft.record !== survivingHead {
+            draft.plans.forEach(context.delete)
+            context.delete(draft.record)
+            removed += draft.plans.count + 1
+        }
+        return removed
     }
 
     /// CompletedExecution is append-only lifecycle evidence. A month can have
@@ -552,19 +747,6 @@ final class DeduplicationService {
             logger.debug("AllocationHistory: removed \(removed) duplicate(s)")
         }
         return removed
-    }
-
-    private func isEvidenceFreeDraft(
-        _ record: MonthlyExecutionRecord
-    ) -> Bool {
-        record.statusRawValue == MonthlyExecutionRecord.ExecutionStatus.draft.rawValue
-            && record.startedAt == nil
-            && record.completedAt == nil
-            && record.canUndoUntil == nil
-            && record.snapshot == nil
-            && record.completedExecution == nil
-            && (record.completionEvents ?? []).isEmpty
-            && (record.plans ?? []).isEmpty
     }
 
     private func evidenceFreeFingerprint(

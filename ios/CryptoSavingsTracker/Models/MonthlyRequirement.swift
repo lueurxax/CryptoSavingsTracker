@@ -22,6 +22,8 @@ struct MonthlyRequirement: Identifiable, Sendable, Codable {
     let deadline: Date
     let status: RequirementStatus
     let hasConversionError: Bool
+    var protectedMonthlyMinimum: Double?
+    var protectedMonthContribution: Double?
     
     init(goalId: UUID, goalName: String, currency: String, targetAmount: Double, currentTotal: Double, remainingAmount: Double, monthsRemaining: Int, requiredMonthly: Double, progress: Double, deadline: Date, status: RequirementStatus, hasConversionError: Bool = false) {
         self.id = UUID()

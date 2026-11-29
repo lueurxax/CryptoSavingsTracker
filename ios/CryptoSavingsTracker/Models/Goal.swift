@@ -43,6 +43,7 @@ final class Goal {
     var targetAmount: Double = 0.0
     var deadline: Date = Date()
     var startDate: Date = Date()
+    var protectsMonthlyMinimum: Bool = false
     
     // Lifecycle and modification tracking
     var lifecycleStatusRawValue: String = GoalLifecycleStatus.active.rawValue
@@ -238,7 +239,10 @@ final class Goal {
     
     /// Get allocation breakdown showing asset and amount pairs
     var allocationBreakdown: [(asset: Asset, amount: Double)] {
-        let state = CashFlowLedger.projected(in: modelContext)
+        allocationBreakdown(using: CashFlowLedger.projected(in: modelContext))
+    }
+
+    func allocationBreakdown(using state: CashFlowLedgerState) -> [(asset: Asset, amount: Double)] {
         let stored = (allocations ?? []).compactMap { allocation -> (asset: Asset, amount: Double)? in
             guard let asset = allocation.asset else { return nil }
             return (asset, allocation.amountValue)

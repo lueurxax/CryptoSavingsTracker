@@ -77,9 +77,8 @@ struct GoalBalanceCalculator {
         }
         let snapshots: [AllocationSnapshot] = allocations.map { allocation in
             let asset = allocation.asset
-            let existingID = goal.allocations?.first { $0.asset?.id == asset.id }?.id
             return AllocationSnapshot(
-                allocationID: existingID ?? Self.projectedID(goalID: goalID, assetID: asset.id),
+                allocationID: Self.evidenceAllocationID(for: asset.id, in: goal),
                 assetID: asset.id,
                 assetCurrency: asset.currency,
                 manualBalance: asset.isRevolutBacked ? (asset.confirmedBalanceAmount ?? 0) : asset.manualBalance,
@@ -122,6 +121,11 @@ struct GoalBalanceCalculator {
             hasConversionError: contributions.contains { $0.hasConversionError },
             financialInputEvidence: evidence
         )
+    }
+
+    static func evidenceAllocationID(for assetID: UUID, in goal: Goal) -> UUID {
+        goal.allocations?.first { $0.asset?.id == assetID }?.id
+            ?? projectedID(goalID: goal.id, assetID: assetID)
     }
 
     static func projectedID(goalID: UUID, assetID: UUID) -> UUID {

@@ -75,6 +75,368 @@ struct DeduplicationServiceTests {
         #expect(try context.fetchCount(FetchDescriptor<MonthlyPlan>()) == 2)
     }
 
+    @Test(arguments: [true, false])
+    func protectedDraftDedupWaitsForCompleteRevisionsAndKeepsAWholeDraft(headArrivesFirst: Bool) async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let service = makeService()
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let goalIDs = [UUID(), UUID()]
+        let first = try protectedDraft(month: month, goals: goalIDs, budget: 120, createdAt: start)
+        let second = try protectedDraft(month: month, goals: goalIDs, budget: 220,
+                                        createdAt: start.addingTimeInterval(1))
+        first.rows[0].lastModifiedDate = start.addingTimeInterval(10)
+        first.rows[0].customAmount = 80
+        second.rows[0].customAmount = 50
+        let firstID = first.record.id
+        let secondID = second.record.id
+        let firstRows = first.rows.map(\.id)
+        let secondRows = second.rows.map(\.id)
+        context.insert(first.record)
+        first.rows.forEach(context.insert)
+        if headArrivesFirst { context.insert(second.record) }
+        context.insert(second.rows[0])
+        try context.save()
+
+        try await service.runFullDeduplication(in: context)
+        do {
+            let durable = ModelContext(container)
+            let records = try durable.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+            #expect(Set(records.map(\.id)) == (headArrivesFirst ? [firstID, secondID] : [firstID]))
+            let plans = try durable.fetch(FetchDescriptor<MonthlyPlan>())
+            #expect(Set(plans.map(\.id)) == Set(firstRows + [secondRows[0]]))
+        }
+
+        if !headArrivesFirst { context.insert(second.record) }
+        context.insert(second.rows[1])
+        try context.save()
+        for _ in 0..<2 {
+            try await service.runFullDeduplication(in: context)
+            let durable = ModelContext(container)
+            let records = try durable.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+            let plans = try durable.fetch(FetchDescriptor<MonthlyPlan>())
+            #expect(records.map(\.id) == [secondID])
+            #expect(Set(plans.map(\.id)) == Set(secondRows))
+            #expect(plans.first { $0.goalId == goalIDs[0] }?.customAmount == 50)
+            #expect(try ProtectedPlanningContext.current(for: month, plans: plans, in: durable)?.budget == 220)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func protectedDraftDedupPreservesStartedRowsOverANewerDraft(closed: Bool) async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let service = makeService()
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let goals = [UUID(), UUID()]
+        let original = try protectedDraft(month: month, goals: goals, budget: 120, createdAt: start)
+        let duplicate = try protectedDraft(month: month, goals: goals, budget: 220,
+                                           createdAt: start.addingTimeInterval(20))
+        context.insert(original.record)
+        original.rows.forEach(context.insert)
+        original.record.startTracking(at: start.addingTimeInterval(10))
+        if closed { original.record.markComplete(at: start.addingTimeInterval(15)) }
+        for row in original.rows {
+            row.state = closed ? .completed : .executing
+            row.executionRecord = original.record
+            row.lastModifiedDate = start.addingTimeInterval(15)
+        }
+        let snapshot = ExecutionSnapshot(
+            id: UUID(), capturedAt: start.addingTimeInterval(10), totalPlanned: 120, snapshotData: Data("[]".utf8)
+        )
+        context.insert(snapshot)
+        original.record.snapshot = snapshot
+        snapshot.executionRecord = original.record
+        context.insert(duplicate.record)
+        duplicate.rows.forEach(context.insert)
+        try context.save()
+        let originalID = original.record.id
+        let originalRowIDs = Set(original.rows.map(\.id))
+        let snapshotID = snapshot.id
+
+        try await service.runFullDeduplication(in: context)
+        let durable = ModelContext(container)
+        let records = try durable.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        let rows = try durable.fetch(FetchDescriptor<MonthlyPlan>())
+        #expect(records.map(\.id) == [originalID])
+        #expect(records.first?.status == (closed ? .closed : .executing))
+        #expect(records.first?.snapshot?.id == snapshotID)
+        #expect(Set(rows.map(\.id)) == originalRowIDs)
+        #expect(rows.allSatisfy { $0.executionRecord?.id == originalID })
+    }
+
+    @Test(arguments: [true, false])
+    func protectedDraftDedupUsesTheCompleteRevisionMatchingCurrentGoals(
+        matchingDraftArrivesFirst: Bool
+    ) async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let service = makeService()
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let reserve = Goal(name: "Reserve", currency: "EUR", targetAmount: 200, deadline: start, startDate: start)
+        let added = Goal(name: "New goal", currency: "EUR", targetAmount: 100, deadline: start, startDate: start)
+        reserve.protectsMonthlyMinimum = true
+        [reserve, added].forEach(context.insert)
+
+        let current = try protectedDraft(month: month, goals: [reserve.id, added.id], budget: 220, createdAt: start)
+        let stale = try protectedDraft(month: month, goals: [reserve.id], budget: 120,
+                                       createdAt: start.addingTimeInterval(10))
+        current.rows[0].customAmount = 50
+        let arrived = matchingDraftArrivesFirst ? current : stale
+        let pending = matchingDraftArrivesFirst ? stale : current
+        context.insert(arrived.record)
+        arrived.rows.forEach(context.insert)
+        context.insert(pending.record)
+        try context.save()
+
+        try await service.runFullDeduplication(in: context)
+        let partialReader = ModelContext(container)
+        #expect(try partialReader.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 2)
+        #expect(try partialReader.fetchCount(FetchDescriptor<MonthlyPlan>()) == arrived.rows.count)
+
+        pending.rows.forEach(context.insert)
+        try context.save()
+        let winningRecord = current.record.id
+        let winningRows = Set(current.rows.map(\.id))
+        for _ in 0..<2 {
+            try await service.runFullDeduplication(in: context)
+            let reader = ModelContext(container)
+            let records = try reader.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+            let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+            #expect(records.map(\.id) == [winningRecord])
+            #expect(Set(rows.map(\.id)) == winningRows)
+            #expect(rows.first { $0.goalId == reserve.id }?.customAmount == 50)
+            #expect(try ProtectedPlanningContext.current(for: month, plans: rows, in: reader)?.budget == 220)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func protectedDraftDedupDiscardsOnlyAnEmptyOrdinaryTwin(hasOrdinaryPlanRow: Bool) async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let service = makeService()
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let reserve = Goal(name: "Reserve", currency: "EUR", targetAmount: 200, deadline: start, startDate: start)
+        reserve.protectsMonthlyMinimum = true
+        context.insert(reserve)
+        let protected = try protectedDraft(month: month, goals: [reserve.id], budget: 120, createdAt: start)
+        let ordinary = MonthlyExecutionRecord(monthLabel: month, goalIds: [reserve.id])
+        context.insert(protected.record)
+        protected.rows.forEach(context.insert)
+        context.insert(ordinary)
+        let ordinaryRow = MonthlyPlan(goalId: reserve.id, monthLabel: month, requiredMonthly: 100,
+                                      remainingAmount: 200, monthsRemaining: 1, currency: "EUR")
+        ordinaryRow.customAmount = 50
+        if hasOrdinaryPlanRow {
+            context.insert(ordinaryRow)
+        }
+        try context.save()
+
+        let protectedID = protected.record.id
+        let ordinaryID = ordinary.id
+        for _ in 0..<2 {
+            try await service.runFullDeduplication(in: context)
+            let reader = ModelContext(container)
+            let records = try reader.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+            let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+            if hasOrdinaryPlanRow {
+                #expect(Set(records.map(\.id)) == [protectedID, ordinaryID])
+                #expect(rows.count == 2)
+                #expect(rows.first { $0.protectedPlanningContextData == nil }?.customAmount == 50)
+                #expect(throws: ProtectedPlanningContext.DraftError.self) {
+                    try ProtectedPlanningContext.record(for: month, in: reader)
+                }
+            } else {
+                #expect(records.map(\.id) == [protectedID])
+                #expect(try ProtectedPlanningContext.current(for: month, plans: rows, in: reader)?.budget == 120)
+            }
+        }
+
+        if !hasOrdinaryPlanRow {
+            // An ordinary row can arrive after its previously empty head was pruned.
+            context.insert(ordinaryRow)
+            try context.save()
+            try await service.runFullDeduplication(in: context)
+            let reader = ModelContext(container)
+            let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+            #expect(try reader.fetch(FetchDescriptor<MonthlyExecutionRecord>()).map(\.id) == [protectedID])
+            #expect(rows.count == 2)
+            #expect(rows.first { $0.protectedPlanningContextData == nil }?.customAmount == 50)
+            #expect(throws: ProtectedPlanningContext.DraftError.self) {
+                try ProtectedPlanningContext.record(for: month, in: reader)
+            }
+        }
+    }
+
+    @Test("A complete protected draft and an empty ordinary head with another roster report a conflict")
+    func protectedDraftDedupReportsDifferentOrdinaryRosterOnceItsGoalsArrive() async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let service = makeService()
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let reserve = Goal(name: "Reserve", currency: "EUR", targetAmount: 200, deadline: start, startDate: start)
+        let additional = Goal(name: "Additional", currency: "EUR", targetAmount: 100,
+                              deadline: start, startDate: start)
+        reserve.protectsMonthlyMinimum = true
+        let protected = try protectedDraft(month: month, goals: [reserve.id], budget: 120, createdAt: start)
+        let ordinary = MonthlyExecutionRecord(monthLabel: month, goalIds: [reserve.id, additional.id])
+        context.insert(reserve)
+        context.insert(ordinary)
+        context.insert(protected.record)
+        protected.rows.forEach(context.insert)
+        try context.save()
+
+        try await service.runFullDeduplication(in: context)
+        let partial = ModelContext(container)
+        #expect(try partial.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 2)
+        #expect(throws: MonthlyPlanningError.self) {
+            try ProtectedPlanningContext.record(for: month, in: partial)
+        }
+
+        context.insert(additional)
+        try context.save()
+        for _ in 0..<2 {
+            try await service.runFullDeduplication(in: context)
+            let reader = ModelContext(container)
+            #expect(try reader.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 2)
+            #expect(try reader.fetchCount(FetchDescriptor<MonthlyPlan>()) == 1)
+            #expect(throws: ProtectedPlanningContext.DraftError.self) {
+                try ProtectedPlanningContext.record(for: month, in: reader)
+            }
+        }
+    }
+
+    @Test("A fully delivered draft cannot be discarded before its goals arrive")
+    func protectedDraftDedupWaitsForGoalsFromEveryRevision() async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let service = makeService()
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let reserve = Goal(name: "Reserve", currency: "EUR", targetAmount: 200, deadline: start, startDate: start)
+        let added = Goal(name: "New goal", currency: "EUR", targetAmount: 100, deadline: start, startDate: start)
+        reserve.protectsMonthlyMinimum = true
+        context.insert(reserve)
+        let smaller = try protectedDraft(month: month, goals: [reserve.id], budget: 120, createdAt: start)
+        let larger = try protectedDraft(month: month, goals: [reserve.id, added.id], budget: 220,
+                                       createdAt: start.addingTimeInterval(1))
+        for draft in [smaller, larger] {
+            context.insert(draft.record)
+            draft.rows.forEach(context.insert)
+        }
+        try context.save()
+        let winningRecordID = larger.record.id
+
+        try await service.runFullDeduplication(in: context)
+        let partialReader = ModelContext(container)
+        #expect(try partialReader.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 2)
+        #expect(try partialReader.fetchCount(FetchDescriptor<MonthlyPlan>()) == 3)
+        do {
+            _ = try ProtectedPlanningContext.record(for: month, in: partialReader)
+            Issue.record("Expected an incomplete draft before the goal arrives")
+        } catch {
+            #expect(error.localizedDescription.localizedCaseInsensitiveContains("still syncing"))
+        }
+
+        added.lifecycleStatus = .cancelled
+        context.insert(added)
+        try context.save()
+        try await service.runFullDeduplication(in: context)
+        let staleRosterReader = ModelContext(container)
+        #expect(try staleRosterReader.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 2)
+        #expect(try staleRosterReader.fetchCount(FetchDescriptor<MonthlyPlan>()) == 3)
+
+        added.lifecycleStatus = .active
+        try context.save()
+        try await service.runFullDeduplication(in: context)
+        let reader = ModelContext(container)
+        let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+        #expect(try ProtectedPlanningContext.record(for: month, in: reader)?.id == winningRecordID)
+        #expect(try ProtectedPlanningContext.current(for: month, plans: rows, in: reader)?.budget == 220)
+    }
+
+    @Test("Complete protected drafts without a current match report a conflict")
+    func protectedDraftDedupReportsUnresolvedCompleteConflict() async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let service = makeService()
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let reserve = Goal(name: "Reserve", currency: "EUR", targetAmount: 200, deadline: start, startDate: start)
+        let firstGoal = Goal(name: "First", currency: "EUR", targetAmount: 100, deadline: start, startDate: start)
+        let secondGoal = Goal(name: "Second", currency: "EUR", targetAmount: 100, deadline: start, startDate: start)
+        reserve.protectsMonthlyMinimum = true
+        [reserve, firstGoal, secondGoal].forEach(context.insert)
+        let first = try protectedDraft(month: month, goals: [reserve.id, firstGoal.id], budget: 120, createdAt: start)
+        let second = try protectedDraft(month: month, goals: [reserve.id, secondGoal.id], budget: 220, createdAt: start)
+        for revision in [first, second] {
+            context.insert(revision.record)
+            revision.rows.forEach(context.insert)
+        }
+        try context.save()
+
+        try await service.runFullDeduplication(in: context)
+        let reader = ModelContext(container)
+        #expect(try reader.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 2)
+        #expect(try reader.fetchCount(FetchDescriptor<MonthlyPlan>()) == 4)
+        #expect(throws: ProtectedPlanningContext.DraftError.self) {
+            try ProtectedPlanningContext.record(for: month, in: reader)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func protectedDraftDedupDoesNotChooseOppositeWinnersOnDifferentDevices(localFlagsMatchSecondDraft: Bool) async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let service = makeService()
+        let month = "2031-01"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let reserve = Goal(name: "Reserve", currency: "EUR", targetAmount: 200, deadline: start, startDate: start)
+        let added = Goal(name: "New goal", currency: "EUR", targetAmount: 100, deadline: start, startDate: start)
+        reserve.protectsMonthlyMinimum = !localFlagsMatchSecondDraft
+        added.protectsMonthlyMinimum = localFlagsMatchSecondDraft
+        [reserve, added].forEach(context.insert)
+        let goals = [reserve.id, added.id]
+        let first = try protectedDraft(month: month, goals: goals, budget: 120, createdAt: start)
+        let second = try protectedDraft(month: month, goals: goals, budget: 220,
+                                        createdAt: start.addingTimeInterval(1), protectedGoalIDs: [added.id])
+        for draft in [first, second] {
+            context.insert(draft.record)
+            draft.rows.forEach(context.insert)
+        }
+        try context.save()
+
+        try await service.runFullDeduplication(in: context)
+        let reader = ModelContext(container)
+        #expect(try reader.fetchCount(FetchDescriptor<MonthlyExecutionRecord>()) == 2)
+        #expect(try reader.fetchCount(FetchDescriptor<MonthlyPlan>()) == 4)
+        #expect(throws: ProtectedPlanningContext.DraftError.self) {
+            try ProtectedPlanningContext.record(for: month, in: reader)
+        }
+    }
+
+    private func protectedDraft(
+        month: String, goals: [UUID], budget: Double, createdAt: Date, protectedGoalIDs: [UUID]? = nil
+    ) throws -> (record: MonthlyExecutionRecord, rows: [MonthlyPlan]) {
+        let record = MonthlyExecutionRecord(monthLabel: month, goalIds: goals)
+        record.createdAt = createdAt
+        let rows = goals.map { id in
+            let row = MonthlyPlan(goalId: id, monthLabel: month, requiredMonthly: 100,
+                                  remainingAmount: 200, monthsRemaining: 1, currency: "EUR")
+            row.lastModifiedDate = createdAt
+            return row
+        }
+        let revision = ProtectedPlanningContext(month: month, budget: budget, currency: "EUR", paymentDay: 5,
+                                               goalIDs: goals, protectedGoalIDs: protectedGoalIDs ?? [goals[0]]).revised()
+        try revision.store(on: rows, record: record)
+        return (record, rows)
+    }
+
     // MARK: - MonthlyExecutionRecord Deduplication
 
     @Test("Provably redundant evidence-free execution records are deduplicated")

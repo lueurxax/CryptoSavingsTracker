@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct MoneyAmount: Equatable, Hashable {
+struct MoneyAmount: Equatable, Hashable, Sendable {
     let value: Decimal
     let currency: String
 

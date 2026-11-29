@@ -17,6 +17,14 @@ On iOS and macOS, Monthly Planning uses the shared Midnight and Amber cards, amo
 
 After **Start Tracking**, Monthly Execution shows this month's planned amount, total progress, and contributions by goal. **Finish** closes the month with the existing confirmation. **Plan History** in the Planning toolbar opens completed months and their recorded events, including completions that were undone. History shows planned and contributed amounts in each goal's saved currency, with separate totals for each currency.
 
+### Protected monthly minimum on iOS and macOS
+
+The goal editor can reserve a monthly minimum based on the remaining balance and available payment dates. Contributions recorded before Start count toward the open month. Each recalculation applies the latest credited contributions, reserves the amount still due and distributes available budget by deadline. Budget preview checks deadlines across the remaining schedule before saving. Each applied row stores its amount in the goal currency, and a started month freezes its minimum and full plan. Closed history reads the frozen values. Legacy history has no recorded minimum.
+
+The month's draft record declares its revision, budget, payment day and complete goal set. Draft rows carry that same revision. Preview and Start wait for the complete revision, and Apply checks that the saved revision and manual inputs still match the preview. Budget and membership edits save the draft record and its rows together. A complete earlier draft can be upgraded on write.
+
+The goal flag and shared draft fields are additive SwiftData changes. A Local Bridge snapshot containing these fields or frozen minimums uses schema v3. Unaffected datasets keep the v2 format. The goal editor only enables this mode in in-memory stores while compatibility with older CloudKit writers remains unresolved. An older installed app can start a shared draft without validating protected minimums. A production rollout therefore requires a write compatibility mechanism and verification on mixed iPhone and Mac builds.
+
 ### Cash planning on iOS and macOS
 
 Open **Cash plan** to choose a spending currency and enter everyday spending through a date. The forecast counts physical cash in that currency. It shows each crypto reserve separately and uses current rates to estimate its coverage. Plans saved before currency selection keep their EUR amounts.

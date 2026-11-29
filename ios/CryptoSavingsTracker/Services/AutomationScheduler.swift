@@ -26,12 +26,13 @@ final class AutomationScheduler {
     init(settings: MonthlyPlanningSettings? = nil,
          notificationManager: NotificationManager? = nil,
          modelContext: ModelContext,
+         executionTrackingService: ExecutionTrackingService? = nil,
          now: @escaping () -> Date = Date.init) {
         let resolvedSettings = settings ?? .shared
         self.settings = resolvedSettings
         self.notificationManager = notificationManager ?? .shared
         self.now = now
-        self.executionTrackingService = ExecutionTrackingService(
+        self.executionTrackingService = executionTrackingService ?? ExecutionTrackingService(
             modelContext: modelContext,
             now: now,
             undoWindowHours: { resolvedSettings.undoGracePeriodHours }
@@ -47,7 +48,7 @@ final class AutomationScheduler {
         let monthLabel = MonthlyExecutionRecord.monthLabel(from: timestamp)
         let day = calendar.component(.day, from: timestamp)
         if day == 1 && settings.autoStartEnabled {
-            try attemptAutoStart(monthLabel: monthLabel)
+            try await attemptAutoStart(monthLabel: monthLabel)
         }
         if day == calendar.range(of: .day, in: .month, for: timestamp)?.last,
            settings.autoCompleteEnabled {
@@ -76,7 +77,7 @@ final class AutomationScheduler {
 
     // MARK: - Private Methods - Auto Start
 
-    private func attemptAutoStart(monthLabel: String) throws {
+    private func attemptAutoStart(monthLabel: String) async throws {
         guard try executionTrackingService.getActiveRecord() == nil else { return }
 
         // Check if already started
@@ -98,12 +99,13 @@ final class AutomationScheduler {
 
         let goals = try executionTrackingService.modelContext.fetch(GoalListQuery.activeDescriptor())
         let goalIDs = Set(goals.map(\.id))
-        guard plans.contains(where: { goalIDs.contains($0.goalId) }) else { return }
+        let activePlans = plans.filter { goalIDs.contains($0.goalId) }
+        guard !activePlans.isEmpty else { return }
 
         // Start tracking
-        let record = try executionTrackingService.startTracking(
+        let record = try await executionTrackingService.startValidatedTracking(
             for: monthLabel,
-            from: plans,
+            from: activePlans,
             goals: goals
         )
 

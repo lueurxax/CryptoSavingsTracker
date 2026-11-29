@@ -1,0 +1,195 @@
+import Foundation
+import SwiftData
+
+@MainActor
+enum ProtectedDraftConflictResolution {
+    struct Review: Equatable, Identifiable {
+        let month: String
+        let budgets: [Budget]
+        let goals: [GoalEdits]
+        fileprivate let recordIDs: [UUID]
+        fileprivate let recordData: [Data]
+        fileprivate let planSignature: String
+
+        var id: String { month }
+    }
+
+    struct Budget: Equatable, Identifiable {
+        let id: UUID
+        let amount: Double?
+        let currency: String
+        let paymentDay: Int
+    }
+
+    struct GoalEdits: Equatable, Identifiable {
+        let id: UUID
+        let name: String
+        let currency: String
+        let isActive: Bool
+        let protectsMinimum: Bool
+        let edits: [Edit]
+    }
+
+    struct Edit: Equatable, Identifiable {
+        let id: UUID
+        fileprivate let preferences: Preferences
+
+        var customAmount: Double? { preferences.customAmount }
+        var isSkipped: Bool { preferences.isSkipped }
+        var isProtectedFromFlex: Bool { preferences.isProtectedFromFlex }
+    }
+
+    fileprivate struct Preferences: Hashable {
+        let customAmount: Double?
+        let isSkipped: Bool
+        let isProtectedFromFlex: Bool
+
+        var hasEdits: Bool { customAmount != nil || isSkipped || isProtectedFromFlex }
+    }
+
+    enum RecoveryError: LocalizedError {
+        case unavailable
+        case changed
+        case incompleteSelection
+
+        var errorDescription: String? {
+            switch self {
+            case .unavailable:
+                return "This month's drafts are no longer available for recovery. Refresh Monthly Planning."
+            case .changed:
+                return "Drafts or goals changed. Review the latest drafts before replacing them."
+            case .incompleteSelection:
+                return "Choose the budget and the edits to keep before continuing."
+            }
+        }
+    }
+
+    static func review(for month: String, in context: ModelContext, at date: Date = Date()) throws -> Review {
+        try load(for: month, in: ModelContext(context.container), at: date).review
+    }
+
+    static func resolve(
+        _ review: Review, budgetID: UUID?, edits: [UUID: UUID], in context: ModelContext, at date: Date = Date()
+    ) throws {
+        let writer = ModelContext(context.container)
+        writer.autosaveEnabled = false
+        let current = try load(for: review.month, in: writer, at: date)
+        guard current.review == review else { throw RecoveryError.changed }
+
+        let budget = try selectedOption(review.budgets, id: budgetID)
+        let activeGoals = review.goals.filter(\.isActive)
+        let activeIDs = activeGoals.map(\.id)
+        let protectedIDs = activeGoals.filter(\.protectsMinimum).map(\.id)
+        let head = MonthlyExecutionRecord(monthLabel: review.month, goalIds: activeIDs)
+        let rowsByGoal = Dictionary(grouping: current.rows, by: \.goalId)
+
+        var activeRows: [MonthlyPlan] = []
+        for goal in review.goals {
+            let edit = try selectedOption(goal.edits, id: edits[goal.id])
+            let source = rowsByGoal[goal.id]?.first(where: { $0.id == edit?.id }) ?? rowsByGoal[goal.id]?.first
+            let row = MonthlyPlan(goalId: goal.id, monthLabel: review.month,
+                                  requiredMonthly: source?.requiredMonthly ?? 0,
+                                  remainingAmount: source?.remainingAmount ?? 0,
+                                  monthsRemaining: source?.monthsRemaining ?? 0, currency: goal.currency)
+            row.customAmount = edit?.customAmount
+            if edit?.isSkipped == true { row.skipThisMonth() }
+            else if edit?.isProtectedFromFlex == true { row.toggleProtection() }
+            writer.insert(row)
+            if goal.isActive { activeRows.append(row) }
+        }
+        writer.insert(head)
+        if let budget {
+            let revision = ProtectedPlanningContext(
+                month: review.month, budget: budget.amount, currency: budget.currency, paymentDay: budget.paymentDay,
+                goalIDs: activeIDs, protectedGoalIDs: protectedIDs
+            ).revised()
+            try revision.store(on: activeRows, record: head)
+        }
+        current.rows.forEach(writer.delete)
+        current.records.forEach(writer.delete)
+        try writer.save()
+    }
+
+    private struct State {
+        let review: Review
+        let records: [MonthlyExecutionRecord]
+        let rows: [MonthlyPlan]
+    }
+
+    private static func load(for month: String, in context: ModelContext, at date: Date) throws -> State {
+        guard ProtectedMonthlyMinimumAvailability.canEnable(in: context),
+              month >= PlanningMonthContract.storageLabel(for: date),
+              try context.fetchCount(FetchDescriptor<CompletedExecution>(predicate: #Predicate { $0.monthLabel == month })) == 0,
+              try context.fetchCount(FetchDescriptor<CompletionEvent>(predicate: #Predicate { $0.monthLabel == month })) == 0,
+              let conflict = try ProtectedPlanningContext.completeConflict(for: month, in: context) else {
+            throw RecoveryError.unavailable
+        }
+        let records = (conflict.protectedDrafts.map(\.record) + conflict.ordinaryHeads)
+            .sorted { $0.id.uuidString < $1.id.uuidString }
+        let rows = (conflict.protectedDrafts.flatMap(\.plans) + conflict.ordinaryPlans)
+            .sorted { $0.id.uuidString < $1.id.uuidString }
+        guard Set(records.map(\.id)).count == records.count,
+              Set(rows.map(\.id)).count == rows.count else { throw RecoveryError.unavailable }
+
+        let involvedIDs = Set(rows.map(\.goalId))
+        let goals = try context.fetch(FetchDescriptor<Goal>())
+            .filter { $0.lifecycleStatus == .active || involvedIDs.contains($0.id) }
+            .sorted { $0.id.uuidString < $1.id.uuidString }
+        guard Set(goals.map(\.id)).count == goals.count,
+              involvedIDs.isSubset(of: Set(goals.map(\.id))) else { throw RecoveryError.changed }
+        let access = DIContainer.shared.familyShareAccessGuard
+        try access.assertOwnerWritable(goals: goals)
+        try access.assertOwnerWritable(plans: rows)
+
+        let rowsByGoal = Dictionary(grouping: rows, by: \.goalId)
+        let decisions = try goals.map { goal in
+            try goalEdits(goal, rows: rowsByGoal[goal.id, default: []])
+        }
+        let payable = try conflict.protectedDrafts.map(\.revision).filter {
+            try month >= PlanningMonthContract.earliestProtectedDraftMonth(now: date, paymentDay: $0.paymentDay)
+        }
+        guard !payable.isEmpty else { throw RecoveryError.unavailable }
+        var budgets: [Budget] = []
+        if decisions.contains(where: { $0.isActive && $0.protectsMinimum }) {
+            for revision in payable.sorted(by: { ($0.revisionID?.uuidString ?? "") < ($1.revisionID?.uuidString ?? "") }) {
+                guard let id = revision.revisionID else { throw RecoveryError.unavailable }
+                if !budgets.contains(where: {
+                    $0.amount == revision.budget && $0.currency == revision.currency && $0.paymentDay == revision.paymentDay
+                }) {
+                    budgets.append(Budget(id: id, amount: revision.budget, currency: revision.currency,
+                                          paymentDay: revision.paymentDay))
+                }
+            }
+        }
+        let review = Review(month: month, budgets: budgets, goals: decisions, recordIDs: records.map(\.id),
+                            recordData: records.flatMap { [$0.trackedGoalIds, $0.protectedDraftContextData ?? Data()] },
+                            planSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: rows))
+        return State(review: review, records: records, rows: rows)
+    }
+
+    private static func goalEdits(_ goal: Goal, rows: [MonthlyPlan]) throws -> GoalEdits {
+        let isActive = goal.lifecycleStatus == .active
+        let protectsMinimum = isActive && goal.protectsMonthlyMinimum
+        var seen: Set<Preferences> = []
+        var edits: [Edit] = []
+        for row in rows {
+            if let custom = row.customAmount {
+                guard custom.isFinite, custom >= 0, row.currency.uppercased() == goal.currency.uppercased()
+                else { throw RecoveryError.changed }
+            }
+            let preferences = Preferences(customAmount: row.customAmount, isSkipped: row.isSkipped && !protectsMinimum,
+                                          isProtectedFromFlex: row.isProtected)
+            if preferences.hasEdits, seen.insert(preferences).inserted {
+                edits.append(Edit(id: row.id, preferences: preferences))
+            }
+        }
+        return GoalEdits(id: goal.id, name: goal.name, currency: goal.currency, isActive: isActive,
+                         protectsMinimum: protectsMinimum, edits: edits)
+    }
+
+    private static func selectedOption<T: Identifiable>(_ choices: [T], id: UUID?) throws -> T? where T.ID == UUID {
+        if let id, let selected = choices.first(where: { $0.id == id }) { return selected }
+        guard id == nil, choices.count <= 1 else { throw RecoveryError.incompleteSelection }
+        return choices.first
+    }
+}

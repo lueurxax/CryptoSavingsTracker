@@ -18,6 +18,7 @@ final class MonthlyExecutionRecord {
     var createdAt: Date = Date()
     var startedAt: Date?                // When user clicked "Start Tracking"
     var completedAt: Date?              // When marked complete
+    var protectedDraftContextData: Data?
 
     // UX: Undo grace period
     var canUndoUntil: Date?             // 24hr window to undo state change

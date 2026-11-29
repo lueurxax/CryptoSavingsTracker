@@ -18,7 +18,7 @@ final class LocalBridgeSyncController: ObservableObject {
     @Published private(set) var transientWorkspaceSnapshot: SnapshotEnvelope?
 
     private let trustStore: BridgeTrustStoring
-    private let identityStore: LocalBridgeIdentityStore
+    private let identityStore: BridgeIdentityProviding
     private let snapshotExportService: LocalBridgeSnapshotExportService
     private let importValidationService: LocalBridgeImportValidationService
     private let importApplyService: LocalBridgeImportApplyService
@@ -48,7 +48,7 @@ final class LocalBridgeSyncController: ObservableObject {
 
     init(
         trustStore: BridgeTrustStoring,
-        identityStore: LocalBridgeIdentityStore,
+        identityStore: BridgeIdentityProviding,
         snapshotExportService: LocalBridgeSnapshotExportService,
         importValidationService: LocalBridgeImportValidationService,
         importApplyService: LocalBridgeImportApplyService,
@@ -401,7 +401,20 @@ final class LocalBridgeSyncController: ObservableObject {
         }
     }
 
-    func saveTransientWorkspaceDraft(_ snapshot: SnapshotEnvelope) {
+    func saveTransientWorkspaceDraft(_ snapshot: SnapshotEnvelope) throws {
+        // An edit supersedes the shareable package even if the workspace write fails.
+        latestSignedPackageArtifact = nil
+        sessionState = BridgeSessionState(
+            sessionID: sessionState.sessionID,
+            transportState: sessionState.transportState == .waitingForPeer ? .idle : sessionState.transportState,
+            workspaceState: .edited,
+            compatibilityState: sessionState.compatibilityState,
+            cloudKitReconciliationState: sessionState.cloudKitReconciliationState,
+            liveStoreMutationAllowed: false,
+            activePairingMethod: sessionState.activePairingMethod,
+            bootstrapToken: sessionState.bootstrapToken,
+            lastImportedPackageID: sessionState.lastImportedPackageID
+        )
         do {
             let artifact = try workspaceStore.save(
                 snapshot,
@@ -410,20 +423,10 @@ final class LocalBridgeSyncController: ObservableObject {
             )
             transientWorkspaceArtifact = artifact
             transientWorkspaceSnapshot = snapshot
-            sessionState = BridgeSessionState(
-                sessionID: sessionState.sessionID,
-                transportState: sessionState.transportState,
-                workspaceState: .edited,
-                compatibilityState: sessionState.compatibilityState,
-                cloudKitReconciliationState: sessionState.cloudKitReconciliationState,
-                liveStoreMutationAllowed: false,
-                activePairingMethod: sessionState.activePairingMethod,
-                bootstrapToken: sessionState.bootstrapToken,
-                lastImportedPackageID: sessionState.lastImportedPackageID
-            )
             operatorMessage = "Transient workspace saved. The live CloudKit-backed runtime remains unchanged until iPhone approval."
         } catch {
             operatorMessage = "Failed to save transient workspace: \(error.localizedDescription)"
+            throw error
         }
     }
 
@@ -445,16 +448,12 @@ final class LocalBridgeSyncController: ObservableObject {
         operatorMessage = "Transient bridge workspace discarded. The live CloudKit-backed runtime remains unchanged."
     }
 
-    func exportSignedPackageFromTransientWorkspace(displayName: String = "CryptoSavingsTracker Mac") {
+    func exportTransientWorkspaceDraft(_ snapshot: SnapshotEnvelope) throws {
+        try saveTransientWorkspaceDraft(snapshot)
         do {
-            guard let transientWorkspaceSnapshot else {
-                operatorMessage = "Load a transient workspace before exporting a signed package."
-                return
-            }
-
-            let signingDevice = try identityStore.localBridgeIdentity(displayName: displayName)
+            let signingDevice = try identityStore.localBridgeIdentity(displayName: "CryptoSavingsTracker Mac")
             let package = try importValidationService.makeSignedPackage(
-                from: transientWorkspaceSnapshot,
+                from: snapshot,
                 trustedDevice: signingDevice
             )
             latestSignedPackageArtifact = try artifactStore.persist(
@@ -475,6 +474,7 @@ final class LocalBridgeSyncController: ObservableObject {
             operatorMessage = "Signed import package exported from the transient workspace. Share the package artifact with the paired iPhone for review."
         } catch {
             operatorMessage = "Failed to export signed package from transient workspace: \(error.localizedDescription)"
+            throw error
         }
     }
 

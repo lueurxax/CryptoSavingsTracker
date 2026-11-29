@@ -32,7 +32,7 @@ struct GoalLifecycleService {
     func cancelGoal(_ goal: Goal, at timestamp: Date = Date()) async throws {
         guard goal.lifecycleStatus == .active else { return }
 
-        try persistLifecycleMutation(for: goal, removesAllocations: true) {
+        try await persistLifecycleMutation(for: goal, removesAllocations: true, at: timestamp) {
             goal.markCancelled(at: timestamp)
         }
 
@@ -62,7 +62,7 @@ struct GoalLifecycleService {
     /// Finish a goal: goal is preserved for history and excluded from current execution tracking.
     /// Allocations remain, so funds are treated as "spent"/not reusable.
     func finishGoal(_ goal: Goal, at timestamp: Date = Date()) async throws {
-        try persistLifecycleMutation(for: goal, removesAllocations: false) {
+        try await persistLifecycleMutation(for: goal, removesAllocations: false, at: timestamp) {
             goal.markFinished(at: timestamp)
         }
 
@@ -72,7 +72,7 @@ struct GoalLifecycleService {
 
     /// Delete a goal (soft delete): remove it from current tracking and free its allocations so funds are not locked.
     func deleteGoal(_ goal: Goal, at timestamp: Date = Date()) async throws {
-        try persistLifecycleMutation(for: goal, removesAllocations: true) {
+        try await persistLifecycleMutation(for: goal, removesAllocations: true, at: timestamp) {
             goal.softDelete(at: timestamp)
         }
 
@@ -83,13 +83,10 @@ struct GoalLifecycleService {
     private func persistLifecycleMutation(
         for goal: Goal,
         removesAllocations: Bool,
+        at timestamp: Date,
         mutation: () -> Void
-    ) throws {
-        if removesAllocations { try goal.requireReleasedBankAllocations() }
-        guard !CashFlowLedger.projected(in: modelContext).goalHasUnsettledCashFlow(goal.id) else {
-            throw GoalCompletionSettlementError.unsettledCashFlow
-        }
-        let allocations = removesAllocations ? Array(goal.allocations ?? []) : []
+    ) async throws {
+        try assertLifecycleMutationAllowed(for: goal, removesAllocations: removesAllocations)
         let goalID = goal.id
         let executingPlans = try modelContext
             .fetch(FetchDescriptor<MonthlyPlan>())
@@ -107,6 +104,19 @@ struct GoalLifecycleService {
             executionRecordsByID[record.id] = record
         }
         let executionRecords = Array(executionRecordsByID.values)
+        let tracking = ExecutionTrackingService(modelContext: modelContext)
+        var departures: [ExecutionTrackingService.StagedGoalDeparture] = []
+        for record in executionRecords {
+            if let departure = try await tracking.prepareGoalDeparture(
+                from: record, goalIDs: [goalID], at: timestamp
+            ) {
+                departures.append(departure)
+            }
+        }
+        if !departures.isEmpty {
+            try assertLifecycleMutationAllowed(for: goal, removesAllocations: removesAllocations)
+        }
+        let allocations = removesAllocations ? Array(goal.allocations ?? []) : []
         var ownedModels: [any PersistentModel] = [goal]
         ownedModels.append(
             contentsOf: allocations.map { $0 as any PersistentModel }
@@ -133,9 +143,23 @@ struct GoalLifecycleService {
             records: executionRecords,
             plans: executingPlans
         )
+        var departureAllocationHistories: [AllocationHistory] = []
+        var appliedDepartures: [ExecutionTrackingService.StagedGoalDeparture] = []
 
         do {
+            for departure in departures {
+                try departure.apply()
+                appliedDepartures.append(departure)
+            }
             if removesAllocations {
+                if !departures.isEmpty {
+                    for allocation in allocations {
+                        guard let asset = allocation.asset else { continue }
+                        let history = AllocationHistory(asset: asset, goal: goal, amount: 0, timestamp: timestamp)
+                        modelContext.insert(history)
+                        departureAllocationHistories.append(history)
+                    }
+                }
                 allocationService.stageRemovalOfAllAllocations(for: goal)
             }
 
@@ -151,8 +175,17 @@ struct GoalLifecycleService {
             if removesAllocations {
                 allocationSnapshot.restoreDeletedAllocations(for: goal, in: modelContext)
             }
+            for departure in appliedDepartures { departure.restore() }
+            for history in departureAllocationHistories { modelContext.delete(history) }
             executionSnapshot.restore()
             throw error
+        }
+    }
+
+    private func assertLifecycleMutationAllowed(for goal: Goal, removesAllocations: Bool) throws {
+        if removesAllocations { try goal.requireReleasedBankAllocations() }
+        guard !CashFlowLedger.projected(in: modelContext).goalHasUnsettledCashFlow(goal.id) else {
+            throw GoalCompletionSettlementError.unsettledCashFlow
         }
     }
 
@@ -174,7 +207,8 @@ struct GoalLifecycleService {
 
             let updatedIds = record.goalIds.filter { $0 != goalId }
             record.trackedGoalIds = try JSONEncoder().encode(updatedIds)
-            if updatedIds.isEmpty {
+            if updatedIds.isEmpty,
+               record.snapshot?.goalSnapshots.contains(where: { $0.contributionsAtGoalDeparture != nil }) != true {
                 // With no tracked goals there is no active execution left.
                 // Keep the reusable draft record, matching manual undo-start
                 // semantics, and let a future start replace its snapshot.
