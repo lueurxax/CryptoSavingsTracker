@@ -275,9 +275,14 @@ struct UnifiedGoalRowView: View {
         singleLine: Bool = false
     ) -> some View {
         let color = statusColor(badge.tone)
-        let intrinsicLabel = Label(badge.text, systemImage: badge.icon)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+        // A system Label can choose icon-only inside a list at larger text sizes.
+        // Keep the status visible next to the icon and move the pill if it does not fit.
+        let intrinsicLabel = HStack(spacing: 5) {
+            Image(systemName: badge.icon)
+                .accessibilityHidden(true)
+            Text(badge.text).lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
 
         return Group {
             if singleLine {

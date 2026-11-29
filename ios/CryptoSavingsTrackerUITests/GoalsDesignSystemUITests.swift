@@ -1,9 +1,12 @@
 import XCTest
+#if os(iOS)
+import Vision
+#endif
 
 final class GoalsDesignSystemUITests: XCTestCase {
     #if os(iOS)
     @MainActor
-    func testLongGoalAndAchievedBadgeStayCompactInPortrait() {
+    func testLongGoalAndAchievedBadgeStayCompactInPortrait() throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication()
@@ -17,11 +20,21 @@ final class GoalsDesignSystemUITests: XCTestCase {
         let title = "Long weekend and school holiday savings"
         let goal = element("goalRow-\(title)", in: app)
         assertText("Achieved", in: goal, "The fully funded goal should announce its status.")
+        let screenshot = app.screenshot()
         attachScreenshot(of: app, named: "Long funded goal at larger text size")
+        let recognition = VNRecognizeTextRequest()
+        recognition.recognitionLevel = .accurate
+        recognition.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(data: screenshot.pngRepresentation).perform([recognition])
+        let visibleText = recognition.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+        XCTAssertTrue(
+            visibleText.contains { $0.range(of: #"\bAchieved\b"#, options: .regularExpression) != nil },
+            "The word Achieved must be visible as a word, not split into a column or replaced by an icon."
+        )
         let frame = goal.frame
         print("Long funded goal row: \(frame.width) × \(frame.height) points")
         XCTAssertGreaterThanOrEqual(frame.height, 44)
-        XCTAssertLessThanOrEqual(frame.height, 175, "A long title must not squeeze the badge into a tall column.")
+        XCTAssertLessThanOrEqual(frame.height, 250, "A long title must not squeeze the badge into a tall column.")
         XCTAssertGreaterThanOrEqual(frame.minX, app.frame.minX)
         XCTAssertLessThanOrEqual(frame.maxX, app.frame.maxX)
     }
