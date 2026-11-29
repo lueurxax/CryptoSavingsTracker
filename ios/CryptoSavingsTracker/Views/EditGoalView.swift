@@ -121,7 +121,9 @@ struct EditGoalView: View {
     private var focusedFieldIdentifier: String? {
         focusedField?.rawValue
     }
-    
+}
+
+extension EditGoalView {
     var body: some View {
         Group {
             if let accessErrorMessage {
@@ -474,7 +476,9 @@ struct EditGoalView: View {
             }
         }
     }
+}
 
+extension EditGoalView {
     private var reminderConfiguration: some View {
         ReminderConfigurationView(
             isEnabled: Binding(

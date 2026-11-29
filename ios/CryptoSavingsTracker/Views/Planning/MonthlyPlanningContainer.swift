@@ -404,9 +404,10 @@ private struct MonthlyPlanningContainerContent: View {
             return iconColor(for: state).opacity(colorScheme == .dark ? 0.18 : 0.10)
         }
     }
+}
 
-    // MARK: - Actions
-
+// MARK: - Monthly cycle actions
+extension MonthlyPlanningContainerContent {
     private func loadExecutionRecord() async {
         isLoading = true
         dockPhase = .expanded

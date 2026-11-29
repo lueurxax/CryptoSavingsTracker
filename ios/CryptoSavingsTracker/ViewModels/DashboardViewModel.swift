@@ -139,16 +139,7 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
                 // For recent dates (last 7 days), include on-chain balance if available
                 let isRecentDate = currentDate >= calendar.date(byAdding: .day, value: -7, to: endDate)!
                 
-                var assetBalance: Double = 0
-                
-                if isRecentDate && (asset.address != nil || asset.chainId != nil) {
-                    // Use current on-chain balance for recent dates
-                    assetBalance = await AssetViewModel.getCurrentAmount(for: asset)
-                } else {
-                    // Use transaction history for older dates
-                    let transactions = (asset.transactions ?? []).filter { $0.source == .manual && $0.date <= currentDate }
-                    assetBalance = transactions.reduce(0) { $0 + $1.amount }
-                }
+                let assetBalance = await historicalBalance(of: asset, on: currentDate, isRecent: isRecentDate)
                 
                 // Convert to goal currency if needed
                 if asset.currency != goal.currency {
@@ -254,12 +245,16 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
             }
         }
         
-        // Debug: Print balance history info
-        if let _ = history.first, let _ = history.last {
+        balanceHistory = history
+        balanceHistoryState = .loaded
+    }
+
+    private func historicalBalance(of asset: Asset, on date: Date, isRecent: Bool) async -> Double {
+        if isRecent && (asset.address != nil || asset.chainId != nil) {
+            return await AssetViewModel.getCurrentAmount(for: asset)
         }
-        
-            balanceHistory = history
-            balanceHistoryState = .loaded
+        let transactions = (asset.transactions ?? []).filter { $0.source == .manual && $0.date <= date }
+        return transactions.reduce(0) { $0 + $1.amount }
     }
     
     private func loadAssetComposition(for goal: Goal) async {
