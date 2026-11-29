@@ -11,8 +11,8 @@ struct DashboardMinimumBudgetCard: View {
     let state: State
     let tint: Color
 
-    @State private var page = 0
-    @State private var selectedMonth: String?
+    @SwiftUI.State private var page = 0
+    @SwiftUI.State private var selectedMonth: String?
 
     private let monthsPerPage = 6
 
