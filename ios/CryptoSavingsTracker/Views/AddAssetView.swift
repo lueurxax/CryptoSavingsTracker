@@ -24,19 +24,13 @@ struct AddAssetView: View {
     private let tatumService = TatumService(client: TatumClient.shared, chainService: ChainService.shared)
     
     let goal: Goal
-    private let existingAsset: Asset?
-    @State private var revolut: RevolutAssetBalanceFlow
-    @State private var selectedAccount: RevolutAccount?
-    @State private var useRevolut: Bool
-    @State private var authenticating = false
-    @State private var draftClaim: RevolutAssetLink?
+    @State private var bankDraft: AssetBalanceSourceDraft
     
     @State private var currency = ""
     @State private var address = ""
     @State private var chainId: String? = nil
     @State private var predictedChain: TatumChain?
     @State private var errorMessage: String? = nil
-    @State private var isLoading = false
     @State private var showingHelp = false
     @State private var showingCurrencyPicker = false
     @State private var currencySearchText = ""
@@ -48,16 +42,18 @@ struct AddAssetView: View {
     @State private var addressFieldTouched = false
     @State private var accessErrorMessage: String?
 
-    init(goal: Goal, existingAsset: Asset? = nil) {
+    init(goal: Goal, bankDraft: AssetBalanceSourceDraft? = nil) {
+        let draft = bankDraft ?? AssetBalanceSourceDraft()
         self.goal = goal
-        self.existingAsset = existingAsset
-        _revolut = State(initialValue: RevolutAssetBalanceFlow(assetID: existingAsset?.id ?? UUID()))
-        _useRevolut = State(initialValue: existingAsset?.isRevolutBacked ?? false)
-        if let existingAsset {
+        _bankDraft = State(initialValue: draft)
+        if let existingAsset = draft.asset {
             _currency = State(initialValue: existingAsset.currency)
             _assetKind = State(initialValue: existingAsset.isCrypto ? .crypto : .fiat)
         }
     }
+
+    private var existingAsset: Asset? { bankDraft.asset }
+    private var revolut: RevolutAssetBalanceFlow { bankDraft.flow }
 
     private var isUITestFlow: Bool {
         #if DEBUG
@@ -101,26 +97,27 @@ struct AddAssetView: View {
            AssetPersistenceIdentityPolicy.canonicalProviderCurrency(existingAsset.currency, chainId: nil) != expected {
             return false
         }
-        if let selectedAccount, selectedAccount.currency != expected { return false }
+        if let account = bankDraft.selectedAccount, account.currency != expected { return false }
         if let link = revolut.localAssetLink {
             if link.account.currency != expected { return false }
-            if let selectedAccount, selectedAccount != link.account { return false }
+            if let account = bankDraft.selectedAccount, account != link.account { return false }
         }
         if let snapshot = revolut.cloudBalance, snapshot.currency != expected { return false }
         return true
     }
 
     private var balanceSource: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Picker("Balance Source", selection: Binding(get: { useRevolut }, set: changeSource)) {
+        @Bindable var draft = bankDraft
+        return VStack(alignment: .leading, spacing: 10) {
+            Picker("Balance Source", selection: Binding(get: { draft.useRevolut }, set: changeSource)) {
                 Text("Manual").tag(false)
                 Text("Revolut").tag(true)
             }
             .pickerStyle(.segmented)
             .accessibilityIdentifier("asset.balanceSource")
-            if useRevolut {
-                AssetRevolutSourceFields(flow: revolut, currency: bankCurrency, selectedAccount: $selectedAccount,
-                                         authenticating: $authenticating)
+            if draft.useRevolut {
+                AssetRevolutSourceFields(flow: revolut, currency: bankCurrency, selectedAccount: $draft.selectedAccount,
+                                         authenticating: $draft.authenticating)
             } else if existingAsset?.isRevolutBacked == true {
                 Text("Saving disconnects Revolut and returns this asset to its manual balance.")
                     .foregroundStyle(.secondary)
@@ -128,22 +125,22 @@ struct AddAssetView: View {
         }
     }
 
-    private var bankOperationInProgress: Bool { revolut.isBusy || authenticating || isLoading }
+    private var bankOperationInProgress: Bool { revolut.isBusy || bankDraft.authenticating || bankDraft.isSaving }
 
     private var canSave: Bool {
         guard isFormValid, !bankOperationInProgress else { return false }
-        if !useRevolut { return true }
+        if !bankDraft.useRevolut { return true }
         guard bankSelectionMatches(bankCurrency) else { return false }
         if existingAsset?.isRevolutBacked == true, !revolut.usingThisDevice { return true }
-        return selectedAccount != nil || revolut.localAssetLink != nil && revolut.canReadBank
+        return bankDraft.selectedAccount != nil || revolut.localAssetLink != nil && revolut.canReadBank
     }
 
     private var protectBankDraft: Bool {
-        bankOperationInProgress || revolut.pending != nil || revolut.consent != nil || draftClaim != nil || revolut.hasDraftKey
+        bankOperationInProgress || revolut.pending != nil || revolut.consent != nil || bankDraft.claim != nil || revolut.hasDraftKey
     }
 
     private func changeSource(_ enabled: Bool) {
-        guard enabled != useRevolut, !bankOperationInProgress else { return }
+        guard enabled != bankDraft.useRevolut, !bankOperationInProgress else { return }
         if enabled {
             if let existingAsset, !existingAsset.isRevolutBacked {
                 do {
@@ -155,12 +152,12 @@ struct AddAssetView: View {
                 }
             }
             errorMessage = nil
-            useRevolut = true
+            bankDraft.useRevolut = true
         } else {
             Task {
                 guard await cancelBankDraft() else { return }
-                selectedAccount = nil
-                useRevolut = false
+                bankDraft.selectedAccount = nil
+                bankDraft.useRevolut = false
             }
         }
     }
@@ -374,7 +371,7 @@ extension AddAssetView {
                     Button {
                         Task { await saveAsset() }
                     } label: {
-                        if isLoading {
+                        if bankDraft.isSaving {
                             ProgressView().scaleEffect(0.8)
                         } else {
                             Text("Save")
@@ -665,7 +662,7 @@ extension AddAssetView {
                         Button(action: {
                             Task { await saveAsset() }
                         }) {
-                            if isLoading {
+                            if bankDraft.isSaving {
                                 ProgressView()
                                     .scaleEffect(0.8)
                             } else {
@@ -786,11 +783,11 @@ extension AddAssetView {
     }
 
     private func cancelBankDraft() async -> Bool {
-        if let draftClaim, !(await revolut.discardClaim(draftClaim)) {
+        if let claim = bankDraft.claim, !(await revolut.discardClaim(claim)) {
             errorMessage = revolut.problem
             return false
         }
-        draftClaim = nil
+        bankDraft.claim = nil
         guard await revolut.abandon() else { return false }
         do {
             try revolut.discardDraftKey()
@@ -867,7 +864,7 @@ extension AddAssetView {
         guard bankSelectionMatches(currency) else {
             throw PersistenceMutationError.validationFailed("Choose a Revolut account in the asset’s currency.")
         }
-        guard let account = selectedAccount, revolut.localAssetLink == nil else { return }
+        guard let account = bankDraft.selectedAccount, revolut.localAssetLink == nil else { return }
         let assignments: [UUID: Int64]?
         if let existingAsset, revolut.cloudBalance == nil {
             assignments = try service.revolutBindingAssignments(for: existingAsset)
@@ -876,16 +873,17 @@ extension AddAssetView {
         }
         let sessionID = revolut.consent?.id
         await revolut.select(account, initialAssignments: assignments)
-        if let link = revolut.localAssetLink, link.sessionID == sessionID { draftClaim = link }
+        if let link = revolut.localAssetLink, link.sessionID == sessionID { bankDraft.claim = link }
     }
 
     @MainActor
     private func saveAsset() async {
         guard canSave else { return }
         hasAttemptedSubmit = true
-        isLoading = true
+        bankDraft.isSaving = true
         errorMessage = nil
-        defer { isLoading = false }
+        defer { bankDraft.isSaving = false }
+        let useRevolut = bankDraft.useRevolut
         let expectedCurrency = bankCurrency
         let finalAddress: String?
         let finalChainId: String?
@@ -918,7 +916,8 @@ extension AddAssetView {
             let service = DIContainer.shared.makeAssetMutationService(modelContext: modelContext)
             if useRevolut {
                 try await selectBankAccount(currency: expectedCurrency, service: service)
-                let unchanged = existingAsset?.isRevolutBacked == true && selectedAccount == nil && draftClaim == nil
+                let unchanged = existingAsset?.isRevolutBacked == true
+                    && bankDraft.selectedAccount == nil && bankDraft.claim == nil
                 guard unchanged || revolut.canReadBank else {
                     errorMessage = revolut.problem ?? "Confirm the Revolut account before saving."
                     return
@@ -952,11 +951,11 @@ extension AddAssetView {
                 _ = try await service.createAsset(currency: currency.uppercased(), address: finalAddress, chainId: finalChainId,
                                                   goal: goal, id: revolut.assetID, revolutBacked: useRevolut)
             }
-            draftClaim = nil
+            bankDraft.claim = nil
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
-            if draftClaim != nil { _ = await cancelBankDraft() }
+            if bankDraft.claim != nil { _ = await cancelBankDraft() }
         }
     }
     

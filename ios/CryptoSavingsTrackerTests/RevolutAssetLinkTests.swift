@@ -122,6 +122,35 @@ struct RevolutBalanceFlowRecoveryTests {
         #expect(bank.requests.map(\.httpMethod) == ["DELETE"])
     }
 
+    @Test("A pending GBP callback survives an iCloud notification only for the same owner", arguments: [false, true])
+    func accountNotificationBeforeCallback(ownerChanged: Bool) async throws {
+        let snapshot = RevolutCloudBalance(
+            assetID: assetID, sourceID: UUID(), sourceLabel: "iPad", generation: UUID(), currency: "GBP",
+            minorUnits: 0, observedAt: .now, consentExpiresAt: .distantFuture
+        )
+        try await backend.store.claim(snapshot, replacing: nil, owner: backend.owner)
+        let flow = makeFlow()
+        let callback = try await start(flow)
+        if ownerChanged { backend.owner = "other" }
+        flow.cloudAccountChanged()
+        await flow.reloadCloud()
+
+        #expect((flow.pending != nil) == !ownerChanged)
+        await flow.authorize(with: callback, currency: "GBP")
+        await flow.authorize(with: callback, currency: "GBP")
+        let exchanges = bank.requests.filter { $0.httpMethod == "POST" && $0.url?.path == "/sessions" }
+        #expect(exchanges.count == (ownerChanged ? 0 : 1))
+        if ownerChanged {
+            #expect(flow.consent == nil)
+        } else {
+            let consent = try #require(flow.consent)
+            #expect(Set(consent.accounts.map(\.id)) == [RevolutProviderFixture.secondID, RevolutProviderFixture.otherID])
+            #expect(consent.accounts.allSatisfy { $0.currency == "GBP" })
+        }
+        #expect(bank.requests.filter { $0.url?.path == "/auth" }.count == 1)
+        #expect(flow.link == nil)
+    }
+
     @Test("A late authorization after changing iCloud persists only a cleanup receipt and hides the accounts")
     func exchangeDuringAccountChange() async throws {
         let flow = makeFlow()

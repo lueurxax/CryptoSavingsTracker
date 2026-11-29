@@ -609,6 +609,44 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     }
 
     @MainActor
+    func testExistingGBPAssetKeepsRevolutDraftAfterReturningFromSafariUntilCancel() {
+        openNewFiatAsset(currency: "GBP")
+        tapForce(app.buttons["saveAssetButton"])
+        expandAssetRow(for: "GBP")
+        let edit = app.buttons["editAssetButton"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+
+        let editor = app.navigationBars["Edit Asset"]
+        let manual = app.buttons["Manual"].firstMatch
+        let revolut = app.buttons["Revolut"].firstMatch
+        let importKey = app.buttons["revolut.connection.import"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(manual.isSelected)
+        revolut.tap()
+        XCTAssertTrue(importKey.waitForExistence(timeout: 8))
+        XCTAssertTrue(revolut.isSelected)
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.activate()
+        XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 8))
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.wait(for: .runningBackgroundSuspended, timeout: 3))
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(revolut.isSelected)
+        XCTAssertTrue(importKey.waitForExistence(timeout: 5))
+        assertBankCurrency("GBP")
+        editor.buttons["Cancel"].tap()
+        XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(manual.isSelected)
+        XCTAssertFalse(importKey.exists)
+    }
+
+    @MainActor
     private func verifyManualAssetCanChooseRevolut(currency: String) {
         openNewFiatAsset(currency: currency)
         tapForce(app.buttons["saveAssetButton"])
