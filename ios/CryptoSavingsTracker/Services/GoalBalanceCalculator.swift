@@ -11,9 +11,15 @@ struct GoalBalanceCalculation: Sendable {
     let total: Double
     let hasConversionError: Bool
     let financialInputEvidence: GoalFinancialInputEvidence
+    #if REVOLUT_SANDBOX
+    var ownerResult: GoalCurrentTotalResult?
+    #endif
 
     var currentTotalResult: GoalCurrentTotalResult {
-        GoalCurrentTotalResult(
+        #if REVOLUT_SANDBOX
+        if let ownerResult { return ownerResult }
+        #endif
+        return GoalCurrentTotalResult(
             total: total,
             error: hasConversionError ? UserFacingError(
                 title: "Balances Not Refreshed",
@@ -109,19 +115,19 @@ struct GoalBalanceCalculator {
             assetBalances: contributions.map(\.balanceEvidence),
             exchangeRates: contributions.compactMap(\.exchangeRateEvidence)
         )
-        var total = contributions.reduce(0) { $0 + $1.total }
-        var unavailable = contributions.contains { $0.hasConversionError }
-        #if REVOLUT_SANDBOX
-        if includeBankShare, goal.revolutEnrollmentCurrency != nil {
-            if let funded = RevolutBoundary.share(for: goal) { total += Double(funded) / 100 }
-            else { unavailable = true }
-        }
-        #endif
-        return GoalBalanceCalculation(
-            total: total,
-            hasConversionError: unavailable,
+        let ordinary = GoalBalanceCalculation(
+            total: contributions.reduce(0) { $0 + $1.total },
+            hasConversionError: contributions.contains { $0.hasConversionError },
             financialInputEvidence: evidence
         )
+        #if REVOLUT_SANDBOX
+        if includeBankShare, goal.revolutEnrollmentCurrency != nil {
+            let qualified = ordinary.currentTotalResult.includingRevolut(RevolutBoundary.share(for: goal), currency: goalCurrency)
+            return GoalBalanceCalculation(total: qualified.total, hasConversionError: !qualified.isComplete,
+                                          financialInputEvidence: evidence, ownerResult: qualified)
+        }
+        #endif
+        return ordinary
     }
 
     static func projectedID(goalID: UUID, assetID: UUID) -> UUID {

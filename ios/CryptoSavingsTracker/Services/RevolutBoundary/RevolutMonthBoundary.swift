@@ -91,7 +91,9 @@ extension RevolutBoundary {
                 amounts = try await client.contributions(assetID: assetID, month: record.monthLabel, timeZone: zone, goalIDs: ids)
             }
             for (id, cents) in amounts where ids.contains(id) {
-                totals[id, default: 0] += Double(cents) / 100
+                guard let exact = RevolutPresentationScope.combined(ordinary: totals[id, default: 0], nativeMinor: Decimal(cents)),
+                      let compatible = RevolutPresentationScope.legacyAmount(exact) else { throw Error.incompleteHistory }
+                totals[id] = compatible
             }
         }
         return totals

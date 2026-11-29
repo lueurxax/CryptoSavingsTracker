@@ -10,20 +10,39 @@ import Combine
 import SwiftData
 import SwiftUI
 
+#if REVOLUT_SANDBOX
+typealias DashboardDisplayAmount = Decimal
+#else
+typealias DashboardDisplayAmount = Double
+#endif
+
 struct DashboardGoalSnapshot: Equatable {
     let calculationResult: GoalCurrentTotalResult
-    let currentTotal: Double?
+    let currentTotal: DashboardDisplayAmount?
     let progress: Double?
 
     init(calculationResult: GoalCurrentTotalResult, targetAmount: Double) {
         self.calculationResult = calculationResult
+        #if REVOLUT_SANDBOX
+        if let amount = calculationResult.exactFundedTotal {
+            currentTotal = amount
+            let target = CashFlowMath.decimal(targetAmount)
+            // Only the dimensionless progress indicator needs floating point.
+            progress = target > 0 ? NSDecimalNumber(decimal: min(amount / target, 1)).doubleValue : 0
+            return
+        }
+        #endif
         guard calculationResult.isComplete else {
             currentTotal = nil
             progress = nil
             return
         }
 
+        #if REVOLUT_SANDBOX
+        currentTotal = CashFlowMath.decimal(calculationResult.total)
+        #else
         currentTotal = calculationResult.total
+        #endif
         progress = targetAmount > 0 ? min(calculationResult.total / targetAmount, 1.0) : 0
     }
 }
@@ -486,16 +505,19 @@ struct DashboardView: View {
                 ($0.id, ($0.currency, RevolutBoundary.projection(for: $0, now: date)?.balance))
             }, uniquingKeysWith: { first, _ in first })
             let portfolio = scope.portfolio(ordinary: visibleSummary?.portfolioTotal, currency: displayCurrency, holdings: holdings)
+            let overview = PortfolioSummaryCard(portfolioTotal: portfolio, displayCurrency: displayCurrency,
+                                                goalCount: goals.count, isLoading: isLoadingSnapshots,
+                                                bankCombinedIncomplete: !scope.assetIDs.isEmpty || scope.catalogUnavailable)
             #else
             let goalSnapshots = summary?.goalSnapshots ?? [:]
             let portfolio = visibleSummary?.portfolioTotal
-            #endif
             let overview = PortfolioSummaryCard(
                 portfolioTotal: portfolio,
                 displayCurrency: displayCurrency,
                 goalCount: goals.count,
                 isLoading: isLoadingSnapshots
             )
+            #endif
             let quickActions = DashboardActionStrip(primaryAction: primaryAction(for: goals, assets: assets))
             dashboardColumns(overview, quickActions)
             DashboardCashSpendingCard()
@@ -550,10 +572,7 @@ struct DashboardView: View {
         for goal in goals where scope.mayIncludeBank(goalID: goal.id, currency: goal.currency) {
             guard let base = ordinary[goal.id] else { continue }
             let share = RevolutBoundary.share(for: goal, now: now)
-            let error = UserFacingError(title: "Funding unavailable", message: "A current owner-service observation is required.",
-                                        recoverySuggestion: "Refresh the holding.", isRetryable: true, category: .network)
-            let qualified = GoalCurrentTotalResult(total: base.calculationResult.total + Double(share ?? 0) / 100,
-                                                   error: share == nil ? error : base.calculationResult.error)
+            let qualified = base.calculationResult.includingRevolut(share, currency: goal.currency)
             results[goal.id] = DashboardGoalSnapshot(calculationResult: qualified, targetAmount: goal.targetAmount)
         }
         return results
