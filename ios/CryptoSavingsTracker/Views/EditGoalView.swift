@@ -13,7 +13,6 @@ struct EditGoalView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @StateObject private var viewModel: GoalEditViewModel
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showingCurrencyPicker = false
