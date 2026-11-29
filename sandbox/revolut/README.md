@@ -2,6 +2,8 @@
 
 The internal Apple build pairs with a single-owner HTTPS service on a Mac. The service contains a simulated personal account with separate EUR and GBP holdings. Choose one holding to fund goals in the same currency. The default balances are €650 and £652.37. Changing either balance exercises the editor without moving money.
 
+For balance eligibility, rounding, month close and data-sharing rules, see the [sandbox accounting and access contract](../../docs/REVOLUT_BALANCE_SANDBOX.md).
+
 ## Start the owner service
 
 From the repository root, use Python 3.10+ with the dependency in `sandbox/revolut/requirements.txt`. The following commands create a private fixture outside the checkout.
@@ -65,7 +67,14 @@ Keep the encryption key and ledger together. The service uses a pinned TLS certi
 
 ## Verification
 
-`python -m unittest discover -s sandbox/revolut/tests -v` runs the service's currency, concurrency, recovery, retention and local HTTPS regressions. To run the paired UI cases, first build the **CryptoSavingsTrackerUITests** plan for both destinations in the **RevolutSandbox** scheme using `xcodebuild build-for-testing`. Stop the interactive fixture on port 8765. Run the harness with the generated `.xctestrun` files.
+`python -m unittest discover -s sandbox/revolut/tests -v` runs the service's currency, concurrency, recovery, retention and local HTTPS regressions. For the paired UI cases, choose a booted test iPhone from `xcrun simctl list devices booted` and set `simulator_id` to its UUID. From the repository root, build the writer on a free test port.
+
+```sh
+xcodebuild -project ios/CryptoSavingsTracker.xcodeproj -scheme RevolutSandbox \
+  -testPlan CryptoSavingsTrackerUITests -destination "platform=iOS Simulator,id=$simulator_id" \
+  -derivedDataPath /private/tmp/cst-revolut-apple-dd CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
+  REVOLUT_SANDBOX_PORT=18766 build-for-testing
+```
 
 On a Mac with an Apple Development identity and a locally installed matching Mac development profile, build the local-only viewer from the repository root. The project’s sandbox and network-client settings apply. The local entitlements give the signed app its own Data Protection Keychain access group. Xcode resolves the profile with automatic signing. Use the same port for both clients and the paired harness.
 
@@ -78,6 +87,8 @@ xcodebuild -project ios/CryptoSavingsTracker.xcodeproj -scheme RevolutSandbox \
 ```
 
 ```sh
+iphone_ui_plan=$(find /private/tmp/cst-revolut-apple-dd/Build/Products -name 'RevolutSandbox_CryptoSavingsTrackerUITests_iphonesimulator*.xctestrun' -print -quit)
+mac_ui_plan=$(find /private/tmp/cst-revolut-mac-dd/Build/Products -name 'RevolutSandbox_CryptoSavingsTrackerUITests_macosx*.xctestrun' -print -quit)
 python -m sandbox.revolut.paired_acceptance \
   --writer-plan "$iphone_ui_plan" --writer-destination "platform=iOS Simulator,id=$simulator_id" \
   --viewer-plan "$mac_ui_plan" --viewer-destination "platform=macOS,arch=arm64" \
