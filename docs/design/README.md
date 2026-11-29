@@ -13,6 +13,7 @@ Midnight and Amber is the target design system for CryptoSavingsTracker. It uses
 | Role | Design tokens | Use |
 |---|---|---|
 | Primary action | `--action-primary-fill`, `--action-primary-pressed`, `--fg-on-primary` | A flat honey amber capsule `#F5A623` with dark ink `#1A0F00`. Pressing changes the solid fill to `#C7821A`. |
+| Floating Planning action tint | [`DesignSystemColors.amberGlassTint`](../../ios/CryptoSavingsTracker/Utilities/DesignSystem/DesignSystemColors.swift) | Amber in both appearances. Use `#FF9000` in light appearance and `#FFD426` in dark appearance as the input tints. Clear Liquid Glass composites the tint with the content behind the button. |
 | Secondary action | `--action-secondary-stroke`, `--action-secondary-pressed`, `--fg-1` | A clear outlined capsule with neutral text. The border is `#758198` in light appearance and `#77869F` in dark appearance. Pressing fills the capsule in `#F4F6FA` or `#1A2440` and strengthens the outline. |
 | Tertiary and destructive actions | `--link`, `--error` | Use blue for inline links and tertiary actions. Use the semantic destructive role and reserve it for actions that remove data. Native controls keep the platform treatment. |
 | Focus and selection | `--focus-color`, `--focus-ring` | Use the system indicator when it is available. For custom controls, use the blue focus role. Communicate selection with a distinct shape, checkmark, or system selection treatment. |
