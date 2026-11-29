@@ -49,6 +49,7 @@
 | [MONTHLY_PLANNING_BUDGET_HEALTH_WIDGET.md](MONTHLY_PLANNING_BUDGET_HEALTH_WIDGET.md) | Budget Health Widget specification: states, visual rules, accessibility, API reference | Developers |
 | [GOAL_DASHBOARD.md](GOAL_DASHBOARD.md) | Goal dashboard architecture: scene model, next-action resolver, module contract | Developers |
 | [Revolut balance sandbox](REVOLUT_BALANCE_SANDBOX.md) | Link a simulated EUR or GBP holding to an asset, allocate to goals and view the confirmed split on a second device | Developers, QA, Product |
+| [Check a personal Revolut balance](REVOLUT_LIVE_CHECK.md) | Verify read-only access to a Cyprus holding through a restricted Enable Banking application | Account owner |
 | [NAVIGATION_PRESENTATION_CONSISTENCY.md](NAVIGATION_PRESENTATION_CONSISTENCY.md) | Navigation architecture, modal policy (MOD-01...MOD-05), CI enforcement | Developers |
 | [Design system](design/README.md) | Midnight and Amber roles, native mapping, and iOS UI kit | Design, Developers |
 | [Design system adoption review](design/ADOPTION_REVIEW.md) | Platform coverage, migration order, and verification scope | Design, Developers |
