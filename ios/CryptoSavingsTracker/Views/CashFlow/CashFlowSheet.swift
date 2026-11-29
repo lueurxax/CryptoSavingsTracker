@@ -59,7 +59,7 @@ struct CashFlowSheet: View {
     }
 }
 
-struct CashFlowForm<Content: View, Footer: View>: View {
+struct CashFlowForm<Content: View, PrimaryAction: View, AdditionalActions: View>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @State private var showDiscard = false
@@ -68,7 +68,8 @@ struct CashFlowForm<Content: View, Footer: View>: View {
     let dirty: Bool
     let busy: Bool
     @ViewBuilder var content: () -> Content
-    @ViewBuilder var footer: () -> Footer
+    @ViewBuilder var primaryAction: () -> PrimaryAction
+    @ViewBuilder var additionalActions: () -> AdditionalActions
 
     var body: some View {
         ScrollView {
@@ -80,12 +81,28 @@ struct CashFlowForm<Content: View, Footer: View>: View {
         }
         .disabled(busy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: DesignSystemSpacing.compact, content: footer)
-                .frame(maxWidth: 620)
-                .padding(.horizontal, DesignSystemLayout.contentInset)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity)
-                .background(DesignSystemColors.canvas(scheme))
+            #if os(macOS)
+            VStack(spacing: 0) {
+                additionalActions()
+                DesignSystemSheetActions(allowsDefaultAction: false) {
+                    cancelButton
+                } primary: {
+                    primaryAction()
+                }
+            }
+            .background(DesignSystemColors.card(scheme))
+            #else
+            VStack(spacing: DesignSystemSpacing.compact) {
+                primaryAction()
+                    .buttonStyle(DesignSystemPrimaryButtonStyle())
+                additionalActions()
+            }
+            .frame(maxWidth: 620)
+            .padding(.horizontal, DesignSystemLayout.contentInset)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(DesignSystemColors.canvas(scheme))
+            #endif
         }
         #if !os(visionOS)
         .scrollDismissesKeyboard(.interactively)
@@ -95,12 +112,10 @@ struct CashFlowForm<Content: View, Footer: View>: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        #if !os(macOS)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", role: .cancel) {
-                    if dirty { showDiscard = true } else { dismiss() }
-                }
-                .disabled(busy)
+                cancelButton
             }
             #if os(iOS)
             ToolbarItemGroup(placement: .keyboard) {
@@ -112,11 +127,23 @@ struct CashFlowForm<Content: View, Footer: View>: View {
             }
             #endif
         }
+        #endif
         .confirmationDialog("Discard changes?", isPresented: $showDiscard, titleVisibility: .visible) {
             Button("Discard changes", role: .destructive) { dismiss() }
             Button("Keep editing", role: .cancel) {}
         }
         .interactiveDismissDisabled(dirty || busy)
+    }
+
+    private var cancelButton: some View {
+        Button("Cancel", role: .cancel) {
+            if dirty {
+                showDiscard = true
+            } else {
+                dismiss()
+            }
+        }
+        .disabled(busy)
     }
 }
 

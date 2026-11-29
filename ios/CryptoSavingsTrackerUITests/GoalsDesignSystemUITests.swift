@@ -62,6 +62,52 @@ final class GoalsDesignSystemUITests: XCTestCase {
     }
 
     @MainActor
+    func testAddGoalFormActions() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA", "UITEST_SEED_CASH_FLOW", "UITEST_UI_FLOW", "UITEST_START_ON_GOALS",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-ApplePersistenceIgnoreState", "YES",
+            "-mvp.settings.appearance", "dark"
+        ]
+        app.launch()
+        let window = app.openMainTestWindow()
+        let addGoal = window.buttons["Add goal"].firstMatch
+        let save = app.buttons["saveGoalButtonMac"].firstMatch
+        let cancel = app.buttons["Cancel"].firstMatch
+        let browse = app.buttons["Browse Templates"].firstMatch
+        let template = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Emergency Fund,")).firstMatch
+
+        func fillTemplate() {
+            app.activate()
+            XCTAssertTrue(addGoal.waitForExistence(timeout: 8))
+            addGoal.click()
+            XCTAssertTrue(save.waitForExistence(timeout: 8))
+            XCTAssertFalse(save.isEnabled)
+            XCTAssertTrue(cancel.isHittable)
+            browse.click()
+            XCTAssertTrue(template.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            template.click()
+            XCTAssertTrue(template.waitForNonExistence(timeout: 8))
+            XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        }
+
+        fillTemplate()
+        attachScreenshot(of: window, named: "Add Goal actions (dark)")
+        app.typeKey(.escape, modifierFlags: [])
+        let discard = app.buttons["Discard Changes"].firstMatch
+        XCTAssertTrue(discard.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        discard.click()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(element("goalRow-Emergency Fund", in: window).exists)
+
+        fillTemplate()
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(save.waitForNonExistence(timeout: 12))
+        XCTAssertTrue(element("goalRow-Emergency Fund", in: window).waitForExistence(timeout: 8))
+    }
+
+    @MainActor
     private func verifyEditGoalSheetActions(appearance: String) {
         continueAfterFailure = false
         let app = XCUIApplication()

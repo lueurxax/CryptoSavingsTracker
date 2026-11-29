@@ -79,6 +79,55 @@ final class PortfolioDashboardDesignSystemUITests: XCTestCase {
         XCTAssertTrue(contribution.waitForExistence(timeout: 8), "Cancel should return to the portfolio.")
     }
 
+    #if os(macOS)
+    @MainActor
+    func testAssetEditorAndAllocationFooterActions() {
+        continueAfterFailure = false
+
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "UITEST_RESET_DATA", "UITEST_SEED_CASH_FLOW", "UITEST_UI_FLOW", "UITEST_START_ON_GOALS",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-ApplePersistenceIgnoreState", "YES",
+            "-mvp.settings.appearance", "light"
+        ]
+        app.launch()
+        let screen = app.openMainTestWindow()
+        let holiday = element("goalRow-Holiday", in: screen)
+        XCTAssertTrue(holiday.waitForExistence(timeout: 8))
+        activate(holiday)
+
+        let asset = element("assetRow-EUR", in: screen)
+        XCTAssertTrue(asset.waitForExistence(timeout: 8))
+        reveal(asset, in: screen)
+        activate(asset)
+
+        func verifyFooter(actionID: String, saveID: String, title: String) {
+            let action = screen.buttons[actionID].firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 8))
+            reveal(action, in: screen)
+            activate(action)
+
+            let save = app.buttons[saveID].firstMatch
+            let cancel = app.buttons["Cancel"].firstMatch
+            XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 8))
+            XCTAssertTrue(save.isEnabled)
+            XCTAssertEqual(cancel.frame.midY, save.frame.midY, accuracy: 2)
+            XCTAssertLessThan(cancel.frame.maxX, save.frame.minX)
+            XCTAssertEqual(screen.sheets.firstMatch.frame.maxY - save.frame.maxY, 16, accuracy: 4)
+            attachScreenshot(of: screen, named: "\(title) actions")
+
+            app.typeKey(.return, modifierFlags: [])
+            XCTAssertTrue(save.exists, "Return must leave \(title) open for explicit confirmation.")
+            activate(cancel)
+            XCTAssertTrue(save.waitForNonExistence(timeout: 8), "Cancel should close \(title).")
+        }
+
+        verifyFooter(actionID: "editAssetButton", saveID: "saveAssetButton", title: "Edit Asset")
+        verifyFooter(actionID: "manageAllocationButton", saveID: "saveAllocationsButton", title: "Manage Allocations")
+    }
+    #endif
+
     @MainActor
     private func openDashboard(in app: XCUIApplication, seed: String, displayCurrency: String) -> XCUIElement {
         #if os(iOS)
@@ -168,9 +217,9 @@ final class PortfolioDashboardDesignSystemUITests: XCTestCase {
         #endif
     }
 
-    private func attachScreenshot(of screen: XCUIElement) {
+    private func attachScreenshot(of screen: XCUIElement, named name: String = "Portfolio Dashboard") {
         let attachment = XCTAttachment(screenshot: screen.screenshot())
-        attachment.name = "Portfolio Dashboard"
+        attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
     }

@@ -85,24 +85,43 @@ struct GoalCompletionSettlementSheet: View {
             .background(DesignSystemColors.canvas(colorScheme))
             .tint(DesignSystemColors.link(colorScheme))
             .navigationTitle("Finish Goal")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
-                        .disabled(coordinator.phase == .applying)
-                        .accessibilityIdentifier("cancelGoalCompletionSettlement")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Apply", action: onApply)
-                        .disabled(coordinator.canApply == false || coordinator.phase == .applying)
-                        .accessibilityIdentifier("applyGoalCompletionSettlement")
+            #if os(macOS)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DesignSystemSheetActions(allowsDefaultAction: false) {
+                    cancelButton
+                } primary: {
+                    applyButton
                 }
             }
+            #else
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    cancelButton
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    applyButton
+                }
+            }
+            #endif
             .interactiveDismissDisabled(coordinator.phase == .applying)
         }
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 380)
         #endif
         .accessibilityIdentifier("goalCompletionSettlementSheet")
+    }
+
+    private var cancelButton: some View {
+        Button("Cancel", action: onCancel)
+            .disabled(coordinator.phase == .applying)
+            .accessibilityIdentifier("cancelGoalCompletionSettlement")
+    }
+
+    private var applyButton: some View {
+        Button("Apply", action: onApply)
+            .disabled(coordinator.canApply == false || coordinator.phase == .applying)
+            .accessibilityIdentifier("applyGoalCompletionSettlement")
     }
 
     private var unresolvedItems: [GoalCompletionSettlementItem] {

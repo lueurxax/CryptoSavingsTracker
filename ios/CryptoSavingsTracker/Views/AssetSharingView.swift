@@ -246,22 +246,24 @@ struct AssetSharingView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-                
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        Task { await saveAllocations() }
-                    }
-                    .disabled(isOverAllocated || isSaving || (asset.isRevolutBacked && bankReceipt == nil))
-                    .accessibilityIdentifier("saveAllocationsButton")
-                    .fontWeight(.semibold)
+            #if os(macOS)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DesignSystemSheetActions(allowsDefaultAction: false) {
+                    cancelButton
+                } primary: {
+                    saveButton
                 }
             }
+            #else
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    cancelButton
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    saveButton
+                }
+            }
+            #endif
         }
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 440)
@@ -643,6 +645,19 @@ extension AssetSharingView {
         amount.formatted(.number.precision(.fractionLength(0...8)))
     }
     
+    private var cancelButton: some View {
+        Button("Cancel") { dismiss() }
+    }
+
+    private var saveButton: some View {
+        Button("Save") {
+            Task { await saveAllocations() }
+        }
+        .disabled(isOverAllocated || isSaving || (asset.isRevolutBacked && bankReceipt == nil))
+        .accessibilityIdentifier("saveAllocationsButton")
+        .fontWeight(.semibold)
+    }
+
     private func saveAllocations() async {
         guard !isSaving else { return }
         guard invalidFinishedEntries.isEmpty else {

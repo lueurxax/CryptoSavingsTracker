@@ -4,6 +4,7 @@ struct ProtectedDraftConflictReviewSheet: View {
     let review: ProtectedDraftConflictResolution.Review
     let onResolve: (UUID?, [UUID: UUID]) throws -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @State private var selectedBudget: UUID?
     @State private var selectedEdits: [UUID: UUID] = [:]
@@ -56,29 +57,47 @@ struct ProtectedDraftConflictReviewSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 if let errorMessage {
-                    Text(errorMessage).foregroundStyle(.red)
+                    Text(errorMessage).foregroundStyle(DesignSystemColors.error(colorScheme))
                 }
             }
             .formStyle(.grouped)
             .navigationTitle("Review Drafts")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Replace Drafts") {
-                        do {
-                            try onResolve(selectedBudget, selectedEdits)
-                            dismiss()
-                        } catch {
-                            errorMessage = error.localizedDescription
-                        }
-                    }
-                    .disabled(!hasRequiredChoices)
-                    .accessibilityIdentifier("replaceConflictingDrafts")
+            #if os(macOS)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DesignSystemSheetActions(allowsDefaultAction: false) {
+                    cancelButton
+                } primary: {
+                    replaceDraftsButton
                 }
             }
+            #else
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    cancelButton
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    replaceDraftsButton
+                }
+            }
+            #endif
         }
+    }
+
+    private var cancelButton: some View {
+        Button("Cancel", role: .cancel) { dismiss() }
+    }
+
+    private var replaceDraftsButton: some View {
+        Button("Replace Drafts") {
+            do {
+                try onResolve(selectedBudget, selectedEdits)
+                dismiss()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        .disabled(!hasRequiredChoices)
+        .accessibilityIdentifier("replaceConflictingDrafts")
     }
 
     private func editSelection(for goalID: UUID) -> Binding<UUID?> {

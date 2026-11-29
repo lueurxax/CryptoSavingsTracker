@@ -43,18 +43,18 @@ struct CashFlowSalaryForm: View {
             if let error {
                 CashFlowNotice(message: error, symbol: "exclamationmark.circle", warning: true)
             }
-        } footer: {
+        } primaryAction: {
             if preview?.existing != nil && !editing {
                 Button("Edit entry") { editing = true }
-                    .buttonStyle(DesignSystemPrimaryButtonStyle())
                     .accessibilityIdentifier("cashFlowEditSalary")
             } else {
                 Button(busy ? "Saving…" : "Allocate salary") { Task { await save() } }
-                    .buttonStyle(DesignSystemPrimaryButtonStyle())
                     .disabled(busy || preview == nil || hasInvalidAmounts || (total <= 0 && preview?.existing == nil)
                               || total > (preview?.maximum ?? 0))
                     .accessibilityIdentifier("cashFlowAllocateSalary")
             }
+        } additionalActions: {
+            EmptyView()
         }
         .task { loadMovements() }
         .task(id: loadID) { await loadPreview() }

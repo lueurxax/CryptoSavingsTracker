@@ -810,25 +810,24 @@ struct CustomAmountSheet: View {
 
                 Spacer()
 
-                // Action buttons
+                #if os(macOS)
+                if currentCustomAmount != nil {
+                    clearCustomAmountButton
+                        .padding(.horizontal)
+                        .padding(.bottom)
+                }
+                #else
                 VStack(spacing: 12) {
-                    Button("Save Custom Amount") {
-                        if let amount = parsedAmount, amount > 0 {
-                            onSave(amount)
-                        }
-                    }
-                    .buttonStyle(DesignSystemPrimaryButtonStyle())
-                    .disabled(!isValidAmount || (parsedAmount ?? 0) <= 0)
+                    saveCustomAmountButton
+                        .buttonStyle(DesignSystemPrimaryButtonStyle())
 
                     if currentCustomAmount != nil {
-                        Button(role: .destructive, action: { onSave(nil) }) {
-                            Text("Clear Custom Amount")
-                                .font(.subheadline)
-                        }
+                        clearCustomAmountButton
                     }
                 }
                 .padding(.horizontal)
                 .padding(.bottom)
+                #endif
             }
             .background(DesignSystemColors.canvas(colorScheme))
             .tint(DesignSystemColors.link(colorScheme))
@@ -836,11 +835,21 @@ struct CustomAmountSheet: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                DesignSystemSheetActions(allowsDefaultAction: false) {
+                    Button("Cancel", action: onCancel)
+                } primary: {
+                    saveCustomAmountButton
+                }
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
                 }
             }
+            #endif
             .onAppear {
                 isAmountFocused = true
             }
@@ -848,6 +857,22 @@ struct CustomAmountSheet: View {
         #if os(iOS)
         .presentationDetents([.medium])
         #endif
+    }
+
+    private var saveCustomAmountButton: some View {
+        Button("Save Custom Amount") {
+            if let amount = parsedAmount, amount > 0 {
+                onSave(amount)
+            }
+        }
+        .disabled(!isValidAmount || (parsedAmount ?? 0) <= 0)
+    }
+
+    private var clearCustomAmountButton: some View {
+        Button(role: .destructive, action: { onSave(nil) }) {
+            Text("Clear Custom Amount")
+                .font(.subheadline)
+        }
     }
 
     @ViewBuilder

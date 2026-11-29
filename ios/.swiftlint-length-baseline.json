@@ -67,7 +67,7 @@
         "file": "/ios/CryptoSavingsTracker/Views/AddGoalView.swift",
         "line": 12
       },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 584 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 579 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
