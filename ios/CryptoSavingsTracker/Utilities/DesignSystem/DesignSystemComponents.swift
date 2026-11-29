@@ -8,9 +8,7 @@ enum DesignSystemLayout {
 struct DesignSystemPrimaryButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.isFocused) private var isFocused
 
     var expands = true
 
@@ -23,8 +21,6 @@ struct DesignSystemPrimaryButtonStyle: ButtonStyle {
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12)
-
         configuration.label
             .font(DesignSystemTypography.action)
             .multilineTextAlignment(.center)
@@ -32,43 +28,110 @@ struct DesignSystemPrimaryButtonStyle: ButtonStyle {
             .padding(.vertical, expands ? 11 : 6)
             .frame(maxWidth: expands ? .infinity : nil, minHeight: minimumHeight)
             .foregroundStyle(isEnabled ? DesignSystemColors.onPrimary : DesignSystemColors.disabledText(scheme))
-            .background {
-                if !isEnabled {
-                    shape.fill(DesignSystemColors.card(scheme))
-                } else if configuration.isPressed {
-                    shape.fill(DesignSystemColors.amberPressed)
-                } else if contrast == .increased || reduceTransparency {
-                    shape.fill(DesignSystemColors.amber)
-                } else {
-                    shape.fill(
-                        LinearGradient(
-                            stops: [
-                                .init(color: DesignSystemColors.amberHighlight, location: 0),
-                                .init(color: DesignSystemColors.amber, location: 0.6),
-                                .init(color: DesignSystemColors.amberPressed, location: 1)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .shadow(color: DesignSystemColors.amber.opacity(0.22), radius: 6, y: 3)
-                }
-            }
+            .background(fill(isPressed: configuration.isPressed), in: Capsule())
             .overlay {
                 if isEnabled && contrast == .increased && scheme == .light {
-                    shape.strokeBorder(DesignSystemColors.onPrimary, lineWidth: 1)
-                }
-            }
-            .overlay {
-                if isEnabled && isFocused {
-                    RoundedRectangle(cornerRadius: 15)
-                        .strokeBorder(DesignSystemColors.link(scheme), lineWidth: 2)
-                        .padding(-3)
+                    Capsule()
+                        .strokeBorder(DesignSystemColors.onPrimary, lineWidth: 1)
                         .accessibilityHidden(true)
                         .allowsHitTesting(false)
                 }
             }
+            .modifier(DesignSystemActionFocusRing())
             .contentShape(Rectangle())
+    }
+
+    private func fill(isPressed: Bool) -> Color {
+        guard isEnabled else { return DesignSystemColors.card(scheme) }
+        return isPressed ? DesignSystemColors.amberPressed : DesignSystemColors.amber
+    }
+}
+
+extension EnvironmentValues {
+    var designSystemUsesFloatingPrimaryGlass: Bool {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            return isEnabled && !accessibilityReduceTransparency && colorSchemeContrast != .increased
+        }
+        #endif
+        return false
+    }
+}
+
+/// A compact primary action that floats above scrolling content.
+struct DesignSystemFloatingPrimaryButton<Label: View>: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.designSystemUsesFloatingPrimaryGlass) private var usesGlass
+
+    private let action: () -> Void
+    private let label: Label
+
+    init(action: @escaping () -> Void, @ViewBuilder label: () -> Label) {
+        self.action = action
+        self.label = label()
+    }
+
+    var body: some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *), usesGlass {
+            let tint = DesignSystemColors.amberGlassTint(scheme).opacity(0.84)
+            Button(action: action) {
+                label.foregroundStyle(DesignSystemColors.onPrimary)
+            }
+            .font(DesignSystemTypography.action)
+            .buttonStyle(.glass(.clear.tint(tint)))
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .overlay {
+                Capsule()
+                    .strokeBorder(glassRim, lineWidth: 1.25)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+            .platformTouchTarget()
+        } else {
+            solidButton
+        }
+        #else
+        solidButton
+        #endif
+    }
+
+    private var solidButton: some View {
+        Button(action: action) { label }
+            .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+    }
+
+    private var glassRim: LinearGradient {
+        LinearGradient(
+            stops: [
+                .init(color: DesignSystemColors.amberHighlight, location: 0),
+                .init(color: DesignSystemColors.amberHighlight.opacity(0.70), location: 0.26),
+                .init(color: DesignSystemColors.amberPressed.opacity(0.52), location: 0.58),
+                .init(color: DesignSystemColors.amberHighlight.opacity(0.92), location: 0.91),
+                .init(color: DesignSystemColors.amberHighlight.opacity(0.56), location: 1)
+            ],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+}
+
+private struct DesignSystemActionFocusRing: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.isFocused) private var isFocused
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if isEnabled && isFocused {
+                Capsule()
+                    .strokeBorder(DesignSystemColors.link(scheme), lineWidth: 2)
+                    .padding(-3)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 
@@ -146,16 +209,49 @@ private struct DesignSystemAmountModifier: ViewModifier {
     }
 }
 
-private struct DesignSystemSecondaryButtonModifier: ViewModifier {
+private struct DesignSystemSecondaryButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.isEnabled) private var isEnabled
 
-    func body(content: Content) -> some View {
-        content
-            .buttonStyle(.bordered)
-            .tint(DesignSystemColors.primaryText(scheme))
-            #if !os(macOS)
-            .controlSize(.large)
-            #endif
+    private var minimumHeight: CGFloat {
+        #if os(macOS)
+        controlSize == .mini || controlSize == .small ? 26 : 32
+        #else
+        44
+        #endif
+    }
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isPressed = isEnabled && configuration.isPressed
+
+        configuration.label
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, DesignSystemSpacing.row)
+            .padding(.vertical, 4)
+            .frame(minHeight: minimumHeight)
+            .foregroundStyle(foreground(for: configuration.role))
+            .background(isPressed ? DesignSystemColors.secondaryActionPressed(scheme) : Color.clear, in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(outline(isPressed: isPressed), lineWidth: 1)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+            .modifier(DesignSystemActionFocusRing())
+            .contentShape(Rectangle())
+    }
+
+    private func foreground(for role: ButtonRole?) -> Color {
+        guard isEnabled else { return DesignSystemColors.disabledText(scheme) }
+        return role == .destructive ? DesignSystemColors.error(scheme) : DesignSystemColors.primaryText(scheme)
+    }
+
+    private func outline(isPressed: Bool) -> Color {
+        guard isEnabled else { return DesignSystemColors.surfaceStroke(scheme) }
+        if isPressed || contrast == .increased { return DesignSystemColors.primaryText(scheme) }
+        return DesignSystemColors.secondaryActionStroke(scheme)
     }
 }
 
@@ -169,7 +265,7 @@ extension View {
     }
 
     func designSystemSecondaryButton() -> some View {
-        modifier(DesignSystemSecondaryButtonModifier())
+        buttonStyle(DesignSystemSecondaryButtonStyle())
     }
 
     @ViewBuilder

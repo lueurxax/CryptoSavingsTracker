@@ -42,8 +42,11 @@
   --fg-on-primary: #1A0F00;
   --fg-emphasis: light-dark(#704100, #FFD884);
   --link: light-dark(#0052F5, #78AFFF);
-  --action-primary-fill: linear-gradient(180deg, #FFD884 0%,
-    var(--brand-primary) 60%, var(--brand-primary-press) 100%);
+  --action-primary-fill: var(--brand-primary);
+  --action-primary-pressed: var(--brand-primary-press);
+  --action-secondary-stroke: light-dark(#758198, #77869F);
+  --action-secondary-pressed: light-dark(#F4F6FA, #1A2440);
+  --action-primary-disabled-fill: light-dark(#F4F6FA, var(--midnight-2));
 
   /* ---------- Color · Semantic ---------- */
   --success: light-dark(#006B47, #66D9A3);
@@ -171,7 +174,6 @@
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root {
-    --action-primary-fill: var(--brand-primary);
     --surface-glass: var(--bg-elevated);
     --surface-sheet: var(--bg-elevated);
   }
@@ -191,3 +193,68 @@
 .t-caption    { font-family: var(--font-sans); font-size: var(--type-caption1);   font-weight: var(--weight-regular);  line-height: var(--leading-normal); color: var(--fg-3); }
 .t-num        { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 .t-mono       { font-family: var(--font-mono); }
+
+/* ---------- Content buttons (web references) ---------- */
+
+.ds-button {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--fg-1);
+  font: var(--weight-semibold) var(--type-callout) / var(--leading-snug) var(--font-sans);
+  text-align: center;
+  cursor: pointer;
+  transition: background-color var(--motion-press);
+}
+
+.ds-button:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.ds-button--primary {
+  min-height: 48px;
+  background: var(--action-primary-fill);
+  color: var(--fg-on-primary);
+}
+
+.ds-button--primary:active:not(:disabled) {
+  background: var(--action-primary-pressed);
+}
+
+.ds-button--secondary {
+  border-color: var(--action-secondary-stroke);
+}
+
+.ds-button--secondary:active:not(:disabled) {
+  background: var(--action-secondary-pressed);
+  border-color: var(--fg-1);
+}
+
+.ds-button--tertiary { color: var(--link); }
+.ds-button--tertiary:active:not(:disabled) { background: var(--info-bg); }
+.ds-button--destructive { color: var(--error); }
+.ds-button--destructive:active:not(:disabled) { background: var(--error-bg); }
+.ds-button--icon { width: 44px; padding: 0; }
+
+.ds-button:disabled {
+  color: var(--fg-disabled);
+  cursor: default;
+}
+
+.ds-button--primary:disabled { background: var(--action-primary-disabled-fill); }
+.ds-button--secondary:disabled { border-color: var(--surface-stroke); }
+
+@media (prefers-contrast: more) {
+  .ds-button--primary:not(:disabled) { border-color: light-dark(var(--fg-on-primary), transparent); }
+  .ds-button--secondary:not(:disabled) { border-color: var(--fg-1); }
+}
