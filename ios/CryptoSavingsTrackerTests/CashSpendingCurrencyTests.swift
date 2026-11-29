@@ -15,7 +15,7 @@ final class CashSpendingCurrencyTests: XCTestCase {
     func testPoundPlanDoesNotIncludeEurosOrEurosAwaitingReceipt() throws {
         let container = try ModelContainer(
             for: Asset.self, Transaction.self, CashFlowRevisionRecord.self,
-            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         )
         let context = container.mainContext
         let pounds = Asset(currency: "GBP")
