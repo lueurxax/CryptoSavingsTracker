@@ -78,6 +78,7 @@ struct AssetRowView: View {
     @State private var isRefreshing = false
     @State private var showingAddTransaction = false
     @State private var showingAllocationView = false
+    @State private var showingRevolutBalance = false
     @State private var exchangeRates: [String: Double] = [:]
     @State private var mutationRetryState = PersistenceMutationRetryPresentationState<MutationAction>()
     
@@ -337,6 +338,10 @@ struct AssetRowView: View {
         .sheet(isPresented: $showingAllocationView) {
             AssetSharingView(asset: asset, currentGoalId: goal?.id)
         }
+        // NAV-MOD: MOD-01
+        .sheet(isPresented: $showingRevolutBalance) {
+            RevolutBalanceSourceView(assetID: asset.id)
+        }
         .alert(
             "Change Not Saved",
             isPresented: Binding(
@@ -382,6 +387,14 @@ struct AssetRowView: View {
                 }
                 .designSystemSecondaryButton()
                 .accessibilityIdentifier("manageAllocationButton")
+
+                if RevolutAssetLink.supports(currency: asset.currency, isManuallyTracked: asset.isManuallyTracked) {
+                    Button { showingRevolutBalance = true } label: {
+                        Label("Revolut Balance", systemImage: "building.columns")
+                    }
+                    .designSystemSecondaryButton()
+                    .accessibilityIdentifier("revolutBalanceButton")
+                }
 
                 if let goal, unallocatedAmountForAllocationUI > 0.0000001 {
                     Button { allocateAllUnallocated(to: goal) } label: {

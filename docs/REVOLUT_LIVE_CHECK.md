@@ -39,3 +39,9 @@ After Enable Banking acknowledges session deletion, `--compare` asks for the ava
 - Check `revolut_amount_comparison` for `matched`, `mismatch`, `invalid_input` or `not_compared`. Only `matched` confirms agreement with the amount you entered. The JSON omits amounts and account identifiers.
 - `funding` stays `unverified`. A matching amount or reported credit limit cannot establish how much of the balance is the owner’s own money.
 - `provider_session` equal to `close_acknowledged` means Enable Banking acknowledged session deletion. Bank-side revocation requires separate confirmation in Revolut. If the tool reports `cleanup_unconfirmed` or `exchange_unconfirmed`, open Revolut and revoke the verification consent if it is present.
+
+## Connect from the Apple app
+
+In a goal, expand a manual EUR asset and open **Revolut Balance**. Import the PEM named with your personal Enable Banking application UUID, approve balances-only access, and select the account to read. The key and account link stay in this device's Keychain. The amount is shown in the asset's Revolut sheet, separate from goal allocations and manual transactions.
+
+An existing `https://localhost:8766/revolut/callback` registration uses the browser. Copy the whole return address into the app's masked field. The native return uses `xax-cryptosavingstracker-revolut://oauth/callback` when that exact URL is registered with Enable Banking. Native return still needs to be exercised with a live consent.

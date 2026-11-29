@@ -615,6 +615,22 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     }
     
     @MainActor
+    func testRevolutBalanceOpensFromAnEURAsset() throws {
+        relaunch(extraArguments: ["UITEST_SEED_GOALS"])
+        let goalRow = app.buttons["goalRow-UI Goal Seed"]
+        XCTAssertTrue(goalRow.waitForExistence(timeout: 5))
+        goalRow.tap()
+        addTestAsset(currency: "EUR")
+        expandAssetRow(for: "EUR")
+
+        let revolut = app.buttons["revolutBalanceButton"]
+        XCTAssertTrue(revolut.waitForExistence(timeout: 5))
+        tapForce(revolut)
+        let importKey = app.buttons["revolut.connection.import"]
+        XCTAssertTrue(importKey.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testAddTransactionToAsset() throws {
         // Create goal, add asset, then add transaction
         createTestGoal(name: "Transaction Goal", amount: "2000", currency: "USD")
