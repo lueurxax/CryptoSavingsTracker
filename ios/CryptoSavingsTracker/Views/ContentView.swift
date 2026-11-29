@@ -113,6 +113,7 @@ struct IOSContentView: View {
 
 #if os(macOS)
 struct MacOSContentView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @State private var shellState = AppleRootShellState()
     @State private var goalSelection: GoalSidebarSelection = .initial
 
@@ -141,8 +142,10 @@ struct MacOSContentView: View {
     private var appSidebar: some View {
         List(AppleRootSurface.allCases, id: \.self, selection: $shellState.selectedRootSurface) { surface in
             Label(surface.title, systemImage: surface.systemImage)
+                .listItemTint(.preferred(DesignSystemColors.info(colorScheme)))
                 .tag(surface)
         }
+        .designSystemSidebarBackground(colorScheme)
         .navigationTitle("CryptoSavingsTracker")
         .navigationSplitViewColumnWidth(min: 150, ideal: 180, max: 240)
     }

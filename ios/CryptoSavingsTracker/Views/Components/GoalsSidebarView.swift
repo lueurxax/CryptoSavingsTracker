@@ -54,6 +54,9 @@ struct GoalsSidebarView: View {
                     #endif
                 }
                 .buttonStyle(.plain)
+                #if os(macOS)
+                .listItemTint(.preferred(DesignSystemColors.info(colorScheme)))
+                #endif
                 .accessibilityLabel("Portfolio overview")
                 .accessibilityHint("Shows a summary of all goals and assets.")
                 .accessibilityIdentifier("goals.sidebar.portfolio_overview")
@@ -87,6 +90,7 @@ struct GoalsSidebarView: View {
         }
         #if os(macOS)
         .listStyle(.sidebar)
+        .designSystemSidebarBackground(colorScheme)
         .navigationTitle(selectedGoal?.name ?? "Goals")
         #else
         .navigationTitle("Goals")

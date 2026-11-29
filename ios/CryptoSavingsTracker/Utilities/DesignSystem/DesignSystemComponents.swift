@@ -268,6 +268,13 @@ extension View {
         buttonStyle(DesignSystemSecondaryButtonStyle())
     }
 
+    #if os(macOS)
+    func designSystemSidebarBackground(_ scheme: ColorScheme) -> some View {
+        scrollContentBackground(.hidden)
+            .background(DesignSystemColors.card(scheme))
+    }
+    #endif
+
     @ViewBuilder
     func designSystemDecimalKeyboard() -> some View {
         #if os(iOS) || os(visionOS)

@@ -56,30 +56,20 @@ struct BudgetCalculatorSheet: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if os(macOS)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                desktopActions
+            }
+            #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        if isDirty {
-                            trackCancel(stage: "toolbar_cancel")
-                            showingDiscardConfirmation = true
-                        } else {
-                            trackCancel(stage: "toolbar_cancel")
-                            dismiss()
-                        }
-                    }
-                    .disabled(isApplying)
+                    cancelButton
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button {
-                        applyBudget()
-                    } label: {
-                        Text("Save Budget Plan")
-                            .fontWeight(.semibold)
-                    }
-                    .accessibilityIdentifier("saveBudgetPlanButton")
-                    .disabled(!canApply)
+                    saveButton
                 }
             }
+            #endif
         }
         #if os(macOS)
         .frame(width: 600, height: 540)
@@ -198,6 +188,52 @@ struct BudgetCalculatorSheet: View {
         }
         #endif
     }
+
+    private var cancelButton: some View {
+        Button("Cancel", role: .cancel) {
+            trackCancel(stage: "toolbar_cancel")
+            if isDirty {
+                showingDiscardConfirmation = true
+            } else {
+                dismiss()
+            }
+        }
+        .disabled(isApplying)
+    }
+
+    private var saveButton: some View {
+        Button {
+            applyBudget()
+        } label: {
+            Text("Save Budget Plan")
+                .fontWeight(.semibold)
+        }
+        .accessibilityIdentifier("saveBudgetPlanButton")
+        .disabled(!canApply)
+    }
+
+    #if os(macOS)
+    private var desktopActions: some View {
+        HStack(spacing: DesignSystemSpacing.row) {
+            Spacer()
+            cancelButton
+                .designSystemSecondaryButton()
+                .keyboardShortcut(.cancelAction)
+            saveButton
+                .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(DesignSystemLayout.contentInset)
+        .background(DesignSystemColors.card(colorScheme))
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(DesignSystemColors.surfaceStroke(colorScheme))
+                .frame(height: 1)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+    }
+    #endif
 
     @ViewBuilder
     private var formSections: some View {
