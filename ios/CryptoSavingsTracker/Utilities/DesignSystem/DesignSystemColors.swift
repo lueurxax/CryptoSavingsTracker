@@ -7,6 +7,10 @@ enum DesignSystemColors {
     static let amberPressed = rgb(0xC7821A)
     static let onPrimary = rgb(0x1A0F00)
 
+    static func amberGlassTint(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? rgb(0xFFD426) : rgb(0xFF9000)
+    }
+
     static func canvas(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? rgb(0x0A0F1F) : rgb(0xFAFBFD)
     }
@@ -61,6 +65,14 @@ enum DesignSystemColors {
 
     static func surfaceStroke(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? rgb(0x78AFFF).opacity(0.16) : rgb(0x0F1E46).opacity(0.08)
+    }
+
+    static func secondaryActionStroke(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? rgb(0x77869F) : rgb(0x758198)
+    }
+
+    static func secondaryActionPressed(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? rgb(0x1A2440) : rgb(0xF4F6FA)
     }
 
     static func featuredRim(_ scheme: ColorScheme) -> Color {

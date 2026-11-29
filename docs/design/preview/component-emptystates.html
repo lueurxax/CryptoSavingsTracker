@@ -72,45 +72,7 @@
     text-wrap: pretty;
   }
 
-  /* CTA — matches the main Buttons card (Liquid Glass ocean blue) */
-  .btn-primary {
-    margin-top: 18px;
-    padding: 12px 22px;
-    border-radius: 999px;
-    border: none;
-    cursor: pointer;
-    font: 600 14px var(--font-sans);
-    letter-spacing: -0.2px;
-    color: #fff;
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    background: linear-gradient(180deg, rgba(78, 148, 222, 0.80), rgba(30, 96, 178, 0.90));
-    backdrop-filter: blur(18px) saturate(180%);
-    -webkit-backdrop-filter: blur(18px) saturate(180%);
-    box-shadow:
-      0 1px 2px rgba(20, 60, 120, 0.22),
-      0 8px 22px rgba(40, 110, 190, 0.32);
-    text-shadow: 0 0.5px 0 rgba(0, 30, 70, 0.22);
-    transition: transform 140ms cubic-bezier(0.2,0,0.2,1), filter 140ms;
-  }
-  .btn-primary::before {
-    content:'';
-    position: absolute; inset: 0;
-    border-radius: inherit;
-    background: radial-gradient(120% 80% at 50% -10%, rgba(255,255,255,0.55), rgba(255,255,255,0) 60%);
-    mix-blend-mode: screen;
-  }
-  .btn-primary::after {
-    content:'';
-    position: absolute; inset: 0;
-    border-radius: inherit;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.55), inset 0 -1px 0 rgba(0,0,0,0.08);
-    border: 0.5px solid rgba(255,255,255,0.5);
-  }
-  .btn-primary span { position: relative; z-index: 2; display:inline-flex; align-items:center; gap:6px; }
-  .btn-primary:hover { filter: brightness(1.05); }
-  .btn-primary:active { transform: scale(0.975); filter: brightness(0.94); }
+  .empty-action { margin-top: var(--space-4); }
 
   /* Stale card — warm amber glass, matches new chip palette */
   .stale {
@@ -172,10 +134,10 @@
     </div>
     <div class="empty-title">No goals yet</div>
     <div class="empty-body">Set your first crypto savings goal — a trip, a deposit, or a rainy-day fund.</div>
-    <button class="btn-primary"><span>
+    <button class="ds-button ds-button--primary empty-action">
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
       Create a goal
-    </span></button>
+    </button>
   </div>
 
   <div class="stale">

@@ -63,11 +63,13 @@ def main() -> int:
         implementation = implementation.replace("amberHighlight", f"0x{highlight}")
         return [value.upper() for value in reversed(re.findall(rf"0x({HEX})", implementation))]
 
-    def minimum(label: str, colors: list[tuple[str, str]], alpha: float = 0) -> None:
+    def minimum(
+        label: str, colors: list[tuple[str, str]], alpha: float = 0, minimum_ratio: float = 4.5
+    ) -> None:
         ratio = min(contrast(fg, bg, alpha) for fg, bg in colors)
         ratios[label] = ratio
-        if ratio < 4.5:
-            issues.append(f"{label}: contrast {ratio:.2f}:1 is below 4.5:1")
+        if ratio < minimum_ratio:
+            issues.append(f"{label}: contrast {ratio:.2f}:1 is below {minimum_ratio:g}:1")
 
     for role, apple, android in (
         ("brand-primary", "amber", "AmberAction"),
@@ -109,11 +111,28 @@ def main() -> int:
         require(f"Android {role}", values, expected)
 
     ink = named_css("fg-on-primary")[0]
-    gradient = named_css("action-primary-fill")
-    minimum("primary action across gradient stops", [(ink, stop) for stop in gradient])
+    primary = named_css("action-primary-fill")
+    pressed = named_css("action-primary-pressed")
+    require("flat primary fill", primary, named_css("brand-primary"))
+    require("Swift primary pressed", [lookup(rf"\blet amberPressed = rgb\(0x({HEX})\)", swift).upper()], pressed)
+    for role, apple in (
+        ("action-secondary-stroke", "secondaryActionStroke"),
+        ("action-secondary-pressed", "secondaryActionPressed"),
+    ):
+        require(f"Swift {role}", swift_colors(apple), named_css(role))
+    minimum("primary action rest and press", [(ink, fill) for fill in primary + pressed])
     alpha = (0.10, 0.18)
     for index, appearance in enumerate(("light", "dark")):
         surfaces = [named_css(name)[index] for name in ("bg", "bg-elevated", "surface-2")]
+        minimum(
+            f"{appearance} secondary action outline",
+            [(named_css("action-secondary-stroke")[index], surface) for surface in surfaces],
+            minimum_ratio=3,
+        )
+        minimum(
+            f"{appearance} secondary pressed label",
+            [(named_css("fg-1")[index], named_css("action-secondary-pressed")[index])],
+        )
         for role in ("fg-1", "fg-2", "fg-emphasis", "link", "success", "warning", "error", "info"):
             pairs = [(named_css(role)[index], surface) for surface in surfaces]
             minimum(f"{appearance} {role}", pairs)

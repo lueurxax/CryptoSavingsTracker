@@ -93,6 +93,7 @@ struct CommitDock: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.designSystemUsesFloatingPrimaryGlass) private var usesFloatingPrimaryGlass
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -119,6 +120,10 @@ struct CommitDock: View {
             : DesignSystemColors.surfaceStroke(colorScheme)
     }
 
+    private var usesFloatingGlass: Bool {
+        effectivePhase == .collapsed && usesFloatingPrimaryGlass
+    }
+
     private var undoCopy: String {
         MonthlyPlanningSettings.shared.undoWindowString
     }
@@ -143,6 +148,10 @@ struct CommitDock: View {
         "Start \(monthCompact)"
     }
 
+    private var trackingHint: Text {
+        Text("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
+    }
+
     var body: some View {
         Group {
             switch effectivePhase {
@@ -152,13 +161,19 @@ struct CommitDock: View {
                 collapsedContent
             }
         }
-        .background(DesignSystemColors.canvas(colorScheme))
+        .background {
+            if !usesFloatingGlass {
+                DesignSystemColors.canvas(colorScheme)
+            }
+        }
         .overlay(alignment: .top) {
-            Rectangle()
-                .fill(dividerColor)
-                .frame(height: 1)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
+            if !usesFloatingGlass {
+                Rectangle()
+                    .fill(dividerColor)
+                    .frame(height: 1)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: effectivePhase)
         .onAppear {
@@ -228,7 +243,7 @@ struct CommitDock: View {
         #endif
         .accessibilityIdentifier("startTrackingButton")
         .accessibilityLabel(startLabelFull)
-        .accessibilityHint("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
+        .accessibilityHint(trackingHint)
         .accessibilityFocused($focusTarget, equals: .expandedButton)
     }
 
@@ -238,7 +253,7 @@ struct CommitDock: View {
         HStack {
             Spacer()
 
-            Button {
+            DesignSystemFloatingPrimaryButton {
                 showConfirmation = true
                 CommitDockAnalytics.log(.fabTap)
             } label: {
@@ -251,10 +266,9 @@ struct CommitDock: View {
                     }
                 }
             }
-            .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
             .accessibilityIdentifier("startTrackingButton")
             .accessibilityLabel(startLabelFull)
-            .accessibilityHint("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
+            .accessibilityHint(trackingHint)
             .accessibilityFocused($focusTarget, equals: .fab)
         }
         .padding(.horizontal, DesignSystemLayout.contentInset)
