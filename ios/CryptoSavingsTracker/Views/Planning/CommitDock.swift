@@ -273,7 +273,7 @@ struct CommitDock: View {
         #if os(iOS)
         if #available(iOS 26.0, *), usesFloatingGlass {
             let tint = DesignSystemColors.amberGlassTint(colorScheme)
-                .opacity(colorScheme == .dark ? 0.84 : 0.54)
+                .opacity(0.84)
             collapsedButton(labelColor: DesignSystemColors.onPrimary)
                 .font(DesignSystemTypography.action)
                 .buttonStyle(.glass(.clear.tint(tint)))
