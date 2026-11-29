@@ -211,6 +211,15 @@ struct PlanHistoryView: View {
                                     currency: result.currency
                                 ))
                                 .designSystemAmount(.subheadline)
+                                if let minimum = result.goal.protectedMonthlyMinimum,
+                                   let minimumMet = result.goal.isMinimumFulfilled(by: contributed) {
+                                    let amount = ExecutionAmountFormatter.string(amount: minimum, currency: result.currency)
+                                    Text(minimumMet ? "Minimum met · \(amount)" : "Monthly minimum · \(amount)")
+                                        .font(.caption)
+                                        .foregroundStyle(minimumMet
+                                            ? DesignSystemColors.success(colorScheme)
+                                            : DesignSystemColors.secondaryText(colorScheme))
+                                }
                             } else {
                                 if !result.currency.isEmpty {
                                     let planned = CurrencyFormatter.format(

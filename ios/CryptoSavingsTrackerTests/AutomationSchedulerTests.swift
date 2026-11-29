@@ -91,6 +91,71 @@ final class AutomationSchedulerTests: XCTestCase {
         XCTAssertEqual(currentPlan.state, .draft)
     }
 
+    func testProtectedAutoStartUsesCompleteFebruaryDraftOnFirstDay() async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let settings = MonthlyPlanningSettings()
+        let wasEnabled = settings.autoStartEnabled
+        defer { settings.autoStartEnabled = wasEnabled }
+        settings.autoStartEnabled = true
+
+        let dates = ISO8601DateFormatter()
+        let january6 = try XCTUnwrap(dates.date(from: "2026-01-06T00:00:00Z"))
+        let february1 = try XCTUnwrap(dates.date(from: "2026-02-01T09:00:00Z"))
+        let deadline = try XCTUnwrap(dates.date(from: "2026-02-05T12:00:00Z"))
+        let goals = ["First", "Second"].map {
+            Goal(name: $0, currency: "EUR", targetAmount: 100, deadline: deadline, startDate: january6)
+        }
+        goals[0].protectsMonthlyMinimum = true
+        goals.forEach { context.insert($0) }
+        let january = MonthlyPlan(
+            goalId: goals[0].id, monthLabel: "2026-01", requiredMonthly: 100,
+            remainingAmount: 100, monthsRemaining: 2, currency: "EUR"
+        )
+        context.insert(january)
+        let data = try ProtectedPlanningContext(
+            month: "2026-02", budget: 200, currency: "EUR", paymentDay: 5, goalIDs: goals.map(\.id)
+        ).encoded()
+        func februaryPlan(_ goal: Goal) -> MonthlyPlan {
+            let plan = MonthlyPlan(
+                goalId: goal.id, monthLabel: "2026-02", requiredMonthly: 100,
+                remainingAmount: 100, monthsRemaining: 1, currency: "EUR"
+            )
+            plan.protectedPlanningContextData = data
+            return plan
+        }
+        let first = februaryPlan(goals[0])
+        context.insert(first)
+        try context.save()
+
+        let januaryScheduler = AutomationScheduler(settings: settings, modelContext: context, now: { january6 })
+        try await januaryScheduler.checkAndExecuteAutomation()
+        XCTAssertTrue(try context.fetch(FetchDescriptor<MonthlyExecutionRecord>()).isEmpty)
+
+        let februaryScheduler = AutomationScheduler(settings: settings, modelContext: context, now: { february1 })
+        do {
+            try await februaryScheduler.checkAndExecuteAutomation()
+            XCTFail("Auto Start must wait for the complete February draft")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("still syncing"))
+        }
+        XCTAssertEqual(first.state, .draft)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<MonthlyExecutionRecord>()).isEmpty)
+
+        let second = februaryPlan(goals[1])
+        context.insert(second)
+        try context.save()
+        try await februaryScheduler.checkAndExecuteAutomation()
+
+        let record = try XCTUnwrap(context.fetch(FetchDescriptor<MonthlyExecutionRecord>()).first)
+        XCTAssertEqual(record.monthLabel, "2026-02")
+        XCTAssertEqual(Set(record.goalIds), Set(goals.map(\.id)))
+        XCTAssertEqual(first.state, .executing)
+        XCTAssertEqual(second.state, .executing)
+        XCTAssertEqual(january.state, .draft)
+        XCTAssertEqual(january.monthLabel, "2026-01")
+    }
+
     func testZeroUndoWindowPersistsAcrossSettingsReload() {
         let key = "MonthlyPlanning.UndoGracePeriodHours"
         let defaults = UserDefaults.standard

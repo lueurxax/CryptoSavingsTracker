@@ -39,6 +39,7 @@ private struct MonthlyPlanningContainerContent: View {
     @State private var executionRecord: MonthlyExecutionRecord?
     @State private var isLoading = true
     @State private var showStartTrackingConfirmation = false
+    @State private var startConfirmationMonth: String?
     @State private var showReturnToPlanningConfirmation = false
     @State private var showFinishMonthConfirmation = false
     @State private var showActionErrorAlert = false
@@ -127,6 +128,10 @@ private struct MonthlyPlanningContainerContent: View {
         }
         .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
             Task { await planningViewModel.loadMonthlyRequirements() }
+        }
+        .onChange(of: planningViewModel.planningMonthLabel) { _, newMonth in
+            guard case .planning(let currentMonth, _) = cycleState, currentMonth != newMonth else { return }
+            Task { await loadExecutionRecord() }
         }
         .onChange(of: executionCoordinator.isExecuting) { _, newValue in
             // Sync local @State from coordinator changes
@@ -242,20 +247,27 @@ private struct MonthlyPlanningContainerContent: View {
                 if allowsStartTracking {
                     CommitDock(
                         phase: dockPhase,
-                        showConfirmation: $showStartTrackingConfirmation,
+                        showConfirmation: Binding(
+                            get: { showStartTrackingConfirmation },
+                            set: { isPresented in
+                                if isPresented { startConfirmationMonth = planningMonthLabelForStartTracking() }
+                                showStartTrackingConfirmation = isPresented
+                            }
+                        ),
                         planningMonthLabel: planningMonthLabelForStartTracking()
                     )
                 }
             }
-        .alert("Start Tracking \(formattedPlanningMonth())?", isPresented: $showStartTrackingConfirmation) {
+        .alert("Start Tracking \(formattedStartConfirmationMonth)?", isPresented: $showStartTrackingConfirmation) {
             Button("Cancel", role: .cancel) {}
-            Button("Start Tracking \(formattedPlanningMonth())") {
+            Button("Start Tracking \(formattedStartConfirmationMonth)") {
+                let month = startConfirmationMonth ?? planningMonthLabelForStartTracking()
                 Task {
-                    await startTracking()
+                    await startTracking(confirmedMonth: month)
                 }
             }
         } message: {
-            Text("This starts tracking for \(formattedPlanningMonth()). You can undo within \(MonthlyPlanningSettings.shared.undoWindowString).")
+            Text("This starts tracking for \(formattedStartConfirmationMonth). You can undo within \(MonthlyPlanningSettings.shared.undoWindowString).")
         }
     }
 
@@ -424,23 +436,8 @@ private struct MonthlyPlanningContainerContent: View {
             let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
             let allRecords = try executionService.getAllRecords()
             let currentStorageMonth = MonthlyExecutionRecord.monthLabel(from: Date())
-            let resolverInput = ResolverInput(
-                nowUtc: Date(),
-                displayTimeZone: .current,
-                currentStorageMonthLabelUtc: currentStorageMonth,
-                records: allRecords.map {
-                    ExecutionRecordSnapshot(
-                        monthLabel: $0.monthLabel,
-                        status: $0.status,
-                        completedAt: $0.completedAt,
-                        startedAt: $0.startedAt,
-                        canUndoUntil: $0.canUndoUntil
-                    )
-                },
-                undoWindowSeconds: TimeInterval(MonthlyPlanningSettings.shared.undoGracePeriodHours * 3600)
-            )
-
-            cycleState = MonthlyCycleStateResolver().resolve(resolverInput)
+            let goals = try modelContext.fetch(GoalListQuery.activeDescriptor())
+            cycleState = try planningViewModel.resolveCycleState(records: allRecords, goals: goals)
 
             switch cycleState {
             case .planning(let month, _):
@@ -481,29 +478,37 @@ private struct MonthlyPlanningContainerContent: View {
         isLoading = false
     }
 
-    private func startTracking() async {
+    private func startTracking(confirmedMonth: String) async {
         guard canPerform(.startTracking) else {
             return
         }
         do {
             AppLog.info("startTracking: Step 1 - Fetching active goals", category: .executionTracking)
             // 1. Fetch active goals
-            let descriptor = FetchDescriptor<Goal>(
-                predicate: #Predicate { goal in
-                    goal.lifecycleStatusRawValue == "active"
-                }
-            )
-            let goals = try modelContext.fetch(descriptor)
+            let goals = try modelContext.fetch(GoalListQuery.activeDescriptor())
             AppLog.info("startTracking: Found \(goals.count) active goals", category: .executionTracking)
 
-            // 2. Get MonthlyPlanService through DI
+            let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
+            let upcoming = try planningViewModel.resolveCycleState(records: executionService.getAllRecords(), goals: goals)
+            guard case .planning(let monthLabel, _) = upcoming, monthLabel == confirmedMonth else {
+                await loadExecutionRecord()
+                await planningViewModel.loadMonthlyRequirements()
+                showActionError("The planning month changed. Review the current draft before starting tracking.")
+                return
+            }
             let planService = DIContainer.shared.makeMonthlyPlanService(modelContext: modelContext)
-            let monthLabel = planningMonthLabelForStartTracking()
             planningViewModel.planningMonthLabel = monthLabel
 
             AppLog.info("startTracking: Step 3 - Getting/creating plans for \(monthLabel)", category: .executionTracking)
-            // 3. Get or create plans (serialized via AsyncSerialExecutor)
-            let plans = try await planService.getOrCreatePlans(for: monthLabel, goals: goals)
+            let needsProtectedValidation = goals.contains(where: \.protectsMonthlyMinimum)
+            let plans: [MonthlyPlan]
+            if needsProtectedValidation {
+                let activeGoalIDs = Set(goals.map(\.id))
+                plans = try planService.fetchPlans(for: monthLabel, state: nil)
+                    .filter { activeGoalIDs.contains($0.goalId) }
+            } else {
+                plans = try await planService.getOrCreatePlans(for: monthLabel, goals: goals)
+            }
 
             if plans.isEmpty {
                 showActionError(MonthlyCycleCopyCatalog.startBlockedMissingPlan())
@@ -518,13 +523,14 @@ private struct MonthlyPlanningContainerContent: View {
 
             AppLog.info("startTracking: Step 5 - Validating plans", category: .executionTracking)
             // 5. Validate plans before transition
-            try planService.validatePlansForExecution(plans)
+            if !needsProtectedValidation,
+               !plans.contains(where: { $0.protectedPlanningContextData != nil }) {
+                try planService.validatePlansForExecution(plans)
+            }
 
             AppLog.info("startTracking: Step 6 - Starting atomic execution", category: .executionTracking)
             // Transition plans and create the execution record in one save.
-            let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
-
-            let record = try executionService.startTracking(
+            let record = try await executionService.startValidatedTracking(
                 for: monthLabel,
                 from: plans,
                 goals: goals
@@ -662,17 +668,8 @@ private struct MonthlyPlanningContainerContent: View {
         isLoading = false
     }
 
-    private func formattedPlanningMonth() -> String {
-        switch cycleState {
-        case .planning(let month, _):
-            return formatMonthLabel(month)
-        case .executing(let month, _, _):
-            return formatMonthLabel(month)
-        case .closed(let month, _):
-            return formatMonthLabel(month)
-        case .conflict:
-            return formatMonthLabel(MonthlyExecutionRecord.monthLabel(from: Date()))
-        }
+    private var formattedStartConfirmationMonth: String {
+        formatMonthLabel(startConfirmationMonth ?? planningMonthLabelForStartTracking())
     }
 
     private func planningMonthLabelForStartTracking() -> String {

@@ -27,6 +27,11 @@ struct DashboardMinimumBudgetCard: View {
                 Text("Calculating budget forecast…")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+            case .loaded(let forecast) where forecast.payments.isEmpty && forecast.includesUrgentGoals:
+                Label("Some goals have no available payments before their deadlines.",
+                      systemImage: "exclamationmark.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             case .loaded(let forecast) where forecast.payments.isEmpty:
                 Text("No further contributions are needed for your active goals.")
                     .font(.subheadline)

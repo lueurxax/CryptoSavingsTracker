@@ -110,7 +110,7 @@ enum PlanningMonthContract {
         }
 
         let isCurrentMonth = storageLabel(for: now) == monthLabel
-        if isCurrentMonth, paymentDate <= reference {
+        if isCurrentMonth, paymentDate < calendar.startOfDay(for: reference) {
             guard let next = calendar.date(byAdding: .month, value: 1, to: paymentDate) else {
                 throw PlanningMonthContractError.invalidMonthLabel(monthLabel)
             }
@@ -155,13 +155,18 @@ enum PlanningMonthContract {
             throw PlanningMonthContractError.invalidMonthLabel(monthLabel)
         }
         let isCurrentMonth = storageLabel(for: now) == monthLabel
-        if isCurrentMonth, paymentDate <= reference {
+        if isCurrentMonth, paymentDate < calendar.startOfDay(for: reference) {
             guard let next = calendar.date(byAdding: .month, value: 1, to: paymentDate) else {
                 throw PlanningMonthContractError.invalidMonthLabel(monthLabel)
             }
             paymentDate = next
         }
         return paymentDate
+    }
+
+    static func earliestProtectedDraftMonth(now: Date, paymentDay: Int) throws -> String {
+        let currentMonth = storageLabel(for: now)
+        return storageLabel(for: try nextPaymentDate(in: currentMonth, paymentDay: paymentDay, now: now))
     }
 
     static func addingOneMonth(to date: Date) -> Date? {
@@ -198,10 +203,12 @@ enum PlanningMonthContract {
 enum PlanningSource: Equatable {
     case currentMonth
     case nextMonthAfterClosed
+    case nextPaymentMonth
 
     nonisolated static func == (lhs: PlanningSource, rhs: PlanningSource) -> Bool {
         switch (lhs, rhs) {
-        case (.currentMonth, .currentMonth), (.nextMonthAfterClosed, .nextMonthAfterClosed):
+        case (.currentMonth, .currentMonth), (.nextMonthAfterClosed, .nextMonthAfterClosed),
+             (.nextPaymentMonth, .nextPaymentMonth):
             return true
         default:
             return false
@@ -262,6 +269,7 @@ struct ResolverInput {
     let currentStorageMonthLabelUtc: String
     let records: [ExecutionRecordSnapshot]
     let undoWindowSeconds: TimeInterval
+    var protectedPaymentDay: Int? = nil
 }
 
 struct MonthlyCycleStateResolver {
@@ -322,13 +330,20 @@ struct MonthlyCycleStateResolver {
             } else {
                 planningMonth = input.currentStorageMonthLabelUtc
             }
-            return .planning(
-                month: planningMonth,
-                source: .nextMonthAfterClosed
-            )
+            return planningState(month: planningMonth, source: .nextMonthAfterClosed, input: input)
         }
 
-        return .planning(month: input.currentStorageMonthLabelUtc, source: .currentMonth)
+        return planningState(month: input.currentStorageMonthLabelUtc, source: .currentMonth, input: input)
+    }
+
+    private func planningState(month: String, source: PlanningSource, input: ResolverInput) -> UiCycleState {
+        guard let paymentDay = input.protectedPaymentDay,
+              let firstPayable = try? PlanningMonthContract.earliestProtectedDraftMonth(
+                  now: input.nowUtc, paymentDay: paymentDay
+              ), firstPayable > month else {
+            return .planning(month: month, source: source)
+        }
+        return .planning(month: firstPayable, source: .nextPaymentMonth)
     }
 
     private func canUndo(_ snapshot: ExecutionRecordSnapshot, nowUtc: Date, undoWindowSeconds: TimeInterval) -> Bool {

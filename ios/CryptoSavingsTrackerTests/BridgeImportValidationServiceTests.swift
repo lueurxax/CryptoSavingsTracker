@@ -151,7 +151,8 @@ struct BridgeImportValidationServiceTests {
         #expect(legacyStatus.validationStatus == .failed)
         #expect(legacyStatus.blockingIssues.contains { $0.contains("Snapshot schema v2") })
 
-        let futureSnapshot = try snapshot(currentSnapshot, withSchemaVersion: 3)
+        let futureVersion = BridgeCapabilityManifest.current().maximumSupportedSnapshotSchemaVersion + 1
+        let futureSnapshot = try snapshot(currentSnapshot, withSchemaVersion: futureVersion)
         let futurePackage = try currentService.makePlaceholderPackage(
             from: futureSnapshot,
             trustedDevice: trusted
@@ -162,7 +163,7 @@ struct BridgeImportValidationServiceTests {
             currentSnapshot: currentSnapshot
         )
         #expect(futureStatus.validationStatus == .failed)
-        #expect(futureStatus.blockingIssues.contains { $0.contains("Snapshot schema v3") })
+        #expect(futureStatus.blockingIssues.contains { $0.contains("Snapshot schema v\(futureVersion)") })
     }
 
     @Test("Validation rejects an unsigned completion payload injected into a signed schema v1 package")

@@ -406,35 +406,40 @@ struct BudgetCalculatorSheet: View {
                         mode: .up
                     )
                 let minimumFormatted = CurrencyFormatter.format(amount: minimumCanonical)
+                let protectedConflict = viewModel.budgetComputationResult?.protectedConflictDescription
+                let canIncreaseBudget = protectedConflict == nil
+                    || (viewModel.budgetComputationResult?.shortfallCanonical.minorUnitValue ?? 0) > 0
 
-                Text("Minimum required: \(minimumFormatted)")
-                    .font(.caption)
-                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
-                    .accessibilityIdentifier("budgetMinimumRequiredText")
+                if canIncreaseBudget {
+                    Text("Minimum required: \(minimumFormatted)")
+                        .font(.caption)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                        .accessibilityIdentifier("budgetMinimumRequiredText")
 
-                Button {
-                    #if os(macOS)
-                    let alreadySubmitted = parsedBudget == minimumCanonical
-                    #endif
-                    budgetText = canonicalDecimalText(for: minimumCanonical)
-                    BudgetPlanAnalytics.log(.useMinimumTap)
-                    #if os(macOS)
-                    if alreadySubmitted {
-                        Task { await refreshPreview(force: true) }
+                    Button {
+                        #if os(macOS)
+                        let alreadySubmitted = parsedBudget == minimumCanonical
+                        #endif
+                        budgetText = canonicalDecimalText(for: minimumCanonical)
+                        BudgetPlanAnalytics.log(.useMinimumTap)
+                        #if os(macOS)
+                        if alreadySubmitted {
+                            Task { await refreshPreview(force: true) }
+                        }
+                        #else
+                        Task {
+                            await refreshPreview(force: true)
+                        }
+                        #endif
+                    } label: {
+                        Label("Use Minimum \(minimumFormatted)", systemImage: "arrow.up.circle.fill")
                     }
-                    #else
-                    Task {
-                        await refreshPreview(force: true)
-                    }
-                    #endif
-                } label: {
-                    Label("Use Minimum \(minimumFormatted)", systemImage: "arrow.up.circle.fill")
+                    .accessibilityIdentifier("useMinimumBudgetButton")
+                    .designSystemSecondaryButton()
+                    .disabled(viewModel.isBudgetPreviewLoading || !isSnapshotCurrent)
                 }
-                .accessibilityIdentifier("useMinimumBudgetButton")
-                .designSystemSecondaryButton()
-                .disabled(viewModel.isBudgetPreviewLoading || !isSnapshotCurrent)
 
-                if !feasibility.infeasibleGoals.isEmpty {
+                if protectedConflict == nil, !feasibility.infeasibleGoals.isEmpty {
                     Divider()
                     Text("Budget Shortfall")
                         .font(.caption)

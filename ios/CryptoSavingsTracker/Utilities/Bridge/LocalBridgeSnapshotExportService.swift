@@ -3,6 +3,7 @@ import SwiftData
 
 enum LocalBridgeSnapshotExportError: LocalizedError {
     case unsupportedCashFlowRecords
+    case unsupportedProtectedPlanning
     case runtimeNotCloudKitPrimary
     case invalidAuthoritativeDataset([String])
 
@@ -10,6 +11,8 @@ enum LocalBridgeSnapshotExportError: LocalizedError {
         switch self {
         case .unsupportedCashFlowRecords:
             return "This version of Local Bridge Sync cannot transfer cash-flow records. Use iCloud to sync them between your Apple devices."
+        case .unsupportedProtectedPlanning:
+            return "Update Local Bridge Sync before transferring protected monthly plans."
         case .runtimeNotCloudKitPrimary:
             return "Local Bridge Sync export is available only after CloudKit becomes the active authoritative runtime."
         case let .invalidAuthoritativeDataset(issues):
@@ -66,7 +69,8 @@ final class LocalBridgeSnapshotExportService {
                     emoji: $0.emoji,
                     goalDescription: $0.goalDescription,
                     link: $0.link,
-                    completionSnapshotData: $0.completionSnapshotData
+                    completionSnapshotData: $0.completionSnapshotData,
+                    protectsMonthlyMinimum: $0.protectsMonthlyMinimum ? true : nil
                 )
             }
             .sorted {
@@ -196,7 +200,12 @@ final class LocalBridgeSnapshotExportService {
                     isProtected: $0.isProtected,
                     isSkipped: $0.isSkipped,
                     createdDate: $0.createdDate,
-                    lastModifiedDate: $0.lastModifiedDate
+                    lastModifiedDate: $0.lastModifiedDate,
+                    protectedMonthlyMinimum: $0.protectedMonthlyMinimum,
+                    protectedMonthContribution: $0.protectedMonthContribution,
+                    isBudgetCalculatedZero: $0.isBudgetCalculatedZero ? true : nil,
+                    protectedPlanningContextData: $0.protectedPlanningContextData,
+                    budgetSuggestedAmount: $0.budgetSuggestedAmount
                 )
             }
             .sorted {
@@ -306,12 +315,26 @@ final class LocalBridgeSnapshotExportService {
             throw LocalBridgeSnapshotExportError.invalidAuthoritativeDataset(validationIssues)
         }
 
+        let requiresProtectedPlanningSchema = SnapshotEnvelope.hasProtectedPlanningMetadata(
+            goals: goals,
+            monthlyPlans: monthlyPlans,
+            completedExecutions: completedExecutions,
+            executionSnapshots: executionSnapshots
+        )
+        let maximumSchema = capabilityManifest.maximumSupportedSnapshotSchemaVersion
+        let protectedSchema = BridgeCapabilityManifest.protectedPlanningSchemaVersion
+        guard !requiresProtectedPlanningSchema || maximumSchema >= protectedSchema else {
+            throw LocalBridgeSnapshotExportError.unsupportedProtectedPlanning
+        }
+        let snapshotSchemaVersion = requiresProtectedPlanningSchema ? protectedSchema : min(maximumSchema, 2)
+        let modelSchemaVersion = maximumSchema >= protectedSchema && snapshotSchemaVersion == 2
+            ? "cloudkit-model-v2" : capabilityManifest.appModelSchemaVersion
         let manifest = SnapshotManifest(
             snapshotID: UUID(),
             canonicalEncodingVersion: capabilityManifest.maximumSupportedCanonicalEncodingVersion,
-            snapshotSchemaVersion: capabilityManifest.maximumSupportedSnapshotSchemaVersion,
+            snapshotSchemaVersion: snapshotSchemaVersion,
             exportedAt: Date(),
-            appModelSchemaVersion: capabilityManifest.appModelSchemaVersion,
+            appModelSchemaVersion: modelSchemaVersion,
             entityCounts: [
                 BridgeEntityCount(name: "Goal", count: goals.count),
                 BridgeEntityCount(name: "Asset", count: assets.count),

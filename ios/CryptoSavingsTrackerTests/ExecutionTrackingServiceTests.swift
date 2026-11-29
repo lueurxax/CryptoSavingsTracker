@@ -354,6 +354,47 @@ struct ExecutionTrackingServiceTests {
         #expect(state == .closed(month: "2026-02", canUndoCompletion: true))
     }
 
+    @Test("Protected planning advances after its payment day and preserves execution state")
+    func testProtectedResolverAdvancesAfterPaymentDay() throws {
+        let date = ISO8601DateFormatter()
+        let paymentDayEnd = try #require(date.date(from: "2026-01-05T23:59:59Z"))
+        let afterPaymentDay = try #require(date.date(from: "2026-01-06T00:00:00Z"))
+        let resolver = MonthlyCycleStateResolver()
+        func input(
+            _ now: Date,
+            paymentDay: Int? = 5,
+            records: [ExecutionRecordSnapshot] = []
+        ) -> ResolverInput {
+            ResolverInput(
+                nowUtc: now,
+                displayTimeZone: .current,
+                currentStorageMonthLabelUtc: "2026-01",
+                records: records,
+                undoWindowSeconds: 0,
+                protectedPaymentDay: paymentDay
+            )
+        }
+        #expect(resolver.resolve(input(paymentDayEnd)) == .planning(month: "2026-01", source: .currentMonth))
+        #expect(resolver.resolve(input(afterPaymentDay)) == .planning(month: "2026-02", source: .nextPaymentMonth))
+        #expect(resolver.resolve(input(afterPaymentDay, paymentDay: nil)) == .planning(month: "2026-01", source: .currentMonth))
+
+        let active = ExecutionRecordSnapshot(
+            monthLabel: "2026-01", status: .executing, completedAt: nil,
+            startedAt: paymentDayEnd, canUndoUntil: nil
+        )
+        #expect(resolver.resolve(input(afterPaymentDay, records: [active])) ==
+            .executing(month: "2026-01", canFinish: true, canUndoStart: false))
+
+        let closed = ExecutionRecordSnapshot(
+            monthLabel: "2026-01", status: .closed, completedAt: paymentDayEnd,
+            startedAt: paymentDayEnd, canUndoUntil: afterPaymentDay.addingTimeInterval(60)
+        )
+        #expect(resolver.resolve(input(afterPaymentDay, records: [closed])) ==
+            .closed(month: "2026-01", canUndoCompletion: true))
+        #expect(resolver.resolve(input(afterPaymentDay.addingTimeInterval(61), records: [closed])) ==
+            .planning(month: "2026-02", source: .nextMonthAfterClosed))
+    }
+
     @Test("Resolver returns planning for current month after closed undo window expires")
     func testResolverReturnsPlanningAfterClosedWindowExpires() {
         let resolver = MonthlyCycleStateResolver()

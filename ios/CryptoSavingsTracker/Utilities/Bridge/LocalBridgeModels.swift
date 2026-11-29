@@ -205,6 +205,8 @@ enum BridgeObservabilityRedactor {
 }
 
 struct BridgeCapabilityManifest: Codable, Equatable, Sendable {
+    static let protectedPlanningSchemaVersion = 3
+
     let bridgeProtocolVersion: Int
     let minimumSupportedCanonicalEncodingVersion: String
     let maximumSupportedCanonicalEncodingVersion: String
@@ -220,8 +222,8 @@ struct BridgeCapabilityManifest: Codable, Equatable, Sendable {
             minimumSupportedCanonicalEncodingVersion: "bridge-snapshot-v2",
             maximumSupportedCanonicalEncodingVersion: "bridge-snapshot-v2",
             minimumSupportedSnapshotSchemaVersion: 1,
-            maximumSupportedSnapshotSchemaVersion: 2,
-            appModelSchemaVersion: "cloudkit-model-v2",
+            maximumSupportedSnapshotSchemaVersion: Self.protectedPlanningSchemaVersion,
+            appModelSchemaVersion: "cloudkit-model-v3",
             appBuild: build
         )
     }
@@ -368,6 +370,7 @@ struct BridgeGoalSnapshot: Codable, Equatable, Sendable {
     let goalDescription: String?
     let link: String?
     let completionSnapshotData: Data?
+    let protectsMonthlyMinimum: Bool?
 
     init(
         id: UUID,
@@ -381,7 +384,8 @@ struct BridgeGoalSnapshot: Codable, Equatable, Sendable {
         emoji: String?,
         goalDescription: String?,
         link: String?,
-        completionSnapshotData: Data? = nil
+        completionSnapshotData: Data? = nil,
+        protectsMonthlyMinimum: Bool? = nil
     ) {
         self.id = id
         self.recordState = recordState
@@ -395,6 +399,7 @@ struct BridgeGoalSnapshot: Codable, Equatable, Sendable {
         self.goalDescription = goalDescription
         self.link = link
         self.completionSnapshotData = completionSnapshotData
+        self.protectsMonthlyMinimum = protectsMonthlyMinimum
     }
 }
 
@@ -597,6 +602,16 @@ struct BridgeMonthlyPlanSnapshot: Codable, Equatable, Sendable {
     let isSkipped: Bool
     let createdDate: Date
     let lastModifiedDate: Date
+    let protectedMonthlyMinimum: Double?
+    let protectedMonthContribution: Double?
+    let isBudgetCalculatedZero: Bool?
+    let protectedPlanningContextData: Data?
+    let budgetSuggestedAmount: Double?
+
+    var hasProtectedPlanningMetadata: Bool {
+        protectedMonthlyMinimum != nil || protectedMonthContribution != nil || isBudgetCalculatedZero != nil
+            || protectedPlanningContextData != nil || budgetSuggestedAmount != nil
+    }
 
     init(
         id: UUID,
@@ -615,7 +630,12 @@ struct BridgeMonthlyPlanSnapshot: Codable, Equatable, Sendable {
         isProtected: Bool,
         isSkipped: Bool,
         createdDate: Date,
-        lastModifiedDate: Date
+        lastModifiedDate: Date,
+        protectedMonthlyMinimum: Double? = nil,
+        protectedMonthContribution: Double? = nil,
+        isBudgetCalculatedZero: Bool? = nil,
+        protectedPlanningContextData: Data? = nil,
+        budgetSuggestedAmount: Double? = nil
     ) {
         self.id = id
         self.recordState = recordState
@@ -634,6 +654,11 @@ struct BridgeMonthlyPlanSnapshot: Codable, Equatable, Sendable {
         self.isSkipped = isSkipped
         self.createdDate = createdDate
         self.lastModifiedDate = lastModifiedDate
+        self.protectedMonthlyMinimum = protectedMonthlyMinimum
+        self.protectedMonthContribution = protectedMonthContribution
+        self.isBudgetCalculatedZero = isBudgetCalculatedZero
+        self.protectedPlanningContextData = protectedPlanningContextData
+        self.budgetSuggestedAmount = budgetSuggestedAmount
     }
 }
 
@@ -804,6 +829,39 @@ struct SnapshotEnvelope: Codable, Equatable, Sendable {
     let completedExecutions: [BridgeCompletedExecutionSnapshot]
     let executionSnapshots: [BridgeExecutionSnapshotPayload]
     let completionEvents: [BridgeCompletionEventSnapshot]
+
+    var hasProtectedPlanningMetadata: Bool {
+        Self.hasProtectedPlanningMetadata(
+            goals: goals,
+            monthlyPlans: monthlyPlans,
+            completedExecutions: completedExecutions,
+            executionSnapshots: executionSnapshots
+        )
+    }
+
+    var schemaShapeIssues: [String] {
+        let version = manifest.snapshotSchemaVersion
+        var issues: [String] = []
+        if version < 2, goals.contains(where: { $0.completionSnapshotData != nil }) {
+            issues.append("Snapshot schema v1 cannot contain a goal completion snapshot payload.")
+        }
+        if version < BridgeCapabilityManifest.protectedPlanningSchemaVersion, hasProtectedPlanningMetadata {
+            issues.append("Snapshot schema v\(version) cannot contain protected monthly planning data.")
+        }
+        return issues
+    }
+
+    static func hasProtectedPlanningMetadata(
+        goals: [BridgeGoalSnapshot],
+        monthlyPlans: [BridgeMonthlyPlanSnapshot],
+        completedExecutions: [BridgeCompletedExecutionSnapshot],
+        executionSnapshots: [BridgeExecutionSnapshotPayload]
+    ) -> Bool {
+        goals.contains { $0.protectsMonthlyMinimum != nil }
+            || monthlyPlans.contains(where: \.hasProtectedPlanningMetadata)
+            || completedExecutions.contains { $0.goalSnapshots.contains(where: \.hasProtectedPlanningMetadata) }
+            || executionSnapshots.contains { $0.goalSnapshots.contains(where: \.hasProtectedPlanningMetadata) }
+    }
 
     init(
         manifest: SnapshotManifest,
@@ -1033,6 +1091,12 @@ struct SnapshotEnvelope: Codable, Equatable, Sendable {
                 return $0.eventId.uuidString < $1.eventId.uuidString
             }
         )
+    }
+}
+
+private extension ExecutionGoalSnapshot {
+    var hasProtectedPlanningMetadata: Bool {
+        protectedMonthlyMinimum != nil || preStartContributions != nil || contributionsAtGoalDeparture != nil
     }
 }
 

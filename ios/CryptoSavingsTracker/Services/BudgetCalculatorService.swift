@@ -66,6 +66,14 @@ final class BudgetCalculatorService: ObservableObject {
             lastError = nil
             return 0
         }
+        if activeGoals.contains(where: \.protectsMonthlyMinimum) {
+            let result = await computeBudgetSnapshot(
+                requestId: UUID(), goals: activeGoals,
+                enteredBudget: MoneyQuantizer.normalize(0, currency: currency, mode: .up),
+                goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: planningMonthLabel
+            )
+            return result.minimumRequiredCanonical.doubleValue
+        }
 
         let remainingState = await evaluateRemainingSnapshot(for: activeGoals)
         guard remainingState.isComplete else {
@@ -144,6 +152,17 @@ final class BudgetCalculatorService: ObservableObject {
         guard !activeGoals.isEmpty else {
             lastError = nil
             return .empty
+        }
+        if activeGoals.contains(where: \.protectsMonthlyMinimum) {
+            let result = await computeBudgetSnapshot(
+                requestId: UUID(), goals: activeGoals,
+                enteredBudget: MoneyQuantizer.normalize(ProtectedMonthlyBudget.decimal(budget), currency: currency, mode: .halfUp),
+                goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: planningMonthLabel
+            )
+            return FeasibilityResult(
+                isFeasible: result.isFeasible, minimumRequired: result.minimumRequiredCanonical.doubleValue,
+                currency: currency, infeasibleGoals: result.infeasibleGoals, suggestions: result.suggestions
+            )
         }
 
         let remainingState = await evaluateRemainingSnapshot(for: activeGoals)
@@ -296,7 +315,10 @@ final class BudgetCalculatorService: ObservableObject {
         enteredBudget: MoneyAmount,
         goalsSignature: String,
         rateSnapshotId: String?,
-        planningMonthLabel: String? = nil
+        planningMonthLabel: String? = nil,
+        firstOverrides: [UUID: Double] = [:],
+        firstSkippedGoalIDs: Set<UUID> = [],
+        paymentDay: Int? = nil
     ) async -> BudgetComputationResult {
         let planningMonthLabel = planningMonthLabel
             ?? PlanningMonthContract.storageLabel(for: now())
@@ -304,6 +326,7 @@ final class BudgetCalculatorService: ObservableObject {
             .filter { $0.lifecycleStatus == .active }
             .sorted { $0.deadline < $1.deadline }
         let positiveBudget = enteredBudget.minorUnitValue > 0
+            || (enteredBudget.minorUnitValue == 0 && activeGoals.contains(where: \.protectsMonthlyMinimum))
 
         guard !activeGoals.isEmpty, positiveBudget else {
             let zero = MoneyQuantizer.normalize(0, currency: enteredBudget.currency, mode: .halfUp)
@@ -376,6 +399,39 @@ final class BudgetCalculatorService: ObservableObject {
                 suggestions: [],
                 affectedCurrencies: rateState.affectedCurrencies
             )
+        }
+
+        if activeGoals.contains(where: \.protectsMonthlyMinimum) {
+            do {
+                let day = paymentDay ?? settings.paymentDay
+                let problem = try await protectedProblem(
+                    goals: activeGoals, currency: enteredBudget.currency, rates: rateState.ratesByPair,
+                    remaining: remainingState.remainingByGoal, month: planningMonthLabel, paymentDay: day
+                )
+                let overrides = firstOverrides.mapValues(ProtectedMonthlyBudget.decimal)
+                let (schedule, minimum) = try await solveProtectedBudget {
+                    (
+                        problem.schedule(
+                            budget: enteredBudget.value, firstOverrides: overrides,
+                            firstSkippedGoalIDs: firstSkippedGoalIDs
+                        ),
+                        problem.minimumBudget(firstOverrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs)
+                    )
+                }
+                return protectedSnapshot(
+                    request: requestId, enteredBudget: enteredBudget, schedule: schedule,
+                    minimum: minimum, goals: activeGoals, remaining: remainingState.remainingByGoal,
+                    rateState: rateState, month: planningMonthLabel, paymentDay: day
+                )
+            } catch {
+                lastError = error
+                let zero = MoneyQuantizer.normalize(0, currency: enteredBudget.currency, mode: .halfUp)
+                return BudgetComputationResult(
+                    requestId: requestId, enteredBudgetCanonical: enteredBudget, minimumRequiredCanonical: zero,
+                    shortfallCanonical: zero, isFeasible: false, plan: nil, timeline: [], rateSnapshotTimestamp: nil,
+                    rateSnapshotId: nil, state: .blockedBalances, infeasibleGoals: [], suggestions: [], affectedCurrencies: []
+                )
+            }
         }
 
         lastError = nil
@@ -472,6 +528,14 @@ final class BudgetCalculatorService: ObservableObject {
         guard !activeGoals.isEmpty else {
             lastError = nil
             return unavailablePlan(budget: budget, currency: currency)
+        }
+        if activeGoals.contains(where: \.protectsMonthlyMinimum) {
+            let result = await computeBudgetSnapshot(
+                requestId: UUID(), goals: activeGoals,
+                enteredBudget: MoneyQuantizer.normalize(ProtectedMonthlyBudget.decimal(budget), currency: currency, mode: .halfUp),
+                goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: planningMonthLabel
+            )
+            return result.plan ?? unavailablePlan(budget: budget, currency: currency)
         }
 
         let remainingState = await evaluateRemainingSnapshot(for: activeGoals)
@@ -842,6 +906,209 @@ final class BudgetCalculatorService: ObservableObject {
             isLeveled: false,
             minimumRequired: 0,
             goalRemainingById: [:]
+        )
+    }
+
+    private func protectedProblem(
+        goals: [Goal], currency: String, rates: [String: Double], remaining: [UUID: Double],
+        month: String, paymentDay: Int, referenceDate: Date? = nil,
+        contributionsThrough: Date? = nil
+    ) async throws -> ProtectedMonthlyBudget {
+        let reference = referenceDate ?? now()
+        let credits: [UUID: Double]
+        if month == PlanningMonthContract.storageLabel(for: reference), let context = goals.first?.modelContext {
+            let calculator = ExecutionProgressCalculator(
+                modelContext: context, exchangeRateService: exchangeRateService
+            )
+            credits = try await calculator.contributionTotalsInGoalCurrency(
+                for: goals, monthLabel: month, through: contributionsThrough ?? reference
+            )
+        } else {
+            credits = [:]
+        }
+        let inputs = goals.map { goal in
+            ProtectedMonthlyBudget.GoalInput(
+                id: goal.id, currency: goal.currency, start: goal.startDate, deadline: goal.deadline,
+                remaining: ProtectedMonthlyBudget.decimal(remaining[goal.id] ?? 0),
+                isProtected: goal.protectsMonthlyMinimum,
+                credit: ProtectedMonthlyBudget.decimal(credits[goal.id] ?? 0),
+                rate: goal.currency.uppercased() == currency.uppercased()
+                    ? 1 : ProtectedMonthlyBudget.decimal(rates[rateKey(from: goal.currency, to: currency)] ?? .nan)
+            )
+        }
+        return try ProtectedMonthlyBudget(goals: inputs, currency: currency, month: month, paymentDay: paymentDay, now: reference)
+    }
+
+    func protectedForecast(
+        goals: [Goal], remaining: [UUID: Double], currency: String,
+        month: String, paymentDay: Int, referenceDate: Date, activeRemainder: [UUID: Double]? = nil,
+        activePaymentDate: Date? = nil
+    ) async throws -> MinimumMonthlyBudgetForecast {
+        let rates = await evaluateRateSnapshot(for: goals, targetCurrency: currency, reusing: nil)
+        guard rates.affectedCurrencies.isEmpty else {
+            throw MonthlyPlanningError.currencyConversionFailed(rates.affectedCurrencies.joined(separator: ", "))
+        }
+        var projected = remaining
+        var reserved = Decimal.zero
+        if let activeRemainder {
+            for goal in goals {
+                let due = max(0, min(remaining[goal.id] ?? 0, activeRemainder[goal.id] ?? 0))
+                projected[goal.id] = max(0, (remaining[goal.id] ?? 0) - due)
+                let rate = goal.currency.uppercased() == currency.uppercased()
+                    ? 1 : ProtectedMonthlyBudget.decimal(rates.ratesByPair[rateKey(from: goal.currency, to: currency)] ?? .nan)
+                reserved += MoneyQuantizer.normalize(
+                    ProtectedMonthlyBudget.decimal(due) * rate, currency: currency, mode: .up
+                ).value
+            }
+        }
+        let problem = try await protectedProblem(
+            goals: goals, currency: currency, rates: rates.ratesByPair, remaining: projected, month: month,
+            paymentDay: paymentDay, referenceDate: referenceDate
+        )
+        let schedule = try await solveProtectedBudget { problem.forecast() }
+        let forecast = MinimumMonthlyBudgetForecast.fromProtectedSchedule(schedule, currency: currency)
+        guard activeRemainder != nil else { return forecast }
+        let amount = MoneyQuantizer.normalize(reserved, currency: currency, mode: .up)
+        let current = MinimumMonthlyBudgetForecast.Payment(date: activePaymentDate ?? referenceDate, amount: amount)
+        return MinimumMonthlyBudgetForecast(
+            payments: [current] + forecast.payments, includesUrgentGoals: forecast.includesUrgentGoals
+        )
+    }
+
+    func protectedDraft(
+        goals: [Goal], plans: [MonthlyPlan], context: ProtectedPlanningContext,
+        referenceDate: Date? = nil, contributionsThrough: Date? = nil
+    ) async throws -> BudgetCalculatorPlan {
+        let remaining = await evaluateRemainingSnapshot(for: goals)
+        if let error = remaining.error { throw error }
+        let rates = await evaluateRateSnapshot(for: goals, targetCurrency: context.currency, reusing: nil)
+        guard rates.affectedCurrencies.isEmpty else {
+            throw MonthlyPlanningError.currencyConversionFailed(rates.affectedCurrencies.joined(separator: ", "))
+        }
+        let problem = try await protectedProblem(
+            goals: goals, currency: context.currency, rates: rates.ratesByPair,
+            remaining: remaining.remainingByGoal, month: context.month, paymentDay: context.paymentDay,
+            referenceDate: referenceDate, contributionsThrough: contributionsThrough
+        )
+        let overrides = Dictionary(uniqueKeysWithValues: plans.compactMap { plan in
+            plan.customAmount.map { (plan.goalId, ProtectedMonthlyBudget.decimal($0)) }
+        })
+        let skipped = Set(plans.filter(\.isSkipped).map(\.goalId))
+        let (schedule, minimum) = try await solveProtectedBudget {
+            (
+                problem.schedule(
+                    budget: context.budget.map(ProtectedMonthlyBudget.decimal),
+                    firstOverrides: overrides, firstSkippedGoalIDs: skipped,
+                    allocateFirstSurplus: context.budget != nil
+                ),
+                problem.minimumBudget(firstOverrides: overrides, firstSkippedGoalIDs: skipped)
+            )
+        }
+        let entered = MoneyQuantizer.normalize(
+            ProtectedMonthlyBudget.decimal(context.budget ?? 0), currency: context.currency, mode: .halfUp
+        )
+        let result = protectedSnapshot(
+            request: UUID(), enteredBudget: entered, schedule: schedule, minimum: minimum,
+            goals: goals, remaining: remaining.remainingByGoal, rateState: rates,
+            month: context.month, paymentDay: context.paymentDay
+        )
+        guard let plan = result.plan else { throw lastError ?? MonthlyPlanningError.calculationFailed("The draft is not feasible.") }
+        return plan
+    }
+
+    private func solveProtectedBudget<Result: Sendable>(
+        _ calculation: @escaping @Sendable () -> Result
+    ) async throws -> Result {
+        try Task.checkCancellation()
+        let task = Task.detached(priority: .userInitiated, operation: calculation)
+        return try await withTaskCancellationHandler {
+            let result = await task.value
+            try Task.checkCancellation()
+            return result
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func protectedSnapshot(
+        request: UUID, enteredBudget: MoneyAmount, schedule: ProtectedMonthlyBudget.Schedule, minimum: Decimal?,
+        goals: [Goal], remaining: [UUID: Double], rateState: RateSnapshotState, month: String, paymentDay: Int
+    ) -> BudgetComputationResult {
+        let currency = enteredBudget.currency
+        let minimumAmount = MoneyQuantizer.normalize(minimum ?? 0, currency: currency, mode: .up)
+        let shortfall = MoneyQuantizer.normalize(
+            max(0, (minimum ?? enteredBudget.value) - enteredBudget.value), currency: currency, mode: .up
+        )
+        let goalByID = Dictionary(uniqueKeysWithValues: goals.map { ($0.id, $0) })
+        let conflict = schedule.conflict
+        let failedGoals = (conflict?.goalIDs ?? []).compactMap { id in
+            goalByID[id].map { goal in
+                InfeasibleGoal(
+                    id: UUID(), goalId: id, goalName: goal.name, deadline: conflict?.date ?? goal.deadline,
+                    requiredMonthly: enteredBudget.doubleValue + shortfall.doubleValue, shortfall: shortfall.doubleValue,
+                    currency: currency
+                )
+            }
+        }
+        let plan: BudgetCalculatorPlan?
+        let conflictDescription: String?
+        if conflict == nil, minimum != nil {
+            let context = ProtectedPlanningContext(
+                month: month, budget: enteredBudget.doubleValue, currency: currency,
+                paymentDay: paymentDay, goalIDs: goals.map(\.id)
+            )
+            var totals: [UUID: Double] = [:]
+            let payments = schedule.payments.enumerated().map { index, payment in
+                ScheduledPayment(
+                    paymentDate: payment.date, paymentNumber: index + 1,
+                    contributions: payment.lines.compactMap { row in
+                        guard let goal = goalByID[row.id] else { return nil }
+                        let amount = NSDecimalNumber(decimal: row.cost).doubleValue
+                        let previous = totals[row.id, default: 0]
+                        totals[row.id] = previous + amount
+                        return GoalContribution(
+                            goalId: row.id, goalName: goal.name, amount: amount,
+                            isGoalStart: previous == 0 && amount > 0,
+                            isGoalComplete: row.remainingAfterPayment == 0 && amount > 0,
+                            runningTotal: previous + amount,
+                            amountInGoalCurrency: NSDecimalNumber(decimal: row.total).doubleValue,
+                            protectedMinimum: row.minimum.map { NSDecimalNumber(decimal: $0).doubleValue },
+                            creditedInGoalCurrency: NSDecimalNumber(decimal: row.credit).doubleValue
+                        )
+                    }
+                )
+            }
+            plan = BudgetCalculatorPlan(
+                monthlyBudget: enteredBudget.doubleValue, currency: currency, schedule: payments, isLeveled: true,
+                minimumRequired: minimumAmount.doubleValue, goalRemainingById: remaining,
+                rateSnapshotId: rateState.snapshotId ?? deterministicRateSnapshotId(
+                    goalsSignature: BudgetSnapshotIdentity.goalsSignature(goals: goals, skippedGoalIds: []),
+                    currency: currency
+                ), rateSnapshotTimestamp: rateState.lastUpdated,
+                sourceStateSignature: BudgetSnapshotIdentity.sourceStateSignature(goals: goals, remainingByGoal: remaining),
+                protectedPlanningContext: context
+            )
+            conflictDescription = nil
+            lastError = nil
+        } else {
+            plan = nil
+            let month = conflict.map { PlanningMonthContract.storageLabel(for: $0.date) } ?? month
+            let names = failedGoals.map(\.goalName).joined(separator: ", ")
+            let affected = names.isEmpty ? "This plan" : names
+            let reason = shortfall.value > 0
+                ? "This plan needs \(currency) \(minimumAmount.value) per month and is short by \(currency) \(shortfall.value). A trial allocation exceeded the budget in \(month) for \(affected)."
+                : "In \(month), \(affected) cannot meet the deadlines with these payment dates and amounts."
+            conflictDescription = reason
+            lastError = MonthlyPlanningError.calculationFailed(reason)
+        }
+        return BudgetComputationResult(
+            requestId: request, enteredBudgetCanonical: enteredBudget, minimumRequiredCanonical: minimumAmount,
+            shortfallCanonical: shortfall, isFeasible: plan != nil, plan: plan,
+            timeline: plan.map { buildTimelineBlocks(from: $0, goals: goals) } ?? [],
+            rateSnapshotTimestamp: rateState.lastUpdated, rateSnapshotId: plan?.rateSnapshotId ?? rateState.snapshotId,
+            state: plan == nil ? .blockedInfeasible : .readyFeasible,
+            infeasibleGoals: failedGoals, suggestions: [], affectedCurrencies: [],
+            protectedConflictDescription: conflictDescription
         )
     }
 

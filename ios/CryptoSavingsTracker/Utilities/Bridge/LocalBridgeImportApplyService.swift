@@ -76,6 +76,7 @@ final class UserDefaultsBridgeImportReceiptStore: BridgeImportReceiptStoring {
 
 enum LocalBridgeImportApplyError: LocalizedError {
     case runtimeNotCloudKitPrimary
+    case protectedPlanningUnavailable
     case trustedDeviceRequired
     case trustedDeviceRevoked
     case packageNotApproved
@@ -90,6 +91,8 @@ enum LocalBridgeImportApplyError: LocalizedError {
         switch self {
         case .runtimeNotCloudKitPrimary:
             return "Local Bridge import apply is available only after CloudKit becomes the active authoritative runtime."
+        case .protectedPlanningUnavailable:
+            return "Protected monthly plans cannot be imported into this iCloud store."
         case .trustedDeviceRequired:
             return "Bridge import apply requires an active trusted device."
         case .trustedDeviceRevoked:
@@ -162,6 +165,10 @@ final class LocalBridgeImportApplyService {
         guard persistenceController.activeMode == .cloudKitPrimary || persistenceController.activeMode == .cloudRollbackBlocked else {
             throw LocalBridgeImportApplyError.runtimeNotCloudKitPrimary
         }
+        if package.snapshotEnvelope.manifest.snapshotSchemaVersion >= BridgeCapabilityManifest.protectedPlanningSchemaVersion,
+           !ProtectedMonthlyMinimumAvailability.canEnable(in: persistenceController.activeMainContext) {
+            throw LocalBridgeImportApplyError.protectedPlanningUnavailable
+        }
 
         return try applyReviewedPackage(
             package,
@@ -187,7 +194,7 @@ final class LocalBridgeImportApplyService {
             throw LocalBridgeImportApplyError.packageNotApproved
         }
 
-        let schemaShapeIssues = schemaSpecificPackageShapeIssues(package.snapshotEnvelope)
+        let schemaShapeIssues = package.snapshotEnvelope.schemaShapeIssues
         if !schemaShapeIssues.isEmpty {
             throw LocalBridgeImportApplyError.malformedPackage(schemaShapeIssues)
         }
@@ -360,7 +367,12 @@ final class LocalBridgeImportApplyService {
                     isProtected: snapshot.isProtected,
                     isSkipped: snapshot.isSkipped,
                     createdDate: snapshot.createdDate,
-                    lastModifiedDate: snapshot.lastModifiedDate
+                    lastModifiedDate: snapshot.lastModifiedDate,
+                    protectedMonthlyMinimum: snapshot.protectedMonthlyMinimum,
+                    protectedMonthContribution: snapshot.protectedMonthContribution,
+                    isBudgetCalculatedZero: snapshot.isBudgetCalculatedZero,
+                    protectedPlanningContextData: snapshot.protectedPlanningContextData,
+                    budgetSuggestedAmount: snapshot.budgetSuggestedAmount
                 )
             )
         })
@@ -618,7 +630,7 @@ final class LocalBridgeImportApplyService {
     }
 
     private func validatePackageShape(_ envelope: SnapshotEnvelope) throws {
-        var issues = schemaSpecificPackageShapeIssues(envelope)
+        var issues = envelope.schemaShapeIssues
 
         issues.append(contentsOf: duplicateIDIssues(for: envelope.goals, entityName: "Goal", id: \.id))
         issues.append(contentsOf: duplicateIDIssues(for: envelope.assets, entityName: "Asset", id: \.id))
@@ -757,14 +769,6 @@ final class LocalBridgeImportApplyService {
         }
     }
 
-    private func schemaSpecificPackageShapeIssues(_ envelope: SnapshotEnvelope) -> [String] {
-        guard envelope.manifest.snapshotSchemaVersion == 1,
-              envelope.goals.contains(where: { $0.completionSnapshotData != nil }) else {
-            return []
-        }
-        return ["Snapshot schema v1 cannot contain a goal completion snapshot payload."]
-    }
-
     private func makeApplyPlan(
         for envelope: SnapshotEnvelope,
         using indexes: BridgeAuthoritativeIndexes,
@@ -777,6 +781,8 @@ final class LocalBridgeImportApplyService {
         var completedExecutionsByIncomingID: [UUID: CompletedExecution] = [:]
         var executionSnapshotsByIncomingID: [UUID: ExecutionSnapshot] = [:]
         var completionEventsByIncomingID: [UUID: CompletionEvent] = [:]
+        let supportsProtectedPlanning = envelope.manifest.snapshotSchemaVersion
+            >= BridgeCapabilityManifest.protectedPlanningSchemaVersion
 
         var keptGoalIDs = Set<UUID>()
         var keptAssetIDs = Set<UUID>()
@@ -835,6 +841,9 @@ final class LocalBridgeImportApplyService {
             goal.goalDescription = snapshot.goalDescription
             goal.link = snapshot.link
             goal.completionSnapshotData = snapshot.completionSnapshotData
+            if supportsProtectedPlanning {
+                goal.protectsMonthlyMinimum = snapshot.protectsMonthlyMinimum == true
+            }
 
             goalsByIncomingID[snapshot.id] = goal
             keptGoalIDs.insert(goal.id)
@@ -1000,6 +1009,13 @@ final class LocalBridgeImportApplyService {
             plan.customAmount = snapshot.customAmount
             plan.isProtected = snapshot.isProtected
             plan.isSkipped = snapshot.isSkipped
+            if supportsProtectedPlanning {
+                plan.protectedMonthlyMinimum = snapshot.protectedMonthlyMinimum
+                plan.protectedMonthContribution = snapshot.protectedMonthContribution
+                plan.isBudgetCalculatedZero = snapshot.isBudgetCalculatedZero == true
+                plan.protectedPlanningContextData = snapshot.protectedPlanningContextData
+                plan.budgetSuggestedAmount = snapshot.budgetSuggestedAmount
+            }
             plan.createdDate = snapshot.createdDate
             plan.lastModifiedDate = snapshot.lastModifiedDate
 
@@ -1663,7 +1679,12 @@ private func deleted(_ snapshot: BridgeMonthlyPlanSnapshot) -> BridgeMonthlyPlan
         isProtected: snapshot.isProtected,
         isSkipped: snapshot.isSkipped,
         createdDate: snapshot.createdDate,
-        lastModifiedDate: snapshot.lastModifiedDate
+        lastModifiedDate: snapshot.lastModifiedDate,
+        protectedMonthlyMinimum: snapshot.protectedMonthlyMinimum,
+        protectedMonthContribution: snapshot.protectedMonthContribution,
+        isBudgetCalculatedZero: snapshot.isBudgetCalculatedZero,
+        protectedPlanningContextData: snapshot.protectedPlanningContextData,
+        budgetSuggestedAmount: snapshot.budgetSuggestedAmount
     )
 }
 

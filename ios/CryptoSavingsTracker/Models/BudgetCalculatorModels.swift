@@ -16,6 +16,9 @@ struct GoalContribution: Identifiable, Codable, Equatable {
     let goalId: UUID
     let goalName: String
     let amount: Double
+    let amountInGoalCurrency: Double?
+    let protectedMinimum: Double?
+    let creditedInGoalCurrency: Double?
     let isGoalStart: Bool
     let isGoalComplete: Bool
     let runningTotal: Double
@@ -27,12 +30,18 @@ struct GoalContribution: Identifiable, Codable, Equatable {
         amount: Double,
         isGoalStart: Bool = false,
         isGoalComplete: Bool = false,
-        runningTotal: Double
+        runningTotal: Double,
+        amountInGoalCurrency: Double? = nil,
+        protectedMinimum: Double? = nil,
+        creditedInGoalCurrency: Double? = nil
     ) {
         self.id = id
         self.goalId = goalId
         self.goalName = goalName
         self.amount = amount
+        self.amountInGoalCurrency = amountInGoalCurrency
+        self.protectedMinimum = protectedMinimum
+        self.creditedInGoalCurrency = creditedInGoalCurrency
         self.isGoalStart = isGoalStart
         self.isGoalComplete = isGoalComplete
         self.runningTotal = runningTotal
@@ -95,6 +104,7 @@ struct BudgetCalculatorPlan: Identifiable, Codable, Equatable {
     let rateSnapshotTimestamp: Date?
     let applicationRatesByPair: [String: Double]
     let sourceStateSignature: String?
+    let protectedPlanningContext: ProtectedPlanningContext?
 
     /// Total amount across all scheduled payments
     var totalAmount: Double {
@@ -128,7 +138,8 @@ struct BudgetCalculatorPlan: Identifiable, Codable, Equatable {
         rateSnapshotId: String? = nil,
         rateSnapshotTimestamp: Date? = nil,
         applicationRatesByPair: [String: Double] = [:],
-        sourceStateSignature: String? = nil
+        sourceStateSignature: String? = nil,
+        protectedPlanningContext: ProtectedPlanningContext? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -142,6 +153,7 @@ struct BudgetCalculatorPlan: Identifiable, Codable, Equatable {
         self.rateSnapshotTimestamp = rateSnapshotTimestamp
         self.applicationRatesByPair = applicationRatesByPair
         self.sourceStateSignature = sourceStateSignature
+        self.protectedPlanningContext = protectedPlanningContext
     }
 }
 
@@ -409,4 +421,5 @@ struct BudgetComputationResult: Equatable {
     let infeasibleGoals: [InfeasibleGoal]
     let suggestions: [FeasibilitySuggestion]
     let affectedCurrencies: [String]
+    var protectedConflictDescription: String? = nil
 }

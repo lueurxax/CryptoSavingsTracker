@@ -186,7 +186,21 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
             return results.compactMap { $0 }
         }
 
+        let newlyFinishedGoalIDs = Set(
+            pending.filter { $0.plan.origin == .newCompletion }.map { $0.goal.id }
+        )
+        let departure: ExecutionTrackingService.StagedGoalDeparture?
+        if !newlyFinishedGoalIDs.isEmpty,
+           let record = try executionTrackingService.getActiveRecord() {
+            departure = try await executionTrackingService.prepareGoalDeparture(
+                from: record, goalIDs: newlyFinishedGoalIDs, at: timestamp
+            )
+        } else {
+            departure = nil
+        }
+
         do {
+            try departure?.apply()
             for settlement in pending {
                 settlement.goal.completionSnapshotData = settlement.snapshotData
                 try applyAllocationMutations(settlement, at: timestamp)

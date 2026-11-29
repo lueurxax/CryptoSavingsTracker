@@ -175,6 +175,7 @@ final class MonthlyPlanService {
                 plan.stateRawValue == "draft" && plan.monthLabel < targetMonthLabel
             }
             let stalePlans = try self.modelContext.fetch(FetchDescriptor<MonthlyPlan>(predicate: predicate))
+                .filter { $0.protectedPlanningContextData == nil }
             guard !stalePlans.isEmpty else { return false }
             let activeGoalIDs = try self.fetchActiveGoalIDs()
 
@@ -280,6 +281,52 @@ final class MonthlyPlanService {
     }
 
     // MARK: - Plan Calculation (Asset-Only - CORRECT)
+
+    func refreshProtectedDraft(monthLabel: String, plans: [MonthlyPlan], goals: [Goal]) async throws {
+        let hasProtectedGoal = goals.contains(where: \.protectsMonthlyMinimum)
+        guard plans.allSatisfy({ $0.state == .draft }), !plans.isEmpty,
+              hasProtectedGoal || plans.contains(where: { $0.protectedPlanningContextData != nil }) else { return }
+        let prepared: (BudgetCalculatorPlan, ProtectedPlanningContext)?
+        if hasProtectedGoal {
+            if plans.allSatisfy({ $0.protectedPlanningContextData == nil }) {
+                let settings = MonthlyPlanningSettings.shared
+                let context = ProtectedPlanningContext(
+                    month: monthLabel, budget: settings.monthlyBudget, currency: settings.budgetCurrency,
+                    paymentDay: settings.paymentDay, goalIDs: goals.map(\.id)
+                )
+                let data = try context.encoded()
+                let snapshots = plans.map(MonthlyPlanMutationSnapshot.init)
+                try PersistenceOperationTransaction.perform(
+                    in: modelContext, saveChanges: saveChanges, allowingPreexistingChangesTo: plans,
+                    restoreTouchedState: { snapshots.forEach { $0.restore() } }
+                ) {
+                    for plan in plans { plan.protectedPlanningContextData = data }
+                }
+            }
+            prepared = try await ProtectedPlanStartValidation.prepare(
+                monthLabel: monthLabel, plans: plans, goals: goals, modelContext: modelContext
+            )
+        } else {
+            prepared = nil
+        }
+        let snapshots = plans.map(MonthlyPlanMutationSnapshot.init)
+        try PersistenceOperationTransaction.perform(
+            in: modelContext, saveChanges: saveChanges, allowingPreexistingChangesTo: plans,
+            restoreTouchedState: { snapshots.forEach { $0.restore() } }
+        ) {
+            if let (draft, context) = prepared {
+                try ProtectedPlanStartValidation.apply(draft: draft, to: plans, context: context)
+            } else {
+                for plan in plans {
+                    plan.protectedPlanningContextData = nil
+                    plan.protectedMonthlyMinimum = nil
+                    plan.protectedMonthContribution = nil
+                    plan.isBudgetCalculatedZero = false
+                    plan.budgetSuggestedAmount = nil
+                }
+            }
+        }
+    }
 
     /// Calculate monthly requirement using ASSET-ONLY totals (no double-counting)
     /// Contributions are tracked separately for monthly plan fulfillment
@@ -625,6 +672,10 @@ final class MonthlyPlanService {
             do {
                 // Categorize and update plans using one canonical persisted state.
                 for plan in plans {
+                        if plan.protectedMonthlyMinimum != nil {
+                            plan.isSkipped = false
+                            continue
+                        }
                     if skippedGoalIds.contains(plan.goalId) {
                         plan.isSkipped = true
                         plan.isProtected = false
@@ -859,6 +910,11 @@ private struct MonthlyPlanMutationSnapshot {
     let isProtected: Bool
     let isSkipped: Bool
     let lastModifiedDate: Date
+    let budgetSuggestedAmount: Double?
+    let protectedMonthlyMinimum: Double?
+    let protectedMonthContribution: Double?
+    let isBudgetCalculatedZero: Bool
+    let protectedPlanningContextData: Data?
 
     var models: [any PersistentModel] {
         var models: [any PersistentModel] = [plan]
@@ -886,6 +942,11 @@ private struct MonthlyPlanMutationSnapshot {
         self.isProtected = plan.isProtected
         self.isSkipped = plan.isSkipped
         self.lastModifiedDate = plan.lastModifiedDate
+        budgetSuggestedAmount = plan.budgetSuggestedAmount
+        protectedMonthlyMinimum = plan.protectedMonthlyMinimum
+        protectedMonthContribution = plan.protectedMonthContribution
+        isBudgetCalculatedZero = plan.isBudgetCalculatedZero
+        protectedPlanningContextData = plan.protectedPlanningContextData
     }
 
     func restore() {
@@ -902,6 +963,11 @@ private struct MonthlyPlanMutationSnapshot {
         plan.isProtected = isProtected
         plan.isSkipped = isSkipped
         plan.lastModifiedDate = lastModifiedDate
+        plan.budgetSuggestedAmount = budgetSuggestedAmount
+        plan.protectedMonthlyMinimum = protectedMonthlyMinimum
+        plan.protectedMonthContribution = protectedMonthContribution
+        plan.isBudgetCalculatedZero = isBudgetCalculatedZero
+        plan.protectedPlanningContextData = protectedPlanningContextData
     }
 
     func restore(in modelContext: ModelContext) {

@@ -81,6 +81,61 @@ struct GoalEditInputTests {
         #expect(saved.targetAmount == 2400)
     }
 
+    @Test("Editing the monthly minimum protects the goal only after saving")
+    func protectedMinimumEditTakesEffectOnlyAfterSave() async throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let goal = Goal(name: "Trip", currency: "EUR", targetAmount: 2400,
+                        deadline: Date().addingTimeInterval(86_400 * 30))
+        context.insert(goal)
+        try context.save()
+        var failNextSave = true
+        let service = GoalMutationService(
+            modelContext: context,
+            accessGuard: OwnerGuard(),
+            saveChanges: {
+                if failNextSave {
+                    failNextSave = false
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                try context.save()
+            }
+        )
+        let editor = GoalEditViewModel(goal: goal, modelContext: context, goalMutationService: service)
+
+        #expect(!editor.protectsMonthlyMinimum)
+        editor.setProtectsMonthlyMinimum(true)
+        #expect(editor.isDirty)
+        #expect(!goal.protectsMonthlyMinimum)
+        editor.cancel()
+        #expect(!editor.protectsMonthlyMinimum)
+        #expect(!editor.isDirty)
+
+        editor.setProtectsMonthlyMinimum(true)
+        await #expect(throws: PersistenceMutationError.self) {
+            try await editor.save()
+        }
+        #expect(editor.protectsMonthlyMinimum)
+        #expect(!goal.protectsMonthlyMinimum)
+
+        try await editor.save()
+
+        let freshContext = ModelContext(container)
+        let savedGoal = try #require(freshContext.fetch(FetchDescriptor<Goal>()).first)
+        #expect(savedGoal.protectsMonthlyMinimum)
+
+        let freshService = GoalMutationService(modelContext: freshContext, accessGuard: OwnerGuard())
+        let reopenedEditor = GoalEditViewModel(goal: savedGoal, modelContext: freshContext,
+                                               goalMutationService: freshService)
+        #expect(reopenedEditor.protectsMonthlyMinimum)
+        reopenedEditor.setProtectsMonthlyMinimum(false)
+        try await reopenedEditor.save()
+
+        let finalContext = ModelContext(container)
+        let finalGoal = try #require(finalContext.fetch(FetchDescriptor<Goal>()).first)
+        #expect(!finalGoal.protectsMonthlyMinimum)
+    }
+
     @Test("A monthly plan locks currency while allowing amount edits")
     func plannedGoalCurrencyLock() throws {
         let container = try makeContainer()

@@ -46,13 +46,65 @@ final class ExecutionProgressCalculator {
     func derivedEvents(for record: MonthlyExecutionRecord, end: Date) throws -> [DerivedEvent] {
         guard let startedAt = record.startedAt else { return [] }
 
+        let snapshots = record.snapshot?.goalSnapshots ?? []
+        let firstTrackedInstant: Date
+        if snapshots.contains(where: { $0.preStartContributions != nil }) {
+            let monthStart = try PlanningMonthContract.startDate(for: record.monthLabel)
+            firstTrackedInstant = max(startedAt, monthStart)
+        } else {
+            firstTrackedInstant = startedAt
+        }
         let trackedGoalIds = Set(record.goalIds)
         guard !trackedGoalIds.isEmpty else { return [] }
 
         let goals = try modelContext.fetch(FetchDescriptor<Goal>()).filter {
             trackedGoalIds.contains($0.id) && $0.lifecycleStatus == .active
         }
-        let goalCurrencyById = Dictionary(uniqueKeysWithValues: goals.map { ($0.id, $0.currency) })
+        guard !goals.isEmpty else { return [] }
+        var currencies = Dictionary(uniqueKeysWithValues: goals.map { ($0.id, $0.currency) })
+        let departed = snapshots.filter { $0.contributionsAtGoalDeparture != nil }
+        for goal in departed {
+            currencies[goal.goalId] = goal.currency
+        }
+        let departedIDs = Set(departed.map(\.goalId))
+        return try derivedEvents(currencies: currencies, start: firstTrackedInstant, end: end)
+            .filter { !departedIDs.contains($0.goalId) }
+    }
+
+    func contributionTotalsInGoalCurrency(
+        for goals: [Goal], monthLabel: String, through end: Date
+    ) async throws -> [UUID: Double] {
+        let events = try planningMonthEvents(for: goals, monthLabel: monthLabel, end: end)
+        return try await contributionTotalsInGoalCurrency(for: events)
+    }
+
+    func contributionsBeforeStart(
+        for goals: [Goal], monthLabel: String, startedAt: Date
+    ) async throws -> [UUID: [CompletedExecutionContributionSnapshot]] {
+        // The existing execution window includes transactions at startedAt.
+        let end = Date(timeIntervalSinceReferenceDate: startedAt.timeIntervalSinceReferenceDate.nextDown)
+        let events = try planningMonthEvents(for: goals, monthLabel: monthLabel, end: end)
+        let (_, contributions) = try await contributionSnapshots(for: events)
+        return Dictionary(grouping: contributions, by: \.goalId)
+    }
+
+    private func planningMonthEvents(
+        for goals: [Goal], monthLabel: String, end: Date
+    ) throws -> [DerivedEvent] {
+        let start = try PlanningMonthContract.startDate(for: monthLabel)
+        let next = try PlanningMonthContract.startDate(for: PlanningMonthContract.nextLabel(after: monthLabel))
+        let monthEnd = Date(timeIntervalSinceReferenceDate: next.timeIntervalSinceReferenceDate.nextDown)
+        let currencies = Dictionary(goals.filter { $0.lifecycleStatus == .active }.map {
+            ($0.id, $0.currency)
+        }, uniquingKeysWith: { first, _ in first })
+        return try derivedEvents(currencies: currencies, start: start, end: min(end, monthEnd))
+    }
+
+    private func derivedEvents(
+        currencies goalCurrencyById: [UUID: String], start startedAt: Date, end: Date
+    ) throws -> [DerivedEvent] {
+        let trackedGoalIds = Set(goalCurrencyById.keys)
+        guard !trackedGoalIds.isEmpty, end >= startedAt else { return [] }
 
         let assets = try modelContext.fetch(FetchDescriptor<Asset>())
         let cashFlow = CashFlowLedger.projected(in: modelContext)
@@ -242,6 +294,17 @@ final class ExecutionProgressCalculator {
 
     func contributionTotalsInGoalCurrency(for record: MonthlyExecutionRecord, end: Date) async throws -> [UUID: Double] {
         let events = try derivedEvents(for: record, end: end)
+        var totals = try await contributionTotalsInGoalCurrency(for: events)
+        for snapshot in record.snapshot?.goalSnapshots ?? [] {
+            let savedEvents = snapshot.contributionsAtGoalDeparture ?? snapshot.preStartContributions ?? []
+            for event in savedEvents {
+                totals[event.goalId, default: 0] += event.amountInGoalCurrency
+            }
+        }
+        return totals
+    }
+
+    private func contributionTotalsInGoalCurrency(for events: [DerivedEvent]) async throws -> [UUID: Double] {
         guard !events.isEmpty else { return [:] }
 
         // Net deltas per (goal, assetCurrency) in asset currency.
@@ -263,39 +326,7 @@ final class ExecutionProgressCalculator {
 
             for (assetCurrency, assetDelta) in byAssetCurrency {
                 guard abs(assetDelta) > contributionEpsilon(for: assetCurrency) else { continue }
-                if assetCurrency.uppercased() == goalCurrency.uppercased() {
-                    total += assetDelta
-                    continue
-                }
-                let key = "\(assetCurrency.uppercased())->\(goalCurrency.uppercased())"
-                let rate: Double
-                if let cached = rateCache[key] {
-                    rate = cached
-                } else {
-                    do {
-                        rate = try await exchangeRateService.fetchRate(
-                            from: assetCurrency,
-                            to: goalCurrency
-                        )
-                    } catch {
-                        AppLog.warning(
-                            "Exchange rate failed for \(key) during execution calculation: \(error)",
-                            category: .exchangeRate
-                        )
-                        throw CalculationError.exchangeRateUnavailable(
-                            from: assetCurrency,
-                            to: goalCurrency
-                        )
-                    }
-                    guard rate.isFinite, rate > 0 else {
-                        throw CalculationError.exchangeRateUnavailable(
-                            from: assetCurrency,
-                            to: goalCurrency
-                        )
-                    }
-                    rateCache[key] = rate
-                }
-
+                let rate = try await conversionRate(from: assetCurrency, to: goalCurrency, cache: &rateCache)
                 total += assetDelta * rate
             }
 
@@ -303,6 +334,48 @@ final class ExecutionProgressCalculator {
         }
 
         return totals
+    }
+
+    func contributionSnapshots(
+        for events: [DerivedEvent]
+    ) async throws -> ([String: Double], [CompletedExecutionContributionSnapshot]) {
+        var rates: [String: Double] = [:]
+        var snapshots: [CompletedExecutionContributionSnapshot] = []
+        snapshots.reserveCapacity(events.count)
+
+        for event in events {
+            let rate = try await conversionRate(from: event.assetCurrency, to: event.goalCurrency, cache: &rates)
+            snapshots.append(CompletedExecutionContributionSnapshot(
+                timestamp: event.timestamp,
+                source: event.source,
+                assetId: event.assetId,
+                assetCurrency: event.assetCurrency,
+                goalId: event.goalId,
+                goalCurrency: event.goalCurrency,
+                assetAmount: event.assetDelta,
+                amountInGoalCurrency: event.assetDelta * rate,
+                exchangeRateUsed: rate
+            ))
+        }
+        return (rates, snapshots)
+    }
+
+    private func conversionRate(from: String, to: String, cache: inout [String: Double]) async throws -> Double {
+        guard from.uppercased() != to.uppercased() else { return 1 }
+        let key = "\(from.uppercased())->\(to.uppercased())"
+        if let cached = cache[key] { return cached }
+        let fetchedRate: Double
+        do {
+            fetchedRate = try await exchangeRateService.fetchRate(from: from, to: to)
+        } catch {
+            AppLog.warning("Exchange rate failed for \(key) during execution calculation: \(error)", category: .exchangeRate)
+            throw CalculationError.exchangeRateUnavailable(from: from, to: to)
+        }
+        guard fetchedRate.isFinite, fetchedRate > 0 else {
+            throw CalculationError.exchangeRateUnavailable(from: from, to: to)
+        }
+        cache[key] = fetchedRate
+        return fetchedRate
     }
 
     private func contributionEpsilon(for currency: String) -> Double {

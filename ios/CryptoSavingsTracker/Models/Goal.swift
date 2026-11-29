@@ -43,6 +43,7 @@ final class Goal {
     var targetAmount: Double = 0.0
     var deadline: Date = Date()
     var startDate: Date = Date()
+    var protectsMonthlyMinimum: Bool = false
     
     // Lifecycle and modification tracking
     var lifecycleStatusRawValue: String = GoalLifecycleStatus.active.rawValue

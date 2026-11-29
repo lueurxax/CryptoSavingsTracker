@@ -33,6 +33,11 @@ final class MonthlyPlan {
     // MARK: - User Preferences
     var flexStateRawValue: String = "flexible"
     var customAmount: Double? // User override amount
+    var budgetSuggestedAmount: Double?
+    var protectedMonthlyMinimum: Double?
+    var protectedMonthContribution: Double?
+    var isBudgetCalculatedZero: Bool = false
+    var protectedPlanningContextData: Data?
     var isProtected: Bool = false // Protected from flex adjustments
     var isSkipped: Bool = false // Temporarily skip this month
 
@@ -79,9 +84,9 @@ final class MonthlyPlan {
     /// Effective amount considering user preferences
     var effectiveAmount: Double {
         if isSkipped {
-            return 0
+            return protectedPlanningContextData == nil ? 0 : protectedMonthContribution ?? 0
         }
-        return customAmount ?? requiredMonthly
+        return customAmount ?? budgetSuggestedAmount ?? requiredMonthly
     }
     
     /// Whether this plan needs recalculation

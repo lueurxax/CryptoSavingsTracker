@@ -95,6 +95,8 @@ struct CompactGoalRequirementRow: View {
                 }
             }
 
+            ProtectedMinimumSummary(requirement: requirement)
+
             ProgressView(value: min(max(requirement.progress, 0), 1))
                 .tint(statusColor)
                 .accessibilityHidden(true)
@@ -132,6 +134,7 @@ struct CompactGoalRequirementRow: View {
                 goalName: requirement.goalName,
                 currency: requirement.currency,
                 requiredAmount: requirement.requiredMonthly,
+                monthlyMinimum: requirement.protectedMonthlyMinimum,
                 currentCustomAmount: adjustedAmount,
                 onSave: { amount in
                     onSetCustomAmount?(amount)
@@ -178,7 +181,7 @@ struct CompactGoalRequirementRow: View {
 
     private var amountSummary: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Monthly amount")
+            Text(requirement.protectedMonthlyMinimum == nil ? "Monthly amount" : "Monthly plan")
                 .font(.caption)
                 .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
@@ -255,6 +258,9 @@ struct CompactGoalRequirementRow: View {
     }
 
     private func formatAmount(_ amount: Double, currency: String) -> String {
+        if requirement.protectedMonthlyMinimum != nil {
+            return ProtectedMinimumSummary.formattedAmount(amount, currency: currency)
+        }
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencyCode = currency
@@ -339,6 +345,9 @@ private struct GoalActionsSheet: View {
     }
 
     private func formatAmount(_ amount: Double, currency: String) -> String {
+        if requirement.protectedMonthlyMinimum != nil {
+            return ProtectedMinimumSummary.formattedAmount(amount, currency: currency)
+        }
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencyCode = currency

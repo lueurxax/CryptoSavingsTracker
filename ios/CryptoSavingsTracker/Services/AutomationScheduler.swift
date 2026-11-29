@@ -47,7 +47,7 @@ final class AutomationScheduler {
         let monthLabel = MonthlyExecutionRecord.monthLabel(from: timestamp)
         let day = calendar.component(.day, from: timestamp)
         if day == 1 && settings.autoStartEnabled {
-            try attemptAutoStart(monthLabel: monthLabel)
+            try await attemptAutoStart(monthLabel: monthLabel)
         }
         if day == calendar.range(of: .day, in: .month, for: timestamp)?.last,
            settings.autoCompleteEnabled {
@@ -76,7 +76,7 @@ final class AutomationScheduler {
 
     // MARK: - Private Methods - Auto Start
 
-    private func attemptAutoStart(monthLabel: String) throws {
+    private func attemptAutoStart(monthLabel: String) async throws {
         guard try executionTrackingService.getActiveRecord() == nil else { return }
 
         // Check if already started
@@ -101,7 +101,7 @@ final class AutomationScheduler {
         guard plans.contains(where: { goalIDs.contains($0.goalId) }) else { return }
 
         // Start tracking
-        let record = try executionTrackingService.startTracking(
+        let record = try await executionTrackingService.startValidatedTracking(
             for: monthLabel,
             from: plans,
             goals: goals

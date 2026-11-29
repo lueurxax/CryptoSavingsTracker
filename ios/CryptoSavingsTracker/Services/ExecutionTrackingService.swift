@@ -16,6 +16,7 @@ final class ExecutionTrackingService {
     private let saveChanges: () throws -> Void
     private let now: () -> Date
     private let undoWindowHours: @MainActor () -> Int
+    var protectedPlanValidator: (@MainActor (String, [MonthlyPlan], [Goal]) async throws -> Void)?
     private let makeCompletionEvent: (
         MonthlyExecutionRecord,
         Int,
@@ -166,6 +167,7 @@ final class ExecutionTrackingService {
         }
         if record.goalIds.isEmpty,
            let snapshot = record.snapshot,
+           snapshot.goalSnapshots.allSatisfy({ $0.contributionsAtGoalDeparture == nil }),
            let encoded = try? JSONEncoder().encode(
                canonicalActiveGoalIDs(
                    from: snapshot.goalSnapshots.map(\.goalId)
@@ -188,6 +190,73 @@ final class ExecutionTrackingService {
         from plans: [MonthlyPlan],
         goals: [Goal]
     ) throws -> MonthlyExecutionRecord {
+        guard !needsProtectedPlanValidation(plans: plans, goals: goals) else {
+            throw ExecutionError.protectedPlanValidationRequired
+        }
+        return try persistStart(for: monthLabel, from: plans, goals: goals, preStartContributions: nil, at: now())
+    }
+
+    func startValidatedTracking(
+        for monthLabel: String,
+        from plans: [MonthlyPlan],
+        goals: [Goal]
+    ) async throws -> MonthlyExecutionRecord {
+        guard needsProtectedPlanValidation(plans: plans, goals: goals) else {
+            return try startTracking(for: monthLabel, from: plans, goals: goals)
+        }
+
+        let startedAt = now()
+        let calculator = ExecutionProgressCalculator(modelContext: modelContext, exchangeRateService: exchangeRateService)
+        let preStartContributions = try await calculator.contributionsBeforeStart(
+            for: goals, monthLabel: monthLabel, startedAt: startedAt
+        )
+        let originalPlans = plans.map(ProtectedStartPlanState.init)
+        if let protectedPlanValidator {
+            try await protectedPlanValidator(monthLabel, plans, goals)
+        } else {
+            try await ProtectedPlanStartValidation.validate(
+                monthLabel: monthLabel, plans: plans, goals: goals, modelContext: modelContext, at: startedAt
+            )
+        }
+        do {
+            for plan in plans where plan.monthLabel == monthLabel {
+                guard let savedAmount = plan.protectedMonthContribution else { continue }
+                let recordedAmount = preStartContributions[plan.goalId, default: []]
+                    .reduce(0) { $0 + $1.amountInGoalCurrency }
+                guard savedAmount.isFinite, recordedAmount.isFinite else {
+                    throw ExecutionError.executionInputsChanged
+                }
+                let expected = MoneyQuantizer.normalize(Decimal(savedAmount), currency: plan.currency, mode: .halfUp)
+                let actual = MoneyQuantizer.normalize(
+                    Decimal(max(0, recordedAmount)), currency: plan.currency, mode: .halfUp
+                )
+                guard MoneyQuantizer.compare(expected, actual) == .orderedSame else {
+                    throw ExecutionError.executionInputsChanged
+                }
+            }
+            return try persistStart(
+                for: monthLabel, from: plans, goals: goals, preStartContributions: preStartContributions, at: startedAt
+            )
+        } catch {
+            originalPlans.forEach { $0.restore() }
+            throw error
+        }
+    }
+
+    private func needsProtectedPlanValidation(plans: [MonthlyPlan], goals: [Goal]) -> Bool {
+        goals.contains { $0.lifecycleStatus == .active && $0.protectsMonthlyMinimum }
+            || plans.contains { $0.protectedPlanningContextData != nil || $0.protectedMonthlyMinimum != nil
+                || $0.isBudgetCalculatedZero
+            }
+    }
+
+    private func persistStart(
+        for monthLabel: String,
+        from plans: [MonthlyPlan],
+        goals: [Goal],
+        preStartContributions: [UUID: [CompletedExecutionContributionSnapshot]]?,
+        at startDate: Date
+    ) throws -> MonthlyExecutionRecord {
         AppLog.info("Starting execution tracking for month: \(monthLabel)", category: .executionTracking)
         let suppliedGoalIDs = Set(goals.map(\.id))
         let activeGoalDescriptor = FetchDescriptor<Goal>(
@@ -195,9 +264,12 @@ final class ExecutionTrackingService {
                 goal.lifecycleStatusRawValue == "active"
             }
         )
-        let activeGoals = try modelContext.fetch(activeGoalDescriptor).filter {
-            suppliedGoalIDs.contains($0.id)
+        let durableGoals = try modelContext.fetch(activeGoalDescriptor)
+        if preStartContributions != nil,
+           Set(durableGoals.map(\.id)) != suppliedGoalIDs {
+            throw ExecutionError.executionInputsChanged
         }
+        let activeGoals = durableGoals.filter { suppliedGoalIDs.contains($0.id) }
         let activeGoalIDs = Set(activeGoals.map(\.id))
         let activePlans = plans.filter {
             $0.monthLabel == monthLabel && activeGoalIDs.contains($0.goalId)
@@ -207,7 +279,8 @@ final class ExecutionTrackingService {
         }
         guard activePlans.allSatisfy({
             $0.state == .draft
-                && ($0.isSkipped || $0.effectiveAmount > 0)
+                && ($0.isSkipped || $0.effectiveAmount > 0
+                    || (preStartContributions != nil && $0.isBudgetCalculatedZero && $0.effectiveAmount == 0))
         }) else {
             throw ExecutionError.invalidState
         }
@@ -219,7 +292,8 @@ final class ExecutionTrackingService {
 
         let executionSnapshot = try ExecutionSnapshot.create(
             from: activePlans,
-            goals: activeGoals
+            goals: activeGoals,
+            preStartContributions: preStartContributions
         )
         let existing = try getRecord(for: monthLabel)
         if let existing, existing.status == .closed {
@@ -232,7 +306,7 @@ final class ExecutionTrackingService {
         let recordState = existing.map(ExecutionRecordMutationSnapshot.init)
         let planStates = activePlans.map(ExecutionPlanMutationSnapshot.init)
         let oldSnapshot = existing?.snapshot
-        let startedAt = record.startedAt ?? now()
+        let startedAt = record.startedAt ?? startDate
         var insertedRecord = false
 
         let allowedModels: [any PersistentModel] =
@@ -381,7 +455,7 @@ final class ExecutionTrackingService {
             for: record
         )
         let canonicalGoalSnapshots = (record.snapshot?.goalSnapshots ?? []).filter {
-            canonicalGoalIDSet.contains($0.goalId)
+            canonicalGoalIDSet.contains($0.goalId) || $0.contributionsAtGoalDeparture != nil
         }
 
         // Derive every fallible financial input before mutating the record.
@@ -527,7 +601,8 @@ final class ExecutionTrackingService {
         guard record.canUndo else {
             throw ExecutionError.undoPeriodExpired
         }
-        guard record.status == .executing else {
+        guard record.status == .executing,
+              record.snapshot?.goalSnapshots.contains(where: { $0.contributionsAtGoalDeparture != nil }) != true else {
             throw ExecutionError.invalidState
         }
         let plans = try fetchPlans(
@@ -576,7 +651,9 @@ final class ExecutionTrackingService {
     func calculateProgress(for record: MonthlyExecutionRecord) async throws -> Double {
         let totals = try await getContributionTotals(for: record)
 
-        if record.status == .closed {
+        if record.status == .closed || record.snapshot?.goalSnapshots.contains(where: {
+            $0.preStartContributions != nil
+        }) == true {
             guard let snapshot = record.snapshot else { return 0 }
             return snapshot.overallCompletion(with: totals)
         }
@@ -645,66 +722,67 @@ final class ExecutionTrackingService {
         guard end >= startedAt else { return ([:], []) }
 
         let calculator = ExecutionProgressCalculator(modelContext: modelContext, exchangeRateService: exchangeRateService)
-        let events = try calculator.derivedEvents(for: record, end: end)
-        guard !events.isEmpty else { return ([:], []) }
-
-        var rateCache: [String: Double] = [:]
-        var snapshots: [CompletedExecutionContributionSnapshot] = []
-        snapshots.reserveCapacity(events.count)
-        let epsilon = 0.0000001
-
-        for event in events where
-            goalIDs.contains(event.goalId) && abs(event.assetDelta) > epsilon
-        {
-            let amountInGoalCurrency: Double
-            let rateUsed: Double
-
-            if event.assetCurrency.uppercased() == event.goalCurrency.uppercased() {
-                amountInGoalCurrency = event.assetDelta
-                rateUsed = 1
-            } else {
-                let key = "\(event.assetCurrency.uppercased())->\(event.goalCurrency.uppercased())"
-                if let cached = rateCache[key] {
-                    rateUsed = cached
-                } else {
-                    do {
-                        rateUsed = try await exchangeRateService.fetchRate(
-                            from: event.assetCurrency,
-                            to: event.goalCurrency
-                        )
-                    } catch {
-                        throw ExecutionProgressCalculator.CalculationError.exchangeRateUnavailable(
-                            from: event.assetCurrency,
-                            to: event.goalCurrency
-                        )
-                    }
-                    guard rateUsed.isFinite, rateUsed > 0 else {
-                        throw ExecutionProgressCalculator.CalculationError.exchangeRateUnavailable(
-                            from: event.assetCurrency,
-                            to: event.goalCurrency
-                        )
-                    }
-                    rateCache[key] = rateUsed
-                }
-                amountInGoalCurrency = event.assetDelta * rateUsed
+        let events = goalIDs.isEmpty
+            ? []
+            : try calculator.derivedEvents(for: record, end: end).filter { goalIDs.contains($0.goalId) }
+        var (rateCache, snapshots) = try await calculator.contributionSnapshots(for: events)
+        for goal in record.snapshot?.goalSnapshots ?? [] {
+            let savedContributions = goal.contributionsAtGoalDeparture
+                ?? (goalIDs.contains(goal.goalId) ? goal.preStartContributions : nil)
+                ?? []
+            snapshots.append(contentsOf: savedContributions)
+            for contribution in savedContributions where contribution.assetCurrency != contribution.goalCurrency {
+                let key = "\(contribution.assetCurrency.uppercased())->\(contribution.goalCurrency.uppercased())"
+                if rateCache[key] == nil { rateCache[key] = contribution.exchangeRateUsed }
             }
-
-            snapshots.append(
-                CompletedExecutionContributionSnapshot(
-                    timestamp: event.timestamp,
-                    source: event.source,
-                    assetId: event.assetId,
-                    assetCurrency: event.assetCurrency,
-                    goalId: event.goalId,
-                    goalCurrency: event.goalCurrency,
-                    assetAmount: event.assetDelta,
-                    amountInGoalCurrency: amountInGoalCurrency,
-                    exchangeRateUsed: rateUsed
-                )
-            )
         }
 
         return (rateCache, snapshots.sorted(by: { $0.timestamp < $1.timestamp }))
+    }
+
+    struct StagedGoalDeparture {
+        fileprivate let snapshot: ExecutionSnapshot
+        fileprivate let originalData: Data
+        fileprivate let originalTotal: Double
+        fileprivate let goals: [ExecutionGoalSnapshot]
+
+        func apply() throws {
+            guard snapshot.snapshotData == originalData else { throw ExecutionError.executionInputsChanged }
+            try snapshot.replaceGoalSnapshots(with: goals)
+        }
+
+        func restore() {
+            snapshot.snapshotData = originalData
+            snapshot.totalPlanned = originalTotal
+        }
+    }
+
+    func prepareGoalDeparture(
+        from record: MonthlyExecutionRecord,
+        goalIDs: Set<UUID>,
+        at timestamp: Date
+    ) async throws -> StagedGoalDeparture? {
+        guard let snapshot = record.snapshot else { return nil }
+        var goals = snapshot.goalSnapshots
+        let departingGoalIDs = Set(goals.filter {
+            goalIDs.contains($0.goalId) && $0.preStartContributions != nil
+                && $0.contributionsAtGoalDeparture == nil
+        }.map(\.goalId))
+        guard !departingGoalIDs.isEmpty else { return nil }
+        let fingerprint = try completionFinancialInputFingerprint(for: record)
+        let (_, contributions) = try await buildCompletedExecutionSnapshot(
+            for: record, goalIDs: departingGoalIDs, end: timestamp
+        )
+        guard try fingerprint == completionFinancialInputFingerprint(for: record) else {
+            throw ExecutionError.executionInputsChanged
+        }
+        let byGoal = Dictionary(grouping: contributions, by: \.goalId)
+        for index in goals.indices where departingGoalIDs.contains(goals[index].goalId) {
+            goals[index].contributionsAtGoalDeparture = byGoal[goals[index].goalId, default: []]
+        }
+        return StagedGoalDeparture(
+            snapshot: snapshot, originalData: snapshot.snapshotData, originalTotal: snapshot.totalPlanned, goals: goals
+        )
     }
 
     private func canonicalActiveGoalIDs(from candidateIDs: [UUID]) throws -> [UUID] {
@@ -742,7 +820,9 @@ final class ExecutionTrackingService {
     ) throws -> CompletionFinancialInputFingerprint {
         modelContext.processPendingChanges()
 
-        let trackedGoalIDs = Set(record.goalIds)
+        let trackedGoalIDs = Set(record.goalIds).union(
+            (record.snapshot?.goalSnapshots ?? []).filter { $0.contributionsAtGoalDeparture != nil }.map(\.goalId)
+        )
         let goals = try modelContext.fetch(FetchDescriptor<Goal>())
             .filter { trackedGoalIDs.contains($0.id) }
         let plans = try modelContext.fetch(FetchDescriptor<MonthlyPlan>())
@@ -1038,6 +1118,41 @@ private struct ExecutionRecordMutationSnapshot {
 }
 
 @MainActor
+private struct ProtectedStartPlanState {
+    let plan: MonthlyPlan
+    let budgetSuggestedAmount: Double?
+    let minimum: Double?
+    let credited: Double?
+    let isBudgetCalculatedZero: Bool
+    let isSkipped: Bool
+    let flexStateRawValue: String
+    let contract: Data?
+    let modifiedAt: Date
+
+    init(_ plan: MonthlyPlan) {
+        self.plan = plan
+        budgetSuggestedAmount = plan.budgetSuggestedAmount
+        minimum = plan.protectedMonthlyMinimum
+        credited = plan.protectedMonthContribution
+        isBudgetCalculatedZero = plan.isBudgetCalculatedZero
+        isSkipped = plan.isSkipped
+        flexStateRawValue = plan.flexStateRawValue
+        contract = plan.protectedPlanningContextData
+        modifiedAt = plan.lastModifiedDate
+    }
+
+    func restore() {
+        plan.budgetSuggestedAmount = budgetSuggestedAmount
+        plan.protectedMonthlyMinimum = minimum
+        plan.protectedMonthContribution = credited
+        plan.isBudgetCalculatedZero = isBudgetCalculatedZero
+        plan.isSkipped = isSkipped
+        plan.flexStateRawValue = flexStateRawValue
+        plan.protectedPlanningContextData = contract
+        plan.lastModifiedDate = modifiedAt
+    }
+}
+
 private struct ExecutionPlanMutationSnapshot {
     private let plan: MonthlyPlan
     private let stateRawValue: String
@@ -1103,6 +1218,7 @@ extension ExecutionTrackingService {
         case undoPeriodExpired
         case invalidState
         case executionInputsChanged
+        case protectedPlanValidationRequired
 
         var errorDescription: String? {
             switch self {
@@ -1115,7 +1231,9 @@ extension ExecutionTrackingService {
             case .invalidState:
                 return "Invalid state for this operation"
             case .executionInputsChanged:
-                return "Execution inputs changed while completion was being prepared. Review the active goals and retry."
+                return "Execution inputs changed during preparation. Review the active goals and retry."
+            case .protectedPlanValidationRequired:
+                return "Review the budget for this protected monthly plan before starting."
             }
         }
     }

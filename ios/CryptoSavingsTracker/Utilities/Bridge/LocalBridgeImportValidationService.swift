@@ -121,9 +121,12 @@ final class LocalBridgeImportValidationService {
             incomingSchema > capabilityManifest.maximumSupportedSnapshotSchemaVersion {
             blockingIssues.append("Snapshot schema v\(incomingSchema) is outside the supported range \(capabilityManifest.minimumSupportedSnapshotSchemaVersion)-\(capabilityManifest.maximumSupportedSnapshotSchemaVersion).")
         }
-        if incomingSchema == 1,
-           package.snapshotEnvelope.goals.contains(where: { $0.completionSnapshotData != nil }) {
-            blockingIssues.append("Snapshot schema v1 cannot contain a goal completion snapshot payload.")
+        blockingIssues.append(contentsOf: package.snapshotEnvelope.schemaShapeIssues)
+        if incomingSchema < BridgeCapabilityManifest.protectedPlanningSchemaVersion,
+           currentSnapshot.hasProtectedPlanningMetadata {
+            blockingIssues.append(
+                "Snapshot schema v\(incomingSchema) is outside the supported range for the current protected monthly plans."
+            )
         }
 
         blockingIssues.append(
@@ -368,7 +371,8 @@ final class LocalBridgeImportValidationService {
         existing: [BridgeGoalSnapshot]
     ) -> [BridgeImportConcreteDiffDTO] {
         makeConcreteDiffs(entityName: "Goal", incoming: incoming, existing: existing, id: \.id) { goal in
-            "\(goal.name) • \(goal.targetAmount.formatted()) \(goal.currency) • deadline \(isoTimestamp(goal.deadline)) • status \(goal.lifecycleStatusRawValue)"
+            let minimumMode = goal.protectsMonthlyMinimum == true ? " • monthly minimum on" : ""
+            return "\(goal.name) • \(goal.targetAmount.formatted()) \(goal.currency) • deadline \(isoTimestamp(goal.deadline)) • status \(goal.lifecycleStatusRawValue)\(minimumMode)"
         } title: { goal in
             "Goal \(goal.name)"
         }
@@ -404,7 +408,8 @@ final class LocalBridgeImportValidationService {
         existing: [BridgeMonthlyPlanSnapshot]
     ) -> [BridgeImportConcreteDiffDTO] {
         makeConcreteDiffs(entityName: "MonthlyPlan", incoming: incoming, existing: existing, id: \.id) { plan in
-            "goal \(plan.goalId.uuidString) • month \(plan.monthLabel) • required \(plan.requiredMonthly.formatted()) • remaining \(plan.remainingAmount.formatted()) • state \(plan.stateRawValue)"
+            let minimum = plan.protectedMonthlyMinimum.map { " • minimum \($0.formatted()) \(plan.currency)" } ?? ""
+            return "goal \(plan.goalId.uuidString) • month \(plan.monthLabel) • required \(plan.requiredMonthly.formatted()) • remaining \(plan.remainingAmount.formatted()) • state \(plan.stateRawValue)\(minimum)"
         } title: { plan in
             "Monthly Plan \(plan.monthLabel)"
         }

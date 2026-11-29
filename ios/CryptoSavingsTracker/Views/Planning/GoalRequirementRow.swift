@@ -63,6 +63,7 @@ struct GoalRequirementRow: View {
                 goalName: requirement.goalName,
                 currency: requirement.currency,
                 requiredAmount: requirement.requiredMonthly,
+                monthlyMinimum: requirement.protectedMonthlyMinimum,
                 currentCustomAmount: adjustedAmount,
                 onSave: { amount in
                     onSetCustomAmount?(amount)
@@ -105,7 +106,7 @@ struct GoalRequirementRow: View {
             }
 
             HStack(alignment: .top, spacing: 20) {
-                desktopMetric("Monthly") {
+                desktopMetric(requirement.protectedMonthlyMinimum == nil ? "Monthly" : "Monthly plan") {
                     amountDisplay
                     if showBudgetIndicator {
                         Text("From budget")
@@ -127,6 +128,8 @@ struct GoalRequirementRow: View {
                 }
             }
             .monospacedDigit()
+
+            ProtectedMinimumSummary(requirement: requirement)
 
             ProgressView(value: min(max(requirement.progress, 0), 1))
                 .controlSize(.mini)
@@ -178,7 +181,7 @@ struct GoalRequirementRow: View {
             HStack(alignment: .center, spacing: 16) {
                 // Monthly amount (primary info)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Monthly")
+                    Text(requirement.protectedMonthlyMinimum == nil ? "Monthly" : "Monthly plan")
                         .font(.caption2)
                         .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
 
@@ -223,6 +226,8 @@ struct GoalRequirementRow: View {
                 }
             }
 
+            ProtectedMinimumSummary(requirement: requirement)
+
             // Progress bar
             ProgressView(value: min(max(requirement.progress, 0), 1))
                 .tint(statusColor)
@@ -236,7 +241,11 @@ struct GoalRequirementRow: View {
 
     @ViewBuilder
     private var amountDisplay: some View {
-        if let adjusted = adjustedAmount, adjusted != requirement.requiredMonthly {
+        if requirement.protectedMonthlyMinimum != nil {
+            Text(protectedPlanAmount)
+                .designSystemAmount(.callout.bold())
+                .fixedSize(horizontal: true, vertical: false)
+        } else if let adjusted = adjustedAmount, adjusted != requirement.requiredMonthly {
             VStack(alignment: .leading, spacing: 1) {
                 Text(formatAmount(adjusted, currency: requirement.currency))
                     .designSystemAmount(.callout.bold())
@@ -254,6 +263,13 @@ struct GoalRequirementRow: View {
                 .designSystemAmount(.callout.bold())
                 .fixedSize(horizontal: true, vertical: false)
         }
+    }
+
+    private var protectedPlanAmount: String {
+        ProtectedMinimumSummary.formattedAmount(
+            adjustedAmount ?? requirement.requiredMonthly,
+            currency: requirement.currency
+        )
     }
 
     private var requiredAmountLabel: String {
@@ -403,7 +419,11 @@ struct GoalRequirementRow: View {
 
     private var accessibilityDescription: String {
         var description = "\(requirement.goalName), \(statusAccessibilityLabel)"
-        description += ". \(requirement.formattedRequiredMonthly()) per month"
+        if requirement.protectedMonthlyMinimum != nil {
+            description += ". Monthly plan \(protectedPlanAmount)"
+        } else {
+            description += ". \(requirement.formattedRequiredMonthly()) per month"
+        }
         description += ". \(Int(requirement.progress * 100)) percent complete"
         description += ". \(monthsRemainingText) remaining"
         description += ". \(flexState.displayName)"
@@ -630,12 +650,54 @@ struct GoalRequirementRow: View {
     }
 }
 
+struct ProtectedMinimumSummary: View {
+    let requirement: MonthlyRequirement
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        if let minimum = requirement.protectedMonthlyMinimum {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Minimum \(Self.formattedAmount(minimum, currency: requirement.currency))")
+                if let contributed = requirement.protectedMonthContribution {
+                    Text("Contributed \(Self.formattedAmount(contributed, currency: requirement.currency))")
+                    if meetsMinimum(minimum, contributed: contributed) {
+                        Label("Minimum met", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(DesignSystemColors.success(colorScheme))
+                    }
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            .monospacedDigit()
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func meetsMinimum(_ minimum: Double, contributed: Double) -> Bool {
+        guard minimum.isFinite, contributed.isFinite else { return false }
+        let currency = requirement.currency
+        return MoneyQuantizer.compare(
+            MoneyQuantizer.normalize(Decimal(contributed), currency: currency, mode: .halfUp),
+            MoneyQuantizer.normalize(Decimal(minimum), currency: currency, mode: .halfUp)
+        ) != .orderedAscending
+    }
+
+    static func formattedAmount(_ amount: Double, currency: String) -> String {
+        CurrencyFormatter.format(
+            amount: amount,
+            currency: currency,
+            maximumFractionDigits: MoneyQuantizer.minorUnits(for: currency)
+        )
+    }
+}
+
 // MARK: - Custom Amount Sheet
 
 struct CustomAmountSheet: View {
     let goalName: String
     let currency: String
     let requiredAmount: Double
+    let monthlyMinimum: Double?
     let currentCustomAmount: Double?
     let onSave: (Double?) -> Void
     let onCancel: () -> Void
@@ -648,6 +710,7 @@ struct CustomAmountSheet: View {
         goalName: String,
         currency: String,
         requiredAmount: Double,
+        monthlyMinimum: Double?,
         currentCustomAmount: Double?,
         onSave: @escaping (Double?) -> Void,
         onCancel: @escaping () -> Void
@@ -655,11 +718,13 @@ struct CustomAmountSheet: View {
         self.goalName = goalName
         self.currency = currency
         self.requiredAmount = requiredAmount
+        self.monthlyMinimum = monthlyMinimum
         self.currentCustomAmount = currentCustomAmount
         self.onSave = onSave
         self.onCancel = onCancel
         // Initialize with current custom amount or empty
-        _amountText = State(initialValue: currentCustomAmount.map { String(format: "%.2f", $0) } ?? "")
+        let digits = monthlyMinimum == nil ? 2 : MoneyQuantizer.minorUnits(for: currency)
+        _amountText = State(initialValue: currentCustomAmount.map { String(format: "%.*f", digits, $0) } ?? "")
     }
 
     private var parsedAmount: Double? {
@@ -680,9 +745,15 @@ struct CustomAmountSheet: View {
                         .font(.title2)
                         .fontWeight(.semibold)
 
-                    Text("Required: \(formatAmount(requiredAmount, currency: currency))")
-                        .font(.subheadline)
-                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    Group {
+                        if let monthlyMinimum {
+                            Text("Minimum \(formatAmount(monthlyMinimum, currency: currency))")
+                        } else {
+                            Text("Required: \(formatAmount(requiredAmount, currency: currency))")
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
                 .padding(.top)
 
@@ -780,7 +851,8 @@ struct CustomAmountSheet: View {
     private func quickAmountButton(multiplier: Double, label: String) -> some View {
         let amount = requiredAmount * multiplier
         Button(action: {
-            amountText = String(format: "%.2f", amount)
+            let digits = monthlyMinimum == nil ? 2 : MoneyQuantizer.minorUnits(for: currency)
+            amountText = String(format: "%.*f", digits, amount)
         }) {
             VStack(spacing: 4) {
                 Text(label)
@@ -837,6 +909,9 @@ struct CustomAmountSheet: View {
     }
 
     private func formatAmount(_ amount: Double, currency: String) -> String {
+        if monthlyMinimum != nil {
+            return ProtectedMinimumSummary.formattedAmount(amount, currency: currency)
+        }
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencyCode = currency

@@ -508,6 +508,38 @@ struct GoalCurrentTotalTests {
         #expect(before != after)
     }
 
+    @Test("Dashboard forecasts the payable draft with its own conditions and respects a saved execution")
+    func dashboardProtectedForecastRoutesByDraftAndExecution() throws {
+        let reference = try #require(ISO8601DateFormatter().date(from: "2026-01-06T00:00:00Z"))
+        let contexts = [
+            "2026-01": ProtectedPlanningContext(month: "2026-01", budget: nil, currency: "EUR", paymentDay: 5, goalIDs: []),
+            "2026-02": ProtectedPlanningContext(month: "2026-02", budget: nil, currency: "USD", paymentDay: 18, goalIDs: []),
+            "2026-03": ProtectedPlanningContext(month: "2026-03", budget: nil, currency: "GBP", paymentDay: 23, goalIDs: [])
+        ]
+        let afterExpiredDate = try DashboardBudgetPlanningRoute(
+            referenceDate: reference, executingMonth: nil, closedMonth: "2025-12",
+            defaultPaymentDay: 25, defaultCurrency: "CHF", draftContext: { contexts[$0] }
+        )
+        #expect(afterExpiredDate.draftMonth == "2026-02")
+        #expect(afterExpiredDate.paymentDay == 18)
+        #expect(afterExpiredDate.currency == "USD")
+
+        let afterEarlyStart = try DashboardBudgetPlanningRoute(
+            referenceDate: reference, executingMonth: "2026-02", closedMonth: "2025-12",
+            defaultPaymentDay: 25, defaultCurrency: "CHF", draftContext: { contexts[$0] }
+        )
+        #expect(afterEarlyStart.draftMonth == "2026-03")
+        #expect(afterEarlyStart.paymentDay == 23)
+        #expect(afterEarlyStart.currency == "GBP")
+
+        let frozen = ExecutionGoalSnapshot(
+            goalId: UUID(), goalName: "Reserve", plannedAmount: 950, currency: "EUR",
+            flexState: "flexible", isSkipped: false, isProtected: false, protectedMonthlyMinimum: 500
+        )
+        #expect(DashboardBudgetPlanningRoute.usesProtectedForecast(hasProtectedGoals: false, executingRows: [frozen]))
+        #expect(!DashboardBudgetPlanningRoute.usesProtectedForecast(hasProtectedGoals: false, executingRows: []))
+    }
+
     @Test("Dashboard activity trend converts signed transactions into display currency")
     func dashboardActivityTrendConvertsSignedTransactions() async throws {
         var calendar = Calendar(identifier: .gregorian)

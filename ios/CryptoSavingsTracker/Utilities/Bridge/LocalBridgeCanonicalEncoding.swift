@@ -136,16 +136,27 @@ private func bridgeCanonicalExchangeRates(_ rates: [String: Double]) -> BridgeCa
     })
 }
 
-private func bridgeCanonicalGoalSnapshots(_ goalSnapshots: [ExecutionGoalSnapshot]) -> BridgeCanonicalValue {
+private func bridgeCanonicalGoalSnapshots(
+    _ goalSnapshots: [ExecutionGoalSnapshot],
+    snapshotSchemaVersion: Int
+) -> BridgeCanonicalValue {
     .array(goalSnapshots.sorted { $0.goalId.uuidString < $1.goalId.uuidString }.map { snapshot in
-        .object([
+        var pairs: [(String, BridgeCanonicalValue)] = [
             ("currency", .string(snapshot.currency.uppercased())),
             ("goalId", .string(bridgeCanonicalUUID(snapshot.goalId))),
             ("goalName", .string(snapshot.goalName)),
             ("isProtected", .bool(snapshot.isProtected)),
             ("isSkipped", .bool(snapshot.isSkipped)),
             ("plannedAmount", .string(bridgeCanonicalDecimalString(snapshot.plannedAmount)))
-        ])
+        ]
+        if snapshotSchemaVersion >= BridgeCapabilityManifest.protectedPlanningSchemaVersion {
+            pairs.append(("contributionsAtGoalDeparture", snapshot.contributionsAtGoalDeparture
+                .map(bridgeCanonicalContributionSnapshots) ?? .null))
+            pairs.append(("preStartContributions", snapshot.preStartContributions
+                .map(bridgeCanonicalContributionSnapshots) ?? .null))
+            pairs.append(("protectedMonthlyMinimum", bridgeCanonicalNullableDecimal(snapshot.protectedMonthlyMinimum)))
+        }
+        return bridgeCanonicalObject(pairs)
     })
 }
 
@@ -200,6 +211,9 @@ extension BridgeGoalSnapshot {
         ]
         if snapshotSchemaVersion >= 2 {
             pairs.append(("completionSnapshotData", bridgeCanonicalNullableData(completionSnapshotData)))
+        }
+        if snapshotSchemaVersion >= BridgeCapabilityManifest.protectedPlanningSchemaVersion {
+            pairs.append(("protectsMonthlyMinimum", .bool(protectsMonthlyMinimum == true)))
         }
         return bridgeCanonicalObject(pairs)
     }
@@ -265,8 +279,8 @@ extension BridgeAllocationHistorySnapshot {
 }
 
 extension BridgeMonthlyPlanSnapshot {
-    fileprivate func bridgeCanonicalValue() -> BridgeCanonicalValue {
-        bridgeCanonicalObject([
+    fileprivate func bridgeCanonicalValue(snapshotSchemaVersion: Int) -> BridgeCanonicalValue {
+        var pairs: [(String, BridgeCanonicalValue)] = [
             ("createdDate", .integer(bridgeCanonicalMilliseconds(createdDate))),
             ("currency", .string(currency)),
             ("customAmount", bridgeCanonicalNullableDecimal(customAmount)),
@@ -284,7 +298,15 @@ extension BridgeMonthlyPlanSnapshot {
             ("requiredMonthly", .string(bridgeCanonicalDecimalString(requiredMonthly))),
             ("stateRawValue", .string(stateRawValue)),
             ("statusRawValue", .string(statusRawValue))
-        ])
+        ]
+        if snapshotSchemaVersion >= BridgeCapabilityManifest.protectedPlanningSchemaVersion {
+            pairs.append(("budgetSuggestedAmount", bridgeCanonicalNullableDecimal(budgetSuggestedAmount)))
+            pairs.append(("isBudgetCalculatedZero", .bool(isBudgetCalculatedZero == true)))
+            pairs.append(("protectedMonthContribution", bridgeCanonicalNullableDecimal(protectedMonthContribution)))
+            pairs.append(("protectedMonthlyMinimum", bridgeCanonicalNullableDecimal(protectedMonthlyMinimum)))
+            pairs.append(("protectedPlanningContextData", bridgeCanonicalNullableData(protectedPlanningContextData)))
+        }
+        return bridgeCanonicalObject(pairs)
     }
 }
 
@@ -309,13 +331,13 @@ extension BridgeMonthlyExecutionRecordSnapshot {
 }
 
 extension BridgeCompletedExecutionSnapshot {
-    fileprivate func bridgeCanonicalValue() -> BridgeCanonicalValue {
+    fileprivate func bridgeCanonicalValue(snapshotSchemaVersion: Int) -> BridgeCanonicalValue {
         bridgeCanonicalObject([
             ("completedAt", .integer(bridgeCanonicalMilliseconds(completedAt))),
             ("contributionSnapshots", bridgeCanonicalContributionSnapshots(contributionSnapshots)),
             ("exchangeRatesSnapshot", bridgeCanonicalExchangeRates(exchangeRatesSnapshot)),
             ("executionRecordId", .string(bridgeCanonicalUUID(executionRecordId))),
-            ("goalSnapshots", bridgeCanonicalGoalSnapshots(goalSnapshots)),
+            ("goalSnapshots", bridgeCanonicalGoalSnapshots(goalSnapshots, snapshotSchemaVersion: snapshotSchemaVersion)),
             ("id", .string(bridgeCanonicalUUID(id))),
             ("monthLabel", .string(monthLabel)),
             ("recordState", .string(recordState.rawValue))
@@ -324,11 +346,11 @@ extension BridgeCompletedExecutionSnapshot {
 }
 
 extension BridgeExecutionSnapshotPayload {
-    fileprivate func bridgeCanonicalValue() -> BridgeCanonicalValue {
+    fileprivate func bridgeCanonicalValue(snapshotSchemaVersion: Int) -> BridgeCanonicalValue {
         bridgeCanonicalObject([
             ("capturedAt", .integer(bridgeCanonicalMilliseconds(capturedAt))),
             ("executionRecordId", .string(bridgeCanonicalUUID(executionRecordId))),
-            ("goalSnapshots", bridgeCanonicalGoalSnapshots(goalSnapshots)),
+            ("goalSnapshots", bridgeCanonicalGoalSnapshots(goalSnapshots, snapshotSchemaVersion: snapshotSchemaVersion)),
             ("id", .string(bridgeCanonicalUUID(id))),
             ("recordState", .string(recordState.rawValue)),
             ("totalPlanned", .string(bridgeCanonicalDecimalString(totalPlanned)))
@@ -367,10 +389,16 @@ extension SnapshotEnvelope {
             ("transactions", .array(normalized.transactions.map { $0.bridgeCanonicalValue() })),
             ("assetAllocations", .array(normalized.assetAllocations.map { $0.bridgeCanonicalValue() })),
             ("allocationHistories", .array(normalized.allocationHistories.map { $0.bridgeCanonicalValue() })),
-            ("monthlyPlans", .array(normalized.monthlyPlans.map { $0.bridgeCanonicalValue() })),
+            ("monthlyPlans", .array(normalized.monthlyPlans.map {
+                $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
+            })),
             ("monthlyExecutionRecords", .array(normalized.monthlyExecutionRecords.map { $0.bridgeCanonicalValue() })),
-            ("completedExecutions", .array(normalized.completedExecutions.map { $0.bridgeCanonicalValue() })),
-            ("executionSnapshots", .array(normalized.executionSnapshots.map { $0.bridgeCanonicalValue() })),
+            ("completedExecutions", .array(normalized.completedExecutions.map {
+                $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
+            })),
+            ("executionSnapshots", .array(normalized.executionSnapshots.map {
+                $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
+            })),
             ("completionEvents", .array(normalized.completionEvents.map { $0.bridgeCanonicalValue() }))
         ])
         return value.data
@@ -398,10 +426,16 @@ extension SignedImportPackage {
             ("transactions", .array(normalizedEnvelope.transactions.map { $0.bridgeCanonicalValue() })),
             ("assetAllocations", .array(normalizedEnvelope.assetAllocations.map { $0.bridgeCanonicalValue() })),
             ("allocationHistories", .array(normalizedEnvelope.allocationHistories.map { $0.bridgeCanonicalValue() })),
-            ("monthlyPlans", .array(normalizedEnvelope.monthlyPlans.map { $0.bridgeCanonicalValue() })),
+            ("monthlyPlans", .array(normalizedEnvelope.monthlyPlans.map {
+                $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
+            })),
             ("monthlyExecutionRecords", .array(normalizedEnvelope.monthlyExecutionRecords.map { $0.bridgeCanonicalValue() })),
-            ("completedExecutions", .array(normalizedEnvelope.completedExecutions.map { $0.bridgeCanonicalValue() })),
-            ("executionSnapshots", .array(normalizedEnvelope.executionSnapshots.map { $0.bridgeCanonicalValue() })),
+            ("completedExecutions", .array(normalizedEnvelope.completedExecutions.map {
+                $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
+            })),
+            ("executionSnapshots", .array(normalizedEnvelope.executionSnapshots.map {
+                $0.bridgeCanonicalValue(snapshotSchemaVersion: snapshotSchemaVersion)
+            })),
             ("completionEvents", .array(normalizedEnvelope.completionEvents.map { $0.bridgeCanonicalValue() }))
         ])))
         pairs.append(("signingKeyID", .string(signingKeyID)))

@@ -235,8 +235,35 @@ struct LocalBridgeFoundationTests {
         #expect(manifest.minimumSupportedCanonicalEncodingVersion == "bridge-snapshot-v2")
         #expect(manifest.maximumSupportedCanonicalEncodingVersion == "bridge-snapshot-v2")
         #expect(manifest.minimumSupportedSnapshotSchemaVersion == 1)
-        #expect(manifest.maximumSupportedSnapshotSchemaVersion == 2)
-        #expect(manifest.appModelSchemaVersion == "cloudkit-model-v2")
+        #expect(manifest.maximumSupportedSnapshotSchemaVersion == 3)
+        #expect(manifest.appModelSchemaVersion == "cloudkit-model-v3")
+    }
+
+    @Test("Protected goal data requires a version 3 bridge snapshot")
+    func protectedGoalRequiresVersion3() throws {
+        let container = try TestContainer.create()
+        let context = ModelContext(container)
+        let goal = Goal(
+            name: "Protected Bridge Goal",
+            currency: "EUR",
+            targetAmount: 500,
+            deadline: Date(timeIntervalSince1970: 1_900_000_000)
+        )
+        context.insert(goal)
+        try context.save()
+
+        let exporter = LocalBridgeSnapshotExportService()
+        #expect(try exporter.exportSnapshot(from: context).manifest.snapshotSchemaVersion == 2)
+
+        goal.protectsMonthlyMinimum = true
+        try context.save()
+        let snapshot = try exporter.exportSnapshot(from: context)
+        #expect(snapshot.manifest.snapshotSchemaVersion == 3)
+        let restored = try JSONDecoder().decode(SnapshotEnvelope.self, from: JSONEncoder().encode(snapshot))
+        #expect(restored.goals.first?.protectsMonthlyMinimum == true)
+        #expect(try restored.computedDatasetFingerprint() == snapshot.manifest.baseDatasetFingerprint)
+        let canonical = String(decoding: try restored.canonicalEncodingData(), as: UTF8.self)
+        #expect(canonical.contains("\"protectsMonthlyMinimum\":true"))
     }
 
     @Test("manual bootstrap token roundtrip restores trusted device identity")

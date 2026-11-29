@@ -302,6 +302,11 @@ struct EditGoalView: View {
                             Spacer()
                         }
                         .padding(.top, 8)
+
+                        if viewModel.goal.lifecycleStatus == .active,
+                           viewModel.canEnableMonthlyMinimumProtection || viewModel.goal.protectsMonthlyMinimum {
+                            monthlyMinimumConfiguration
+                        }
                     }
                     if viewModel.goal.lifecycleStatus == .active {
                         FormSection(title: "Reminders", icon: "bell") {
@@ -472,6 +477,31 @@ struct EditGoalView: View {
             Text(archiveErrorMessage ?? "")
         }
             }
+        }
+    }
+
+    private var monthlyMinimumConfiguration: some View {
+        VStack(alignment: .leading, spacing: DesignSystemSpacing.compact) {
+            Toggle(
+                "Reserve a monthly minimum",
+                isOn: Binding(
+                    get: { viewModel.protectsMonthlyMinimum },
+                    set: { enabled in
+                        saveErrorMessage = nil
+                        viewModel.setProtectsMonthlyMinimum(enabled)
+                    }
+                )
+            )
+            .toggleStyle(SwitchToggleStyle())
+            .disabled(
+                viewModel.isSaving
+                    || (!viewModel.canEnableMonthlyMinimumProtection && !viewModel.protectsMonthlyMinimum)
+            )
+            .accessibilityIdentifier("editGoalMonthlyMinimumToggle")
+
+            Text("Monthly Planning divides your remaining target across payment dates through the deadline.")
+                .font(.caption)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
         }
     }
 
