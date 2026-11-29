@@ -1072,6 +1072,10 @@ final class BudgetCalculatorService: ObservableObject {
         )
         let goalByID = Dictionary(uniqueKeysWithValues: goals.map { ($0.id, $0) })
         let conflict = schedule.conflict
+        let isFeasible = conflict == nil && minimum != nil
+        let payments = protectedPayments(
+            isFeasible ? schedule.payments : Array(schedule.payments.prefix(1)), goals: goalByID
+        )
         let failedGoals = (conflict?.goalIDs ?? []).compactMap { id in
             goalByID[id].map { goal in
                 InfeasibleGoal(
@@ -1081,35 +1085,23 @@ final class BudgetCalculatorService: ObservableObject {
                 )
             }
         }
+        let outstandingGoals: [ProtectedBudgetOutstandingGoal] = (conflict?.goalIDs ?? []).compactMap { id in
+            guard let goal = goalByID[id], let amount = remaining[id] else { return nil }
+            let outstanding = MoneyQuantizer.normalize(
+                ProtectedMonthlyBudget.decimal(amount), currency: goal.currency, mode: .halfUp
+            )
+            guard outstanding.minorUnitValue > 0 else { return nil }
+            return ProtectedBudgetOutstandingGoal(id: id, name: goal.name, remaining: outstanding)
+        }
         let plan: BudgetCalculatorPlan?
         let conflictDescription: String?
-        if conflict == nil, minimum != nil {
+        let conflictFirstPayment: ScheduledPayment?
+        if isFeasible {
             let context = ProtectedPlanningContext(
                 month: month, budget: enteredBudget.doubleValue, currency: currency,
                 paymentDay: paymentDay, goalIDs: goals.map(\.id),
                 protectedGoalIDs: goals.filter(\.protectsMonthlyMinimum).map(\.id)
             )
-            var totals: [UUID: Double] = [:]
-            let payments = schedule.payments.enumerated().map { index, payment in
-                ScheduledPayment(
-                    paymentDate: payment.date, paymentNumber: index + 1,
-                    contributions: payment.lines.compactMap { row in
-                        guard let goal = goalByID[row.id] else { return nil }
-                        let amount = NSDecimalNumber(decimal: row.cost).doubleValue
-                        let previous = totals[row.id, default: 0]
-                        totals[row.id] = previous + amount
-                        return GoalContribution(
-                            goalId: row.id, goalName: goal.name, amount: amount,
-                            isGoalStart: previous == 0 && amount > 0,
-                            isGoalComplete: row.remainingAfterPayment == 0 && amount > 0,
-                            runningTotal: previous + amount,
-                            amountInGoalCurrency: NSDecimalNumber(decimal: row.total).doubleValue,
-                            protectedMinimum: row.minimum.map { NSDecimalNumber(decimal: $0).doubleValue },
-                            creditedInGoalCurrency: NSDecimalNumber(decimal: row.credit).doubleValue
-                        )
-                    }
-                )
-            }
             plan = BudgetCalculatorPlan(
                 monthlyBudget: enteredBudget.doubleValue, currency: currency, schedule: payments, isLeveled: true,
                 minimumRequired: minimumAmount.doubleValue, goalRemainingById: remaining,
@@ -1123,16 +1115,20 @@ final class BudgetCalculatorService: ObservableObject {
                 sourceProtectedDraftInputSignature: sourceProtectedDraftInputSignature
             )
             conflictDescription = nil
+            conflictFirstPayment = nil
             lastError = nil
         } else {
             plan = nil
-            let month = conflict.map { PlanningMonthContract.storageLabel(for: $0.date) } ?? month
-            let names = failedGoals.map(\.goalName).joined(separator: ", ")
-            let affected = names.isEmpty ? "This plan" : names
-            let reason = shortfall.value > 0
-                ? "This plan needs \(currency) \(minimumAmount.value) per month and is short by \(currency) \(shortfall.value). A trial allocation exceeded the budget in \(month) for \(affected)."
-                : "In \(month), \(affected) cannot meet the deadlines with these payment dates and amounts."
+            let reason = conflict.map { describeProtectedConflict($0, budget: enteredBudget, goals: goalByID) }
+                ?? "The budget cannot be calculated with the current amounts."
             conflictDescription = reason
+            conflictFirstPayment = payments.first.flatMap { payment in
+                guard PlanningMonthContract.storageLabel(for: payment.paymentDate) == month,
+                      let expected = try? PlanningMonthContract.nextPaymentDate(
+                          in: month, paymentDay: paymentDay, now: now()
+                      ), payment.paymentDate == expected else { return nil }
+                return payment
+            }
             lastError = MonthlyPlanningError.calculationFailed(reason)
         }
         return BudgetComputationResult(
@@ -1142,8 +1138,71 @@ final class BudgetCalculatorService: ObservableObject {
             rateSnapshotTimestamp: rateState.lastUpdated, rateSnapshotId: plan?.rateSnapshotId ?? rateState.snapshotId,
             state: plan == nil ? .blockedInfeasible : .readyFeasible,
             infeasibleGoals: failedGoals, suggestions: [], affectedCurrencies: [],
-            protectedConflictDescription: conflictDescription
+            protectedConflictDescription: conflictDescription,
+            protectedConflictFirstPayment: conflictFirstPayment,
+            protectedConflictOutstanding: outstandingGoals
         )
+    }
+
+    private func protectedPayments(
+        _ payments: [ProtectedMonthlyBudget.Payment], goals: [UUID: Goal]
+    ) -> [ScheduledPayment] {
+        var totals: [UUID: Double] = [:]
+        return payments.enumerated().map { index, payment in
+            ScheduledPayment(
+                paymentDate: payment.date, paymentNumber: index + 1,
+                contributions: payment.lines.compactMap { row in
+                    guard let goal = goals[row.id] else { return nil }
+                    let amount = NSDecimalNumber(decimal: row.cost).doubleValue
+                    let previous = totals[row.id, default: 0]
+                    totals[row.id] = previous + amount
+                    return GoalContribution(
+                        goalId: row.id, goalName: goal.name, amount: amount,
+                        isGoalStart: previous == 0 && amount > 0,
+                        isGoalComplete: row.remainingAfterPayment == 0 && amount > 0,
+                        runningTotal: previous + amount,
+                        amountInGoalCurrency: NSDecimalNumber(decimal: row.total).doubleValue,
+                        protectedMinimum: row.minimum.map { NSDecimalNumber(decimal: $0).doubleValue },
+                        creditedInGoalCurrency: NSDecimalNumber(decimal: row.credit).doubleValue
+                    )
+                }
+            )
+        }
+    }
+
+    private func describeProtectedConflict(
+        _ conflict: ProtectedMonthlyBudget.Conflict, budget: MoneyAmount, goals: [UUID: Goal]
+    ) -> String {
+        let month = PlanningMonthContract.storageLabel(for: conflict.date)
+        let affectedGoals = conflict.goalIDs.compactMap { goals[$0] }
+        let names = affectedGoals.map(\.name).joined(separator: ", ")
+        switch conflict.reason {
+        case .noPaymentDate:
+            let calendar = PlanningMonthContract.storageCalendar
+            if affectedGoals.count == 1, let goal = affectedGoals.first,
+               calendar.startOfDay(for: goal.deadline) < conflict.date {
+                let style = Date.FormatStyle(
+                    date: .abbreviated, time: .omitted, calendar: calendar,
+                    timeZone: PlanningMonthContract.storageTimeZone
+                )
+                let deadline = goal.deadline.formatted(style)
+                let nextPayment = conflict.date.formatted(style)
+                return "No payment date is available for \(names) by \(deadline). The next scheduled payment is \(nextPayment)."
+            }
+            return "No payment date is available on or before the deadline for \(names). Review the payment day and goal dates."
+        case .invalidFixedAmount:
+            return "The saved contribution or skip for \(names) conflicts with the required amount in \(month). Edit the goal's amount or skip setting."
+        case .insufficientBudget(let shortfall):
+            let required = CurrencyFormatter.format(amount: MoneyQuantizer.normalize(
+                budget.value + shortfall, currency: budget.currency, mode: .up
+            ))
+            let missing = CurrencyFormatter.format(amount: MoneyQuantizer.normalize(
+                shortfall, currency: budget.currency, mode: .up
+            ))
+            return "In \(month), the draft allocation needs \(required) for \(names), \(missing) more than the entered budget."
+        case .cancelled:
+            return "The budget calculation was cancelled. Recalculate the budget."
+        }
     }
 
     private func evaluateRateSnapshot(

@@ -413,6 +413,12 @@ enum BudgetComputationState: Equatable {
     case blockedBalances
 }
 
+struct ProtectedBudgetOutstandingGoal: Identifiable, Equatable {
+    let id: UUID
+    let name: String
+    let remaining: MoneyAmount
+}
+
 struct BudgetComputationResult: Equatable {
     let requestId: UUID
     let enteredBudgetCanonical: MoneyAmount
@@ -428,4 +434,6 @@ struct BudgetComputationResult: Equatable {
     let suggestions: [FeasibilitySuggestion]
     let affectedCurrencies: [String]
     var protectedConflictDescription: String? = nil
+    var protectedConflictFirstPayment: ScheduledPayment? = nil
+    var protectedConflictOutstanding: [ProtectedBudgetOutstandingGoal] = []
 }

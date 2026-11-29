@@ -283,6 +283,17 @@ struct BudgetCalculatorSheet: View {
         #endif
     }
 
+    private var displayedProtectedConflict: BudgetComputationResult? {
+        let snapshot = viewModel.budgetComputationResult
+        guard snapshot?.protectedConflictDescription != nil, isCurrentBudgetInfeasible else { return nil }
+        return snapshot
+    }
+
+    private var isCurrentBudgetInfeasible: Bool {
+        viewModel.budgetComputationResult?.state == .blockedInfeasible
+            && !viewModel.isBudgetPreviewLoading && !isApplying && isSnapshotCurrent
+    }
+
     private var parsedBudget: MoneyAmount? {
         parseResult.amount
     }
@@ -546,26 +557,54 @@ struct BudgetCalculatorSheet: View {
     }
 
     private var previewSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("This Month's Contribution")
-                .font(.headline)
+        let conflict = displayedProtectedConflict
+        let partialPayment = conflict?.protectedConflictFirstPayment
+        let payment = displayedPreviewPlan?.schedule.first ?? partialPayment
 
-            if let payment = displayedPreviewPlan?.schedule.first, !payment.contributions.isEmpty {
+        return VStack(alignment: .leading, spacing: 8) {
+            if let partialPayment {
+                Text("Draft Monthly Contributions")
+                    .font(.headline)
+                Text(partialPayment.paymentDate, format: .dateTime.month(.wide).year())
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    .environment(\.timeZone, PlanningMonthContract.storageCalendar.timeZone)
+                if partialPayment.contributions.contains(where: { ($0.creditedInGoalCurrency ?? 0) > 0 }) {
+                    Text("Amounts include contributions already recorded.")
+                        .font(.caption)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                }
+            } else {
+                Text("This Month's Contribution")
+                    .font(.headline)
+            }
+
+            if let payment, !payment.contributions.isEmpty {
                 ForEach(payment.contributions, id: \.goalId) { contribution in
-                    HStack {
-                        Text(contribution.goalName)
-                            .font(.subheadline)
-                        Spacer()
-                        Text(CurrencyFormatter.format(
+                    previewAmountRow(
+                        name: contribution.goalName,
+                        formattedAmount: CurrencyFormatter.format(
                             amount: contribution.amount,
                             currency: displayedPreviewCurrency,
                             maximumFractionDigits: 2
-                        ))
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .monospacedDigit()
-                    }
+                        )
+                    )
                 }
+            } else if let conflict, !conflict.protectedConflictOutstanding.isEmpty {
+                Text("Remaining to reach affected goals")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                ForEach(conflict.protectedConflictOutstanding) { goal in
+                    previewAmountRow(name: goal.name, formattedAmount: CurrencyFormatter.format(amount: goal.remaining))
+                }
+            } else if isCurrentBudgetInfeasible {
+                Text("Contributions are unavailable until the budget conflict is resolved.")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            } else if parsedBudget != nil {
+                Text("No contributions to preview.")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             } else {
                 Text("Enter a budget to preview contributions.")
                     .font(.caption)
@@ -573,6 +612,18 @@ struct BudgetCalculatorSheet: View {
             }
         }
         .designSystemCard()
+    }
+
+    private func previewAmountRow(name: String, formattedAmount: String) -> some View {
+        HStack {
+            Text(name)
+                .font(.subheadline)
+            Spacer()
+            Text(formattedAmount)
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+        }
     }
 
     private var timelineSection: some View {
@@ -587,7 +638,11 @@ struct BudgetCalculatorSheet: View {
                 )
             }
 
-            if displayedPreviewTimeline.isEmpty {
+            if isCurrentBudgetInfeasible {
+                Text("The full schedule is unavailable until the budget conflict is resolved.")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            } else if displayedPreviewTimeline.isEmpty {
                 Text("Timeline preview will appear here.")
                     .font(.caption)
                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
@@ -657,8 +712,11 @@ struct BudgetCalculatorSheet: View {
     }
 
     private var errorSection: some View {
-        Group {
-            if let error = viewModel.budgetPreviewError {
+        let conflict = viewModel.budgetComputationResult?.protectedConflictDescription
+        let localizedConflict = conflict.map { MonthlyPlanningError.calculationFailed($0).localizedDescription }
+        return Group {
+            if let error = viewModel.budgetPreviewError,
+               error != conflict, error != localizedConflict {
                 Text(error)
                     .font(.caption)
                     .foregroundStyle(DesignSystemColors.error(colorScheme))

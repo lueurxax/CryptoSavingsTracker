@@ -5,6 +5,83 @@ import Testing
 
 @MainActor
 struct ProtectedMonthlyExecutionTests {
+    @Test func previewExplainsWhenNoPaymentDateCanMeetTheDeadline() async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let november = try PlanningMonthContract.startDate(for: "2026-11")
+        let december = try PlanningMonthContract.startDate(for: "2026-12")
+        let calendar = PlanningMonthContract.storageCalendar
+        let today = try #require(calendar.date(byAdding: .day, value: 28, to: november))
+        let deadline = try #require(calendar.date(byAdding: .day, value: 3, to: december))
+        let goal = Goal(name: "December Trip", currency: "GBP", targetAmount: 850,
+                        deadline: deadline, startDate: november)
+        goal.protectsMonthlyMinimum = true
+        context.insert(goal)
+        try context.save()
+        let exchange = MockExchangeRateService()
+        exchange.setRate(from: "GBP", to: "USD", rate: 1.30)
+        let calculator = BudgetCalculatorService(exchangeRateService: exchange, now: { today })
+
+        let preview = await calculator.computeBudgetSnapshot(
+            requestId: UUID(), goals: [goal],
+            enteredBudget: MoneyQuantizer.normalize(3_000, currency: "USD", mode: .halfUp),
+            goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: "2026-12", paymentDay: 5
+        )
+
+        #expect(preview.state == .blockedInfeasible)
+        #expect(preview.plan == nil)
+        #expect(preview.protectedConflictFirstPayment == nil)
+        let outstanding = try #require(preview.protectedConflictOutstanding.first)
+        #expect(outstanding.id == goal.id)
+        #expect(outstanding.name == "December Trip")
+        #expect(outstanding.remaining.currency == "GBP")
+        #expect(outstanding.remaining.minorUnitValue == 85_000)
+        #expect(preview.shortfallCanonical.value == 0)
+        let explanation = try #require(preview.protectedConflictDescription)
+        #expect(explanation.contains("No payment date"))
+        #expect(explanation.contains("December Trip"))
+    }
+
+    @Test func previewExplainsTheBudgetShortfallInTheFailingMonth() async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let january = try PlanningMonthContract.startDate(for: "2026-01")
+        let calendar = PlanningMonthContract.storageCalendar
+        let today = try #require(calendar.date(byAdding: .day, value: 4, to: january))
+        let february = try #require(PlanningMonthContract.addingOneMonth(to: today))
+        let april = try #require(calendar.date(byAdding: .month, value: 3, to: today))
+        let a = Goal(name: "February Trip", currency: "EUR", targetAmount: 150, deadline: february, startDate: january)
+        let b = Goal(name: "April Trip", currency: "EUR", targetAmount: 100, deadline: april, startDate: january)
+        b.protectsMonthlyMinimum = true
+        context.insert(a)
+        context.insert(b)
+        try context.save()
+        let calculator = BudgetCalculatorService(exchangeRateService: MockExchangeRateService(), now: { today })
+
+        let preview = await calculator.computeBudgetSnapshot(
+            requestId: UUID(), goals: [a, b],
+            enteredBudget: MoneyQuantizer.normalize(100, currency: "EUR", mode: .halfUp),
+            goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: "2026-01",
+            firstOverrides: [a.id: 50, b.id: 50], paymentDay: 5
+        )
+
+        #expect(preview.state == .blockedInfeasible)
+        #expect(preview.plan == nil)
+        let first = try #require(preview.protectedConflictFirstPayment)
+        #expect(first.paymentDate == today)
+        #expect(first.totalAmount == 100)
+        #expect(first.contributions.first { $0.goalId == a.id }?.amountInGoalCurrency == 50)
+        #expect(first.contributions.first { $0.goalId == b.id }?.amountInGoalCurrency == 50)
+        #expect(preview.minimumRequiredCanonical.minorUnitValue == 11_667)
+        #expect(preview.shortfallCanonical.minorUnitValue == 1_667)
+        let required = CurrencyFormatter.format(amount: 116.67, currency: "EUR", maximumFractionDigits: 2)
+        let missing = CurrencyFormatter.format(amount: 16.67, currency: "EUR", maximumFractionDigits: 2)
+        let explanation = try #require(preview.protectedConflictDescription)
+        #expect(explanation.contains("2026-02"))
+        #expect(explanation.contains(required))
+        #expect(explanation.contains(missing))
+    }
+
     @Test func previewUsesExactMinimumForBudgetRecovery() async throws {
         let container = try TestContainer.create()
         let context = container.mainContext
@@ -85,6 +162,7 @@ struct ProtectedMonthlyExecutionTests {
         )
         #expect(due.state == .blockedInfeasible)
         #expect(due.infeasibleGoals.contains { $0.goalId == b.id })
+        #expect(due.protectedConflictDescription?.contains("saved contribution or skip") == true)
         b.deadline = february
         try context.save()
 
