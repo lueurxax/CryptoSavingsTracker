@@ -2,6 +2,9 @@
 import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(macOS) && DEBUG
+import AppKit
+#endif
 
 struct RevolutSandboxSettingsView: View {
     private enum PairField: Hashable { case address, fingerprint, code }
@@ -81,6 +84,7 @@ struct RevolutSandboxSettingsView: View {
                         .accessibilityIdentifier("revolut.pin")
                     SecureField("One-time pairing code", text: $code)
                         .focused($pairField, equals: .code)
+                        .textContentType(.oneTimeCode)
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         .submitLabel(.done)
@@ -121,7 +125,26 @@ struct RevolutSandboxSettingsView: View {
         ), presenting: handoff) { target in
             Button("Transfer writer role") { run { try await client.handoff(to: target.deviceID) } }
         }
-        .task { await client.start(in: context) }
+        .task {
+            #if os(macOS) && DEBUG
+            // XCTest cannot reliably type into AppKit Secure Event Input. Consume this test's
+            // single-use synthetic invitation without logging it or touching the user's clipboard.
+            let process = ProcessInfo.processInfo
+            if process.arguments.contains("UITEST_SEED_REVOLUT"),
+               process.environment["CST_REVOLUT_RUN_ID"].flatMap(UUID.init(uuidString:)) != nil,
+               let nonce = process.environment["CST_REVOLUT_UI_INVITATION_BOARD"].flatMap(UUID.init(uuidString:)),
+               !client.isPaired && code.isEmpty {
+                let board = NSPasteboard(name: .init("xax.RevolutSandbox.TestInvitation." + nonce.uuidString))
+                if let invitation = board.string(forType: .string),
+                   let pin = board.string(forType: .init("xax.revolut.sandbox.tls-fingerprint")) {
+                    code = invitation
+                    fingerprint = pin
+                    board.clearContents()
+                }
+            }
+            #endif
+            await client.start(in: context)
+        }
     }
 
     private func run(_ operation: @escaping @MainActor () async throws -> Void) {

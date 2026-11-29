@@ -60,13 +60,14 @@ final class RevolutOrdinaryReleaseFixture: XCTestCase {
             throw NSError(domain: "ReleaseFixture", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: "A disposable Release QA user container is required"])
         }
-        #if os(macOS)
         let support = try XCTUnwrap(FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first)
+        #if os(macOS)
         guard support.path.contains("/Library/Containers/" + id + "/Data/") else {
             throw NSError(domain: "ReleaseFixture", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "The Mac QA app must have its private sandbox container"])
         }
         #endif
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         let schema = PersistenceStackFactory.schema
         // Match the optimized app's normal persistent configuration by name. XCTest's
         // own in-memory ModelContext is never used to supply or verify the editor.
