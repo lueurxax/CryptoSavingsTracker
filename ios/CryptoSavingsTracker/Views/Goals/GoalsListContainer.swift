@@ -265,11 +265,12 @@ struct GoalsListContainer: View {
                                 Spacer()
                                 Text("\((asset.transactions ?? []).count) transactions")
                                     .font(.footnote)
-                                    .foregroundStyle(AccessibleColors.secondaryText)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                             }
                         }
                         .accessibilityIdentifier("goalsContextTransactionAsset-\(asset.currency)")
                     }
+                    .tint(DesignSystemColors.link(colorScheme))
                     .navigationTitle("Choose Asset")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
