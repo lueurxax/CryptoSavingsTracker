@@ -317,6 +317,92 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         #endif
     }
 
+    #if os(iOS)
+    @MainActor
+    func testEditGoalCurrencyOnlySaveAndDiscardReopensPersistedValues() {
+        relaunch(extraArguments: [
+            "UITEST_SEED_GOALS", "UITEST_SEED_PUBLIC_CURRENCY_CATALOG",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+        ])
+        openGoalsTab()
+        let amount = app.textFields["editGoalTargetAmountField"]
+        let currency = app.buttons["editGoalCurrencyButton"]
+        let save = app.buttons["saveGoalChangesButton"]
+
+        func selectCurrency(_ code: String) {
+            XCTAssertTrue(currency.waitForExistence(timeout: 8))
+            currency.tap()
+            let search = app.textFields["currencySearchField"]
+            XCTAssertTrue(search.waitForExistence(timeout: 8))
+            search.tap()
+            search.typeText(code)
+            let row = app.descendants(matching: .any)["currencyCell-\(code)"].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            row.tap()
+            XCTAssertEqual(currency.value as? String, code)
+        }
+
+        openSeededGoalEditor()
+        XCTAssertTrue(amount.waitForExistence(timeout: 8))
+        let initialAmount = amount.value as? String
+        XCTAssertEqual(initialAmount, "1000")
+        XCTAssertEqual(currency.value as? String, "USD")
+        selectCurrency("EUR")
+        XCTAssertEqual(amount.value as? String, initialAmount, "Selecting EUR must not convert or rewrite the untouched amount.")
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8))
+
+        openSeededGoalEditor()
+        XCTAssertTrue(amount.waitForExistence(timeout: 8))
+        XCTAssertEqual(amount.value as? String, initialAmount)
+        XCTAssertEqual(currency.value as? String, "EUR")
+
+        selectCurrency("GBP")
+        amount.tap()
+        clearTextField(amount)
+        amount.typeText("1550")
+        XCTAssertEqual(amount.value as? String, "1550")
+        let cancel = app.navigationBars["Edit Goal"].buttons["Cancel"]
+        XCTAssertTrue(cancel.isHittable)
+        cancel.tap()
+        let discard = app.buttons["Discard Changes"]
+        XCTAssertTrue(discard.waitForExistence(timeout: 8))
+        discard.tap()
+        XCTAssertTrue(amount.waitForNonExistence(timeout: 8))
+
+        openSeededGoalEditor()
+        XCTAssertTrue(amount.waitForExistence(timeout: 8))
+        XCTAssertEqual(amount.value as? String, initialAmount)
+        XCTAssertEqual(currency.value as? String, "EUR")
+    }
+
+    @MainActor
+    func testEditGoalShowsReadableCurrencyLockForExistingPlan() {
+        relaunch(extraArguments: [
+            "UITEST_SEED_GOALS", "UITEST_SEED_STALE_DRAFTS",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+        ])
+        openGoalsTab()
+        openSeededGoalEditor()
+        let lockedCurrency = app.descendants(matching: .any)["editGoalLockedCurrency"].firstMatch
+        XCTAssertTrue(lockedCurrency.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Currency cannot change after this goal has been included in a monthly plan."].exists)
+        XCTAssertFalse(app.buttons["editGoalCurrencyButton"].exists)
+        XCTAssertTrue(app.textFields["editGoalTargetAmountField"].isEnabled)
+    }
+
+    @MainActor
+    private func openSeededGoalEditor() {
+        let row = app.buttons["goalRow-UI Goal Seed"]
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.swipeLeft()
+        let edit = app.buttons["Edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+    }
+    #endif
+
     @MainActor
     func testArchiveFailureStaysInEditorAndRetrySucceeds() throws {
         relaunch(extraArguments: [
