@@ -12,7 +12,6 @@ struct SettingsView: View {
     static let syncSectionFooterCopy = SettingsUXCopy.syncSectionFooter
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @AppStorage(AppAppearance.storageKey) private var appearance = "system"
 
@@ -31,16 +30,6 @@ struct SettingsView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("settingsForm")
                 .navigationTitle("Settings")
-                #if os(iOS)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") {
-                            dismiss()
-                        }
-                        .accessibilityIdentifier("dismissSettingsButton")
-                    }
-                }
-                #endif
         }
         #if os(macOS)
         .frame(minWidth: 340, idealWidth: 600, minHeight: 260, idealHeight: 400)

@@ -37,14 +37,9 @@ final class FamilySharingUITests: XCTestCase {
     }
 
     private func openSettings() {
-        let settingsButton = app.buttons["openSettingsButton"]
-        if settingsButton.waitForExistence(timeout: 5) {
-            settingsButton.tap()
-        } else {
-            let settingsTab = app.rootTab(named: "Settings")
-            XCTAssertTrue(settingsTab.waitForExistence(timeout: 5), "Settings tab should be visible")
-            settingsTab.tap()
-        }
+        let settingsTab = app.rootTab(named: "Settings")
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 5), "Settings tab should be visible")
+        settingsTab.tap()
         let familyAccessRow = app.buttons["settings.cloudkit.familyAccessRow"]
         let localBridgeRow = app.buttons["settings.cloudkit.localBridgeSyncRow"]
         XCTAssertTrue(

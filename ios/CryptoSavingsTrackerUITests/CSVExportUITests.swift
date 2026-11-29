@@ -19,17 +19,20 @@ final class CSVExportUITests: XCTestCase {
         ]
         app.launch()
 
-        let settingsButton = app.buttons["openSettingsButton"]
-        if settingsButton.waitForExistence(timeout: 5) {
-            settingsButton.tap()
-        } else {
-            let settingsTab = app.rootTab(named: "Settings")
-            XCTAssertTrue(settingsTab.waitForExistence(timeout: 5), "Settings tab should be visible")
-            settingsTab.tap()
-        }
+        #if os(macOS)
+        let screen = app.openMainTestWindow()
+        let settingsTab = screen.outlines.firstMatch.staticTexts.matching(
+            NSPredicate(format: "label == %@ OR value == %@", "Settings", "Settings")
+        ).firstMatch
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 8))
+        settingsTab.click()
+        #else
+        let settingsTab = app.rootTab(named: "Settings")
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 5), "Settings tab should be visible")
+        settingsTab.tap()
+        #endif
 
-        XCTAssertTrue(app.buttons["dismissSettingsButton"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["settingsForm"].firstMatch.waitForExistence(timeout: 10))
         XCTAssertFalse(app.descendants(matching: .any)["exportCSVButton"].exists)
         XCTAssertFalse(app.staticTexts["Export Data (CSV)"].exists)
         XCTAssertFalse(app.otherElements["csvExportShareView"].exists)

@@ -88,7 +88,7 @@ final class SettingsDesignSystemUITests: XCTestCase {
     }
     #elseif os(iOS)
     @MainActor
-    func testPlanningSettingsSheetDismissesWithDone() {
+    func testSettingsOnlyUsesTabAndDoesNotShowDone() {
         continueAfterFailure = false
 
         let app = XCUIApplication()
@@ -96,17 +96,21 @@ final class SettingsDesignSystemUITests: XCTestCase {
         let planning = app.rootTab(named: "Planning")
         XCTAssertTrue(planning.waitForExistence(timeout: 8))
         activate(planning)
-        let openSettings = app.buttons["openSettingsButton"].firstMatch
-        XCTAssertTrue(openSettings.waitForExistence(timeout: 8))
-        activate(openSettings)
+        XCTAssertTrue(app.navigationBars["Monthly Planning"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["openSettingsButton"].exists)
+        XCTAssertTrue(app.buttons["addGoalButton"].exists, "Planning should keep its goal creation action.")
 
-        let form = element("settingsForm", in: screen)
-        XCTAssertTrue(form.waitForExistence(timeout: 8))
-        let done = app.buttons["dismissSettingsButton"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 8))
-        activate(done)
-        XCTAssertTrue(form.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(openSettings.exists)
+        let settings = app.rootTab(named: "Settings")
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        activate(settings)
+        XCTAssertTrue(element("settingsForm", in: screen).waitForExistence(timeout: 8))
+        let navigation = app.navigationBars["Settings"]
+        XCTAssertTrue(navigation.exists)
+        XCTAssertFalse(navigation.buttons["Done"].exists)
+        XCTAssertFalse(app.buttons["dismissSettingsButton"].exists)
+
+        activate(planning)
+        XCTAssertTrue(app.navigationBars["Monthly Planning"].waitForExistence(timeout: 8))
     }
     #endif
 

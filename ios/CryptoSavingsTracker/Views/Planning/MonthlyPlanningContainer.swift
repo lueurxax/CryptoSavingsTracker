@@ -43,7 +43,6 @@ private struct MonthlyPlanningContainerContent: View {
     @State private var showFinishMonthConfirmation = false
     @State private var showActionErrorAlert = false
     @State private var actionErrorMessage = ""
-    @State private var showingSettings = false
     @State private var showingCashPlan = false
     @State private var showingPlanHistory = false
     @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
@@ -88,7 +87,6 @@ private struct MonthlyPlanningContainerContent: View {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if isExecuting && horizontalSizeClass == .compact {
                     Menu {
-                        planningSettingsButton
                         addGoalButton
                     } label: {
                         Label("Planning Actions", systemImage: "ellipsis.circle")
@@ -96,7 +94,6 @@ private struct MonthlyPlanningContainerContent: View {
                     .accessibilityIdentifier("planningExecutionMenu")
                     .platformTouchTarget()
                 } else {
-                    planningSettingsButton.labelStyle(.iconOnly)
                     addGoalButton.labelStyle(.iconOnly)
                 }
             }
@@ -215,22 +212,9 @@ private struct MonthlyPlanningContainerContent: View {
         .navigationDestination(isPresented: $showingAddGoal) {
             AddGoalView()
         }
-        .sheet(isPresented: $showingSettings) {
-            SettingsView()
-        }
     }
 
     #if os(iOS)
-    private var planningSettingsButton: some View {
-        Button {
-            showingSettings = true
-        } label: {
-            Label("Settings", systemImage: "gearshape")
-        }
-        .accessibilityIdentifier("openSettingsButton")
-        .platformTouchTarget()
-    }
-
     private var addGoalButton: some View {
         Button {
             showingAddGoal = true
