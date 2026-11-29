@@ -14,6 +14,9 @@ import Combine
 class GoalEditViewModel: ObservableObject {
     // MARK: - Published Properties
     @Published var goal: Goal
+    @Published private(set) var targetAmountDraft: String
+    @Published private(set) var selectedCurrency: String
+    @Published private(set) var currencyLockReason: String?
     @Published var isDirty: Bool = false
     @Published var validationErrors: [String] = []
     @Published var fieldErrors: [GoalValidationField: String] = [:]
@@ -22,11 +25,18 @@ class GoalEditViewModel: ObservableObject {
     @Published var showingEmojiPicker: Bool = false
     
     // MARK: - Private Properties
+    private let modelContext: ModelContext
+    private let moneyLocale: Locale
+    private let originalAmountDraft: String
     private let originalSnapshot: GoalSnapshot
     private let goalMutationService: GoalMutationServiceProtocol
     private var cancellables = Set<AnyCancellable>()
     
     // MARK: - Computed Properties
+    var earliestSelectableDeadline: Date {
+        min(originalSnapshot.deadline, Calendar.current.startOfDay(for: Date()))
+    }
+
     var hasValidationErrors: Bool {
         !fieldErrors.isEmpty
     }
@@ -51,13 +61,26 @@ class GoalEditViewModel: ObservableObject {
     init(
         goal: Goal,
         modelContext: ModelContext,
-        goalMutationService: GoalMutationServiceProtocol? = nil
+        goalMutationService: GoalMutationServiceProtocol? = nil,
+        locale: Locale = .current
     ) {
         self.goal = goal
+        self.modelContext = modelContext
+        self.moneyLocale = locale
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.maximumFractionDigits = 16
+        let initialAmount = formatter.string(from: NSNumber(value: goal.targetAmount)) ?? String(goal.targetAmount)
+        self.originalAmountDraft = initialAmount
+        self.targetAmountDraft = initialAmount
+        self.selectedCurrency = goal.currency
         self.originalSnapshot = goal.createSnapshot()
         self.goalMutationService = goalMutationService
             ?? DIContainer.shared.makeGoalMutationService(modelContext: modelContext)
         
+        currencyLockReason = lookupCurrencyLockReason()
         setupChangeDetection()
         validateImmediately()
     }
@@ -83,6 +106,8 @@ class GoalEditViewModel: ObservableObject {
     private func updateDirtyState() {
         let wasDeep = isDirty
         isDirty = goal.hasChanges(from: originalSnapshot)
+            || targetAmountDraft != originalAmountDraft
+            || selectedCurrency != originalSnapshot.currency
         showingImpactPreview = isDirty && hasSignificantChanges
         
         if isDirty != wasDeep {
@@ -101,8 +126,75 @@ class GoalEditViewModel: ObservableObject {
     }
     
     // MARK: - Public Methods
+    func setTargetAmountDraft(_ draft: String) {
+        targetAmountDraft = draft
+        updateAmountFromDraft()
+        updateDirtyState()
+        validate()
+    }
+
+    func selectCurrency(_ currency: String) {
+        guard currencyLockReason == nil else { return }
+        selectedCurrency = currency
+        updateAmountFromDraft()
+        updateDirtyState()
+        validate()
+    }
+
+    private var parsedAmount: MoneyInputParseResult {
+        MoneyInputParser.parse(rawText: targetAmountDraft, currency: selectedCurrency, locale: moneyLocale)
+    }
+
+    private func updateAmountFromDraft() {
+        // Keep persisted precision if the user has not touched the original amount/currency.
+        if targetAmountDraft == originalAmountDraft && selectedCurrency == originalSnapshot.currency {
+            goal.targetAmount = originalSnapshot.targetAmount
+        } else if let value = parsedAmount.amount?.doubleValue, value.isFinite, value > 0 {
+            goal.targetAmount = value
+        }
+    }
+
+    private func lookupCurrencyLockReason() -> String? {
+        if !(goal.allocations ?? []).isEmpty || !goal.allocatedAssets.isEmpty || goal.currentTotal != 0 {
+            return "Currency cannot change after savings have been allocated to this goal."
+        }
+        do {
+            let goalID = goal.id
+            var plans = FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.goalId == goalID })
+            plans.fetchLimit = 1
+            if try !modelContext.fetch(plans).isEmpty {
+                return "Currency cannot change after this goal has been included in a monthly plan."
+            }
+            let execution = try modelContext.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+            if execution.contains(where: { record in
+                record.goalIds.contains(goalID)
+                    || record.snapshot?.goalSnapshots.contains(where: { $0.goalId == goalID }) == true
+                    || record.completedExecution?.goalSnapshots.contains(where: { $0.goalId == goalID }) == true
+            }) {
+                return "Currency cannot change after this goal has been included in tracking history."
+            }
+            return nil
+        } catch {
+            return "Currency cannot be changed right now because this goal’s history could not be checked."
+        }
+    }
+
     func validate() {
-        fieldErrors = goal.validationErrorsByField()
+        var errors = goal.validationErrorsByField()
+        // An existing goal naturally approaches or passes its deadline. Only a new date
+        // must meet the date rule; editing another field must not silently reschedule it.
+        if goal.deadline == originalSnapshot.deadline { errors.removeValue(forKey: .deadline) }
+        if targetAmountDraft != originalAmountDraft || selectedCurrency != originalSnapshot.currency {
+            let result = parsedAmount
+            if let failure = result.failure, !targetAmountDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                errors[.targetAmount] = failure.message
+            } else if let amount = result.amount?.doubleValue, amount.isFinite, amount > 0 {
+                errors.removeValue(forKey: .targetAmount)
+            } else {
+                errors[.targetAmount] = "Target amount must be greater than zero"
+            }
+        }
+        fieldErrors = errors
         validationErrors = GoalValidationField.allCases.compactMap { fieldErrors[$0] }
     }
     
@@ -135,7 +227,24 @@ class GoalEditViewModel: ObservableObject {
                originalSnapshot.reminderFrequency == nil || originalSnapshot.reminderTime == nil {
                 _ = await NotificationManager.shared.requestPermission()
             }
-            try await goalMutationService.saveGoal(goal)
+            let previousCurrency = goal.currency
+            if selectedCurrency != originalSnapshot.currency {
+                currencyLockReason = lookupCurrencyLockReason()
+                if let currencyLockReason {
+                    selectedCurrency = originalSnapshot.currency
+                    updateAmountFromDraft()
+                    updateDirtyState()
+                    validate()
+                    throw GoalEditError.cannotSave(currencyLockReason)
+                }
+                goal.currency = selectedCurrency
+            }
+            do {
+                try await goalMutationService.saveGoal(goal)
+            } catch {
+                goal.currency = previousCurrency
+                throw error
+            }
 
             // Verify data was saved by re-reading from context
             AppLog.info("✅ Goal '\(goal.name)' saved successfully", category: .goalEdit)
@@ -150,6 +259,8 @@ class GoalEditViewModel: ObservableObject {
         // Revert all changes by copying values from snapshot
         goal.name = originalSnapshot.name
         goal.targetAmount = originalSnapshot.targetAmount
+        targetAmountDraft = originalAmountDraft
+        selectedCurrency = originalSnapshot.currency
         goal.deadline = originalSnapshot.deadline
         goal.startDate = originalSnapshot.startDate
         goal.reminderFrequency = originalSnapshot.reminderFrequency
@@ -161,7 +272,7 @@ class GoalEditViewModel: ObservableObject {
         
         // Reset state
         isDirty = false
-        validationErrors.removeAll()
+        validate()
         showingImpactPreview = false
         
     }

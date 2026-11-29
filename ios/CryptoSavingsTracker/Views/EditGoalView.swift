@@ -13,8 +13,10 @@ struct EditGoalView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @StateObject private var viewModel: GoalEditViewModel
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var showingCurrencyPicker = false
     @State private var showingDeleteConfirmation = false
     @State private var showingArchiveConfirmation = false
     @State private var showingDiscardConfirmation = false
@@ -83,12 +85,12 @@ struct EditGoalView: View {
         )
     }
 
-    private var targetAmountBinding: Binding<Double> {
+    private var targetAmountBinding: Binding<String> {
         Binding(
-            get: { viewModel.goal.targetAmount },
+            get: { viewModel.targetAmountDraft },
             set: { newValue in
-                viewModel.goal.targetAmount = newValue
-                handleFormChange()
+                saveErrorMessage = nil
+                viewModel.setTargetAmountDraft(newValue)
             }
         )
     }
@@ -146,7 +148,7 @@ struct EditGoalView: View {
                         VStack(spacing: 16) {
                             ImpactPreviewCard(
                                 impact: viewModel.impactSummary,
-                                currency: viewModel.goal.currency
+                                currency: viewModel.selectedCurrency
                             )
                             .padding(.horizontal)
                             
@@ -179,30 +181,51 @@ struct EditGoalView: View {
                         // Target Amount
                         FormField(label: "Target Amount") {
                             VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 12) {
-                                    Text(viewModel.goal.currency)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 8)
-                                        .background(DesignSystemColors.elevatedSurface(colorScheme))
-                                        .cornerRadius(8)
-                                        .font(.body.monospaced())
-                                    
-                                    TextField(
-                                        "0.00",
-                                        value: targetAmountBinding,
-                                        format: .number.precision(.fractionLength(2))
-                                    )
+                                TextField("0", text: targetAmountBinding)
                                     .textFieldStyle(.roundedBorder)
+                                    .font(.body.monospacedDigit())
                                     .designSystemDecimalKeyboard()
-                                    .accessibilityLabel("Target amount in \(viewModel.goal.currency)")
+                                    .accessibilityIdentifier("editGoalTargetAmountField")
+                                    .accessibilityLabel("Target amount in \(viewModel.selectedCurrency)")
                                     .focused($focusedField, equals: .targetAmount)
-                                }
 
                                 if shouldShowValidationFeedback, let error = viewModel.fieldErrors[.targetAmount] {
                                     GoalFormInlineError(message: error)
                                 }
                             }
                             .id(GoalValidationField.targetAmount)
+                        }
+                        FormField(label: "Currency") {
+                            if let lockReason = viewModel.currencyLockReason {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Label(viewModel.goal.currency, systemImage: "lock")
+                                        .font(.body.monospacedDigit())
+                                        .accessibilityIdentifier("editGoalLockedCurrency")
+                                    Text(lockReason)
+                                        .font(.caption)
+                                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                                }
+                            } else {
+                                Button {
+                                    focusedField = nil
+                                    showingCurrencyPicker = true
+                                } label: {
+                                    HStack {
+                                        Label(viewModel.selectedCurrency, systemImage: "banknote")
+                                        Spacer()
+                                        Image(systemName: "chevron.up.chevron.down")
+                                            .font(.caption)
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                                .designSystemSecondaryButton()
+                                .accessibilityLabel("Change goal currency")
+                                .accessibilityValue(viewModel.selectedCurrency)
+                                .accessibilityIdentifier("editGoalCurrencyButton")
+                                Text("Changing currency does not convert the target amount.")
+                                    .font(.caption)
+                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                            }
                         }
                     }
                     
@@ -256,7 +279,7 @@ struct EditGoalView: View {
                                 DatePicker(
                                     "Deadline",
                                     selection: deadlineBinding,
-                                    in: Date()...,
+                                    in: viewModel.earliestSelectableDeadline...,
                                     displayedComponents: .date
                                 )
                                 .datePickerStyle(.compact)
@@ -301,6 +324,19 @@ struct EditGoalView: View {
                 }
                 .background(DesignSystemColors.canvas(colorScheme))
                 .navigationTitle("Edit Goal")
+                .sheet(isPresented: $showingCurrencyPicker) {
+                    SearchableCurrencyPicker(
+                        selectedCurrency: Binding(
+                            get: { viewModel.selectedCurrency },
+                            set: {
+                                saveErrorMessage = nil
+                                viewModel.selectCurrency($0)
+                            }
+                        ),
+                        pickerType: .fiat,
+                        titleOverride: "Goal Currency"
+                    )
+                }
 #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
 #endif

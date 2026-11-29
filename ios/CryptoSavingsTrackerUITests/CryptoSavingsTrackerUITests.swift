@@ -264,6 +264,60 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     }
 
     @MainActor
+    func testEditGoalKeyboardAmountAndCurrencySave() {
+        #if os(iOS)
+        relaunch(extraArguments: [
+            "UITEST_SEED_GOALS", "UITEST_SEED_PUBLIC_CURRENCY_CATALOG",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+        ])
+        openGoalsTab()
+
+        func openEditor() {
+            let row = app.buttons["goalRow-UI Goal Seed"]
+            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            row.swipeLeft()
+            let edit = app.buttons["Edit"]
+            XCTAssertTrue(edit.waitForExistence(timeout: 5))
+            edit.tap()
+        }
+
+        openEditor()
+        let amount = app.textFields["editGoalTargetAmountField"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 8))
+        amount.tap()
+        clearTextField(amount)
+        amount.typeText("24")
+        XCTAssertEqual(amount.value as? String, "24")
+        amount.typeText("00.50")
+        XCTAssertEqual(amount.value as? String, "2400.50")
+        amount.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(amount.value as? String, "2400.5")
+
+        let currency = app.buttons["editGoalCurrencyButton"]
+        XCTAssertTrue(currency.exists)
+        currency.tap()
+        let search = app.textFields["currencySearchField"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("GBP")
+        let pounds = app.descendants(matching: .any)["currencyCell-GBP"].firstMatch
+        XCTAssertTrue(pounds.waitForExistence(timeout: 8))
+        pounds.tap()
+        XCTAssertEqual(currency.value as? String, "GBP")
+        XCTAssertEqual(amount.value as? String, "2400.5")
+
+        let save = app.buttons["saveGoalChangesButton"]
+        XCTAssertTrue(save.waitForExistence(timeout: 8))
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8))
+        openEditor()
+        XCTAssertTrue(amount.waitForExistence(timeout: 8))
+        XCTAssertEqual(amount.value as? String, "2400.5")
+        XCTAssertEqual(currency.value as? String, "GBP")
+        #endif
+    }
+
+    @MainActor
     func testArchiveFailureStaysInEditorAndRetrySucceeds() throws {
         relaunch(extraArguments: [
             "UITEST_SEED_GOALS",
