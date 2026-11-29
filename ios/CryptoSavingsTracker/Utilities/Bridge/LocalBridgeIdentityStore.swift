@@ -49,37 +49,24 @@ final class LocalBridgeIdentityStore: BridgePackageSigning {
     }
 
     func createTrustedDevice(displayName: String) throws -> TrustedBridgeDevice {
-        let keyID = UUID().uuidString
-        let identity = try identity(for: keyID)
-
-        return TrustedBridgeDevice(
-            id: UUID(),
-            displayName: displayName,
-            fingerprint: identity.fingerprint,
-            signingKeyID: identity.signingKeyID,
-            publicKeyRepresentation: identity.publicKeyRepresentation,
-            signingAlgorithm: identity.algorithm,
-            addedAt: .now,
-            lastSuccessfulSyncAt: nil,
-            trustState: .active
-        )
+        try localDevice(keyID: UUID().uuidString, displayName: displayName)
     }
 
     func localBridgeIdentity(displayName: String) throws -> TrustedBridgeDevice {
-        let keyID = localBridgeSigningKeyID()
-        let identity = try identity(for: keyID)
+        try localDevice(keyID: localBridgeSigningKeyID(), displayName: displayName)
+    }
 
-        return TrustedBridgeDevice(
-            id: UUID(),
-            displayName: displayName,
-            fingerprint: identity.fingerprint,
-            signingKeyID: identity.signingKeyID,
-            publicKeyRepresentation: identity.publicKeyRepresentation,
-            signingAlgorithm: identity.algorithm,
-            addedAt: .now,
-            lastSuccessfulSyncAt: nil,
-            trustState: .active
+    private func localDevice(keyID: String, displayName: String) throws -> TrustedBridgeDevice {
+        let identity = try identity(for: keyID)
+        var device = TrustedBridgeDevice(
+            id: UUID(), displayName: displayName, fingerprint: identity.fingerprint,
+            signingKeyID: identity.signingKeyID, publicKeyRepresentation: identity.publicKeyRepresentation,
+            signingAlgorithm: identity.algorithm, addedAt: .now, lastSuccessfulSyncAt: nil, trustState: .active
         )
+        #if REVOLUT_SANDBOX
+        device.sandboxModelVersion = BridgeCapabilityManifest.current().appModelSchemaVersion
+        #endif
+        return device
     }
 
     func makeBootstrapToken(displayName: String) throws -> BridgeBootstrapToken {

@@ -64,12 +64,12 @@ struct GoalBalanceCalculator {
     /// Each allocation's balance refresh and currency conversion are independent of the
     /// others, so they are fetched concurrently via a `TaskGroup` rather than sequentially,
     /// which matters when a goal has many asset allocations.
-    func calculateCurrentTotal(for goal: Goal) async -> GoalBalanceCalculation {
+    func calculateCurrentTotal(for goal: Goal, excludingAssets: Set<UUID> = [], includeBankShare: Bool = true) async -> GoalBalanceCalculation {
         let goalID = goal.id
         let goalCurrency = goal.currency
         let snapshots: [AllocationSnapshot] = goal.allocationBreakdown.compactMap { allocation in
             #if REVOLUT_SANDBOX
-            if allocation.asset.revolutEnrollmentCurrency != nil { return nil }
+            if excludingAssets.contains(allocation.asset.id) || allocation.asset.revolutEnrollmentCurrency != nil { return nil }
             #endif
             let asset = allocation.asset
             let existingID = goal.allocations?.first { $0.asset?.id == asset.id }?.id
@@ -112,7 +112,7 @@ struct GoalBalanceCalculator {
         var total = contributions.reduce(0) { $0 + $1.total }
         var unavailable = contributions.contains { $0.hasConversionError }
         #if REVOLUT_SANDBOX
-        if goal.revolutEnrollmentCurrency != nil {
+        if includeBankShare, goal.revolutEnrollmentCurrency != nil {
             if let funded = RevolutBoundary.share(for: goal) { total += Double(funded) / 100 }
             else { unavailable = true }
         }

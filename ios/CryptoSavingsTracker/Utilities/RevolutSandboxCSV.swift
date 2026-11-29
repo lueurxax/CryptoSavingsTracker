@@ -12,7 +12,10 @@ enum RevolutSandboxCSV {
     }
 
     static func file(in context: ModelContext) throws -> URL {
-        let excluded = try RevolutBoundary.disclosureExclusions(in: context)
+        try file(in: context, excluding: RevolutBoundary.disclosureExclusions(in: context))
+    }
+
+    static func file(in context: ModelContext, excluding excluded: RevolutDisclosureIDs) throws -> URL {
         let allocations = try context.fetch(FetchDescriptor<AssetAllocation>())
         let rows: [Row] = allocations.compactMap { allocation in
             guard let asset = allocation.asset, let goal = allocation.goal else { return nil }

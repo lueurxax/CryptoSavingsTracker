@@ -4,9 +4,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct RevolutSandboxSettingsView: View {
+    private enum PairField: Hashable { case address, fingerprint, code }
+    @FocusState private var pairField: PairField?
     @Environment(\.modelContext) private var context
     @ObservedObject private var client = RevolutSandboxClient.shared
-    @State private var address = "https://localhost:8765"
+    @State private var address = "https://localhost:\(RevolutEndpoint.approvedPort)"
     @State private var fingerprint = ""
     @State private var code = ""
     @State private var alert: String?
@@ -63,10 +65,30 @@ struct RevolutSandboxSettingsView: View {
                 }
             } else {
                 Section("Pair with owner service") {
-                    TextField("Sandbox HTTPS address", text: $address).accessibilityIdentifier("revolut.endpoint")
-                    TextField("Certificate SHA-256 fingerprint", text: $fingerprint).accessibilityIdentifier("revolut.pin")
-                    SecureField("One-time pairing code", text: $code).accessibilityIdentifier("revolut.code")
+                    TextField("Sandbox HTTPS address", text: $address)
+                        .focused($pairField, equals: .address)
+                        .autocorrectionDisabled()
+                        .onSubmit { pairField = .fingerprint }
+                        .accessibilityIdentifier("revolut.endpoint")
+                    TextField("Certificate SHA-256 fingerprint", text: $fingerprint)
+                        .focused($pairField, equals: .fingerprint)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.next)
+                        #endif
+                        .onSubmit { pairField = .code }
+                        .accessibilityIdentifier("revolut.pin")
+                    SecureField("One-time pairing code", text: $code)
+                        .focused($pairField, equals: .code)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .submitLabel(.done)
+                        #endif
+                        .onSubmit { pairField = nil }
+                        .accessibilityIdentifier("revolut.code")
                     Button("Pair device") {
+                        pairField = nil
                         run {
                             try await client.pair(address: address, fingerprint: fingerprint, code: code, context: context)
                             code = ""; fingerprint = ""

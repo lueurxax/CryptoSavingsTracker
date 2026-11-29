@@ -54,11 +54,19 @@ def main():
     parser.add_argument("--writer-destination", required=True)
     parser.add_argument("--viewer-destination", required=True)
     parser.add_argument("--port", type=int, default=8765, help="REVOLUT_SANDBOX_PORT used to build both products")
+    parser.add_argument("--currency", choices=("both", "EUR", "GBP"), default="both")
     args = parser.parse_args()
     if args.writer_destination == args.viewer_destination:
         parser.error("Use two different Apple destinations.")
     output = Path(tempfile.mkdtemp(prefix="cst-revolut-paired-"))
     print("Paired UI results " + str(output), flush=True)
+    for selected in (("GBP", "EUR") if args.currency == "both" else (args.currency,)):
+        results = output / selected
+        results.mkdir(mode=0o700)
+        run_currency(args, selected, results)
+
+
+def run_currency(args, selected, output):
     fixture = str(uuid4())
     with tempfile.TemporaryDirectory(prefix="cst-revolut-owner-") as directory:
         store = Store(directory)
@@ -68,20 +76,22 @@ def main():
             worker.start()
             try:
                 def env(role):
-                    return {"CST_REVOLUT_RUN_ID": fixture, "CST_REVOLUT_ROLE": role, "CST_REVOLUT_CERT_PIN": pin,
+                    return {"CST_REVOLUT_RUN_ID": fixture, "CST_REVOLUT_CURRENCY": selected,
+                            "CST_REVOLUT_ROLE": role, "CST_REVOLUT_CERT_PIN": pin,
                             "CST_REVOLUT_PAIR_CODE": identity.invite(store, role)}
 
                 writer = env("writer")
-                run_case(args.writer_plan, args.writer_destination, "testWriterLinksGBPHoldingAndSavesSplit", writer, output)
+                run_case(args.writer_plan, args.writer_destination, "testWriterLinksSelectedHoldingAndSavesSplit", writer, output)
                 run_case(args.writer_plan, args.writer_destination, "testWriterUsesBothAllocateAllEntryPoints", writer, output)
                 viewer = env("viewer")
-                run_case(args.viewer_plan, args.viewer_destination, "testViewerReadsWritersConfirmedGBPSplit",
+                run_case(args.viewer_plan, args.viewer_destination, "testViewerReadsConfirmedSplit",
                          viewer, output)
                 provider = FakeProvider(store=store)
-                for currency, amount in [("GBP", "45000"), ("EUR", "90000")]:
+                other = "EUR" if selected == "GBP" else "GBP"
+                for currency, amount in [(selected, "45000"), (other, "90000")]:
                     provider.set_balances(currency, [
                         {"currency": currency, "minor": amount, "basis": "ITAV", "ownFunds": True}])
-                run_case(args.viewer_plan, args.viewer_destination, "testPairedViewerRefreshesGBPDip", viewer, output)
+                run_case(args.viewer_plan, args.viewer_destination, "testPairedViewerRefreshesDrawdown", viewer, output)
             finally:
                 server.shutdown()
                 worker.join(timeout=5)

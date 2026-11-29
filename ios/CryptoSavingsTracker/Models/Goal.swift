@@ -198,7 +198,14 @@ final class Goal {
     
     /// Get all assets allocated to this goal
     var allocatedAssets: [Asset] {
-        allocationBreakdown.map(\.asset)
+        let ordinary = allocationBreakdown.map(\.asset)
+        #if REVOLUT_SANDBOX
+        if let id = revolutEnrollmentAssetID, !ordinary.contains(where: { $0.id == id }), let modelContext,
+           let enrolled = try? modelContext.fetch(FetchDescriptor<Asset>(predicate: #Predicate { $0.id == id })).first {
+            return ordinary + [enrolled]
+        }
+        #endif
+        return ordinary
     }
     
     /// Get unique assets (without duplicates) allocated to this goal

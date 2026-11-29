@@ -367,7 +367,10 @@ private struct ActiveGoalDetailContent: View {
     }
 
     private func hasStoredAllocation(_ asset: Asset) -> Bool {
-        (asset.allocations ?? []).contains { $0.goal?.id == goal.id }
+        #if REVOLUT_SANDBOX
+        if goal.revolutEnrollmentAssetID == asset.id { return true }
+        #endif
+        return (asset.allocations ?? []).contains { $0.goal?.id == goal.id }
     }
 
     private func goalTransactions(assets: [Asset]) -> [Transaction] {

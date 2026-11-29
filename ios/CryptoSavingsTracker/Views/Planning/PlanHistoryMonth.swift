@@ -45,6 +45,7 @@ struct PlanHistoryMonth: Identifiable {
         let hasUnavailableTotals: Bool
         #if REVOLUT_SANDBOX
         let bankReferences: [UUID: RevolutEnrollmentMarker]
+        let unresolvedBankGoals: Set<UUID>
         #endif
 
         init?(completion: CompletedExecution?) {
@@ -67,7 +68,14 @@ struct PlanHistoryMonth: Identifiable {
                 row.goalID.map { ($0, row) }
             }, uniquingKeysWith: { first, _ in first })
             self.bankReferences = bankReferences
-            let ordinaryGoals = self.goals.filter { !$0.goal.isSkipped && bankReferences[$0.goal.goalId] == nil }
+            let scope = RevolutPresentationScope.current(refs)
+            let unresolved = Set(goals.filter {
+                bankReferences[$0.goalId] == nil && scope.mayIncludeBank(goalID: $0.goalId, currency: $0.currency)
+            }.map(\.goalId))
+            unresolvedBankGoals = unresolved
+            let ordinaryGoals = self.goals.filter {
+                !$0.goal.isSkipped && bankReferences[$0.goal.goalId] == nil && !unresolved.contains($0.goal.goalId)
+            }
             #else
             let ordinaryGoals = self.goals.filter { !$0.goal.isSkipped }
             #endif
@@ -86,7 +94,7 @@ struct PlanHistoryMonth: Identifiable {
             let frozenGoalIDs = Set(goals.map(\.goalId))
             let hasUnmatchedContributions = contributionsByGoal?.keys.contains { !frozenGoalIDs.contains($0) } ?? false
             #if REVOLUT_SANDBOX
-            hasUnavailableTotals = !bankReferences.isEmpty || currencyTotals.count != goalsByCurrency.count || hasUnmatchedContributions
+            hasUnavailableTotals = !unresolved.isEmpty || !bankReferences.isEmpty || currencyTotals.count != goalsByCurrency.count || hasUnmatchedContributions
             #else
             hasUnavailableTotals = currencyTotals.count != goalsByCurrency.count || hasUnmatchedContributions
             #endif

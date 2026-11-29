@@ -50,4 +50,6 @@ python -m sandbox.revolut.paired_acceptance \
   --viewer-plan "$mac_ui_plan" --viewer-destination "platform=macOS,arch=arm64"
 ```
 
-The harness creates a private owner, provisions a device invitation for each role, drives the editor on both platforms, changes the fixture balance and verifies the results in XCTest. It prints the results directory. Verify ordinary allocations separately with the **CryptoSavingsTracker** Release configuration.
+The harness creates a private owner, provisions a device invitation for each role, drives the editor on both platforms, changes the fixture balance and verifies the results in XCTest. It prints the results directory. To run alongside the Release check, build both sandbox clients with `REVOLUT_SANDBOX_PORT=18675` and pass `--port 18675` to the paired harness.
+
+Run `python -m sandbox.revolut.release_acceptance --device "$simulator_id"` on a separate booted iOS simulator with Xcode and the Ruby `xcodeproj` gem available. This creates an isolated QA bundle with the production Release configuration, seeds €100 and one synthetic ETH, drives both saves through Manage Allocations, relaunches and verifies the two saved history entries. Its loopback listener on port 8765 counts contact attempts from the Release app.

@@ -21,6 +21,17 @@ nonisolated struct RevolutReplica: Codable, Sendable {
     var lastEpoch: Int?
     var localDisconnections: [String: Int]?
 
+    func supersededHoldings(latest: UUID?, online: Set<UUID>) -> Set<UUID> {
+        let privateData = assets.values.filter { $0.projection != nil || $0.staleBalance != nil }.map(\.assetID)
+        let prepared = queue.filter { $0.prepared != nil }.compactMap(\.assetID)
+        return Set(privateData + prepared).union(online).filter { $0 != latest }
+    }
+
+    mutating func discardFunding(for ids: Set<UUID>) {
+        for id in ids { assets[id.revolutKey]?.suppress(preserveDated: false) }
+        queue.removeAll { $0.prepared != nil && $0.assetID.map(ids.contains) == true }
+    }
+
     mutating func enqueue(_ command: RevolutCommand) throws -> RevolutQueuedCommand {
         guard let id = command.operationID else { throw RevolutClientError.invalidResponse }
         let body = try RevolutTransport.encode(command)

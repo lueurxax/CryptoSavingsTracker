@@ -10,6 +10,8 @@ final class RevolutEnrollmentMarker {
     var goalID: UUID?
     var currency: String = ""
     var splitRevision: Int = 0
+    // Confirmed owner assignments only. The complete set is expressed in the marker currency's native minor units.
+    var confirmedTargets: Data?
     var trackingMonth: String?
     var monthLabel: String?
     var timeZoneID: String?
@@ -101,7 +103,8 @@ enum RevolutBoundary {
         pending.removeValue(forKey: assetID)
     }
 
-    static func applyEnrollment(asset: Asset, goals: [Goal], currency: String, splitRevision: Int) throws {
+    static func applyEnrollment(asset: Asset, goals: [Goal], currency: String, splitRevision: Int,
+                                assignments: [UUID: Int64]? = nil) throws {
         guard let context = asset.modelContext, ["EUR", "GBP"].contains(currency), currency == asset.currency,
               splitRevision >= 0, goals.allSatisfy({ $0.currency == currency && $0.modelContext === context })
         else { throw Error.invalidImport }
@@ -113,14 +116,57 @@ enum RevolutBoundary {
         }) else { throw Error.invalidImport }
         let assetRows = rows.filter { $0.assetID == asset.id }
         guard (assetRows.map(\.splitRevision).max() ?? 0) <= splitRevision else { throw Error.unavailable }
-        if !assetRows.contains(where: { $0.goalID == nil && $0.splitRevision == splitRevision }) {
-            context.insert(RevolutEnrollmentMarker(assetID: asset.id, goalID: nil, currency: currency, splitRevision: splitRevision))
+        let revisionRows = assetRows.filter { $0.goalID == nil && $0.splitRevision == splitRevision }
+        var encoded: Data?
+        if let assignments {
+            guard assignments.values.allSatisfy({ $0 >= 0 }) else { throw Error.invalidImport }
+            let native = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.revolutKey, String($0.value)) })
+            encoded = try RevolutTransport.encode(native)
+            guard revisionRows.compactMap(\.confirmedTargets).allSatisfy({ $0 == encoded }) else { throw Error.unavailable }
+        }
+        if revisionRows.isEmpty || (encoded != nil && !revisionRows.contains { $0.confirmedTargets == encoded }) {
+            let marker = RevolutEnrollmentMarker(assetID: asset.id, goalID: nil, currency: currency, splitRevision: splitRevision)
+            marker.confirmedTargets = encoded
+            context.insert(marker)
         }
         let existing = Set(assetRows.compactMap(\.goalID))
         for goalID in ids.subtracting(existing) {
             context.insert(RevolutEnrollmentMarker(assetID: asset.id, goalID: goalID, currency: currency, splitRevision: splitRevision))
         }
         // The caller saves these markers with the confirmed assignments.
+    }
+
+    static func confirmedAssignments(for asset: Asset) throws -> [String: RevolutWireMoney]? {
+        guard let context = asset.modelContext else { throw Error.unavailable }
+        let rows = try markers(in: context).filter { $0.assetID == asset.id }
+        guard let revision = rows.map(\.splitRevision).max() else { return nil }
+        let latest = rows.filter { $0.goalID == nil && $0.splitRevision == revision }
+        let payloads = Set(latest.compactMap(\.confirmedTargets))
+        guard latest.allSatisfy({ $0.currency == asset.currency }), payloads.count <= 1 else { throw Error.unavailable }
+        guard let data = payloads.first else { return nil }
+        let raw = try JSONDecoder().decode([String: String].self, from: data)
+        var result: [String: RevolutWireMoney] = [:]
+        for (key, value) in raw {
+            guard let id = UUID(uuidString: key), id.revolutKey == key, let units = Int64(value),
+                  units >= 0, String(units) == value else { throw Error.invalidImport }
+            result[key] = RevolutWireMoney(units, asset.currency)
+        }
+        return result
+    }
+
+    static func mirrorAssignment(_ units: Int64, asset: Asset, goal: Goal, in context: ModelContext) {
+        let matches = (asset.allocations ?? []).filter { $0.goal?.id == goal.id }
+        let amount = NSDecimalNumber(decimal: Decimal(units) / 100).doubleValue
+        // Older SwiftData rows can mirror only values that survive their Double round trip.
+        // A marker preserves navigation and the full exact target beyond that range.
+        guard (try? RevolutWireMoney.fromLegacy(amount, currency: asset.currency))?.units == units else {
+            for row in matches { context.delete(row) }
+            return
+        }
+        if let first = matches.first {
+            if first.amount != amount { first.updateAmount(amount) }
+            for duplicate in matches.dropFirst() { context.delete(duplicate) }
+        } else { context.insert(AssetAllocation(asset: asset, goal: goal, amount: amount)) }
     }
 
     static func updateProjection(assetID: UUID, currency: String, splitRevision: Int, snapshotRevision: Int,
@@ -171,6 +217,15 @@ enum RevolutBoundary {
         guard !rows.contains(where: { assetIDs.contains($0.assetID) || $0.goalID.map(goalIDs.contains) == true }),
               assetIDs.isDisjoint(with: pending.keys),
               pending.values.allSatisfy({ $0.isDisjoint(with: goalIDs) }) else { throw Error.unsupported }
+    }
+
+    static func authorizeGoalRemoval(_ action: String, in context: ModelContext, goals: [Goal],
+                                     requestedIDs: Set<UUID>? = nil) throws {
+        let goalIDs = requestedIDs ?? Set(goals.map(\.id))
+        let assetIDs = Set(goals.flatMap { ($0.allocations ?? []).compactMap { $0.asset?.id } })
+        try check(in: context, assetIDs: assetIDs, goalIDs: goalIDs)
+        if !assetIDs.isEmpty { try authorize("allocation", in: context, assetIDs: assetIDs) }
+        try authorize(action, in: context, goalIDs: goalIDs)
     }
 
     static func authorize(_ action: String, in context: ModelContext, assetIDs: Set<UUID> = [], goalIDs: Set<UUID> = []) throws {

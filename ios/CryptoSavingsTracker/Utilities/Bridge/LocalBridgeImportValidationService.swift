@@ -38,7 +38,7 @@ final class LocalBridgeImportValidationService {
     ) throws -> SignedImportPackage {
         #if REVOLUT_SANDBOX
         guard trustedDevice?.sandboxModelVersion == capabilityManifest.appModelSchemaVersion else { throw RevolutBoundary.Error.incompatibleBridge }
-        try RevolutBoundary.validateBridge(snapshotEnvelope)
+        try snapshotExportService.validateStagedSnapshot(snapshotEnvelope)
         #endif
         let baseDatasetFingerprint = snapshotEnvelope.manifest.baseDatasetFingerprint
         let editedSnapshot = try snapshotEnvelope.withComputedFingerprint()

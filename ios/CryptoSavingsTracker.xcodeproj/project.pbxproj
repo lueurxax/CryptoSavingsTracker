@@ -458,6 +458,7 @@
 				INFOPLIST_FILE = CryptoSavingsTracker/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "CST Revolut Sandbox";
 				REVOLUT_SANDBOX_HOST = localhost;
+				REVOLUT_SANDBOX_PORT = 8765;
 				REVOLUT_SANDBOX_CLOUD_SYNC = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.finance";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Discover and connect to your trusted Mac for foreground Local Bridge Sync sessions.";

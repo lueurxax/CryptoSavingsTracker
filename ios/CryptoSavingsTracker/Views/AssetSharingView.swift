@@ -647,7 +647,13 @@ struct AssetSharingView: View {
             return
         }
         isSaving = true
-        defer { isSaving = false }
+        Task { @MainActor in
+            defer { isSaving = false }
+            await saveOrdinaryAllocations()
+        }
+    }
+
+    private func saveOrdinaryAllocations() async {
 
         // Ensure the backing cache is updated so validation reflects the displayed balance.
         cacheFetchedBalanceIfNeeded()
@@ -672,7 +678,9 @@ struct AssetSharingView: View {
                 guard let goal = goalsByID[goalID] else { return nil }
                 return (goal, amount)
             }
-            try service.updateAllocations(for: asset, newAllocations: newAllocations)
+            try await PersistenceOperationTransaction.withMutationAdmission {
+                try service.updateAllocations(for: asset, newAllocations: newAllocations)
+            }
             dismiss()
         } catch {
             saveError = error.localizedDescription

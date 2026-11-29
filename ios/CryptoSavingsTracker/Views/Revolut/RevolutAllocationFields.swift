@@ -10,6 +10,7 @@ struct RevolutAllocationFields: View {
     @ObservedObject private var client = RevolutSandboxClient.shared
     @State private var initialApplied = false
     @State private var busy = false
+    @FocusState private var editingGoal: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -36,6 +37,7 @@ struct RevolutAllocationFields: View {
                                         draft.text[goal.id.revolutKey] = $0
                                         draft.allocateAllGoal = nil; draft.changed = true
                                     }))
+                                    .focused($editingGoal, equals: goal.id)
                                     #if os(iOS)
                                     .keyboardType(.decimalPad)
                                     #endif
@@ -63,11 +65,35 @@ struct RevolutAllocationFields: View {
                 .disabled(busy || !client.online)
                 .accessibilityIdentifier("revolut.editor.refresh")
             } else {
-                Text("Recover the confirmed split from the owner service.")
+                if let targets = try? RevolutBoundary.confirmedAssignments(for: asset) {
+                    Text("Confirmed assignments").font(.headline)
+                    ForEach(goals.filter { targets[$0.id.revolutKey] != nil }, id: \.id) { goal in
+                        if let amount = targets[goal.id.revolutKey] { LabeledContent(goal.name, value: amount.label) }
+                    }
+                }
+                Text("Recover current funding from the owner service.")
                 Button("Recover request") { run { try await client.recover() } }
             }
         }
         .padding(.horizontal)
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Button("Clear amount") {
+                    if let editingGoal {
+                        draft.text[editingGoal.revolutKey] = ""
+                        draft.allocateAllGoal = nil
+                        draft.changed = true
+                    }
+                }
+                .disabled(editingGoal == nil)
+                .accessibilityIdentifier("revolut.keyboard.clear")
+                Spacer()
+                Button("Done") { editingGoal = nil }
+                    .accessibilityIdentifier("revolut.keyboard.done")
+            }
+        }
+        #endif
         .onAppear { load() }
         .onChange(of: client.state(for: asset)) { _, _ in load() }
     }

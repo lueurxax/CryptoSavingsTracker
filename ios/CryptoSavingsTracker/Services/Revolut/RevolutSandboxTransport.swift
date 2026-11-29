@@ -8,6 +8,12 @@ nonisolated struct RevolutEndpoint: Codable, Equatable, Sendable {
     let url: URL
     let pin: String
 
+    static var approvedPort: Int {
+        guard let text = Bundle.main.object(forInfoDictionaryKey: "RevolutSandboxPort") as? String,
+              let port = Int(text), (1...65_535).contains(port) else { return 8765 }
+        return port
+    }
+
     private enum CodingKeys: String, CodingKey { case url, pin }
     init(from decoder: Decoder) throws {
         let keys = try decoder.container(keyedBy: CodingKeys.self)
@@ -19,7 +25,7 @@ nonisolated struct RevolutEndpoint: Codable, Equatable, Sendable {
         let allowed = Set(["localhost", "127.0.0.1", "[::1]", "::1", host.lowercased()])
         guard let parts = URLComponents(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               parts.scheme?.lowercased() == "https", let name = parts.host?.lowercased(), allowed.contains(name),
-              parts.port == 8765, parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              parts.port == Self.approvedPort, parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
               parts.path == "" || parts.path == "/", let base = parts.url else { throw RevolutClientError.invalidEndpoint }
         let pin = fingerprint.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard pin.utf8.count == 64, pin.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
@@ -109,19 +115,5 @@ nonisolated enum RevolutTransport {
         }
     }
 
-    // Synchronous legacy mutation entry points need an authority decision before SwiftData writes.
-    // URLSession delivers results on its own queue, independently of the calling MainActor.
-    static func commandSync(_ body: Data, credential: RevolutCredential) throws -> Data {
-        let reply = OSAllocatedUnfairLock(initialState: Result<Data, Error>?.none)
-        let signal = DispatchSemaphore(value: 0)
-        send(endpoint: credential.endpoint, token: credential.token, path: "v1/command", body: body) { result in
-            reply.withLock { $0 = result }
-            signal.signal()
-        }
-        guard signal.wait(timeout: .now() + 13) == .success, let result = reply.withLock({ $0 }) else {
-            throw RevolutClientError.unavailable
-        }
-        return try result.get()
-    }
 }
 #endif

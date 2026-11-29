@@ -63,8 +63,11 @@ nonisolated struct RevolutWireAsset: Codable, Equatable, Sendable {
     let assetID: UUID
     let currency: String
     var phase: String
-    let sessionGeneration, bindingGeneration, accessRevision, splitRevision, snapshotRevision: Int
-    let assignments, reserves: [String: RevolutWireMoney]
+    let sessionGeneration, bindingGeneration, accessRevision: Int
+    var splitRevision: Int
+    let snapshotRevision: Int
+    var assignments: [String: RevolutWireMoney]
+    let reserves: [String: RevolutWireMoney]
     var projection: RevolutWireProjection?
     var observedAt, expiresAt: TimeInterval?
     var staleBalance: RevolutWireMoney?
@@ -137,6 +140,7 @@ nonisolated struct RevolutWireState: Codable, Sendable {
     let pairedDevices: [RevolutWireDevice]
     let pendingCleanups: [RevolutWireCleanup]?
     let enrolledAssetIDs, enrolledGoalIDs: [UUID]
+    let latestAssetID: UUID?
     let asset: RevolutWireAsset?
 }
 
@@ -151,7 +155,9 @@ nonisolated struct RevolutWireChoice: Codable, Identifiable, Sendable {
 
 nonisolated struct RevolutWireResult: Codable, Sendable {
     let status: String
-    var assetID: UUID?
+    var assetID, operationID: UUID?
+    var month: String?
+    var goalIDs: [UUID]?
     var currency: String?
     var attemptID, confirmationID, saveOperationID, receiptID: String?
     var choices: [RevolutWireChoice]?

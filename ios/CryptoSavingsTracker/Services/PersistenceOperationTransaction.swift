@@ -559,3 +559,14 @@ struct PersistenceAllocationGraphSnapshot {
         }
     }
 }
+
+extension PersistenceOperationTransaction {
+    /// The synchronous closure verifies every authority guard before staging any model changes.
+    @MainActor static func withMutationAdmission<Value>(_ operation: () throws -> Value) async throws -> Value {
+        #if REVOLUT_SANDBOX
+        return try await RevolutSandboxClient.shared.withAdmission(operation)
+        #else
+        return try operation()
+        #endif
+    }
+}

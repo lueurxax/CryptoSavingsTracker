@@ -5,34 +5,49 @@ import XCTest
 /// same sandbox owner service. PIN and single-use invitations are delivered to the test runner.
 @MainActor
 final class RevolutPairedDeviceUITests: XCTestCase {
-    private let sample = "Travel · GBP"
-    private let emergency = "Emergency · GBP"
+    private var currency: String { (try? fixture("CURRENCY")) ?? "GBP" }
+    private var sterling: Bool { currency == "GBP" }
+    private var sample: String { "Travel · " + currency }
+    private var emergency: String { "Emergency · " + currency }
+    private var unallocated: String { sterling ? "152.37" : "150.00" }
+    private var allToTravel: String { sterling ? "452.37" : "450.00" }
 
-    func testWriterLinksGBPHoldingAndSavesSplit() throws {
+    private func money(_ value: String) -> String { value + " " + currency }
+
+    func testWriterLinksSelectedHoldingAndSavesSplit() throws {
         try requireRole("writer")
         let app = launch()
         try pair(app, role: "Writer")
         openAsset(app)
         activate(element("asset.balanceSource", app))
         activate(element("revolut.preview", app))
-        let euro = element("revolut.choice.EUR", app)
-        XCTAssertTrue(euro.waitForExistence(timeout: 12))
-        XCTAssertFalse(euro.isEnabled, "The EUR holding cannot fund a GBP asset.")
-        activate(element("revolut.choice.GBP", app))
+        let other = element("revolut.choice." + (sterling ? "EUR" : "GBP"), app)
+        XCTAssertTrue(other.waitForExistence(timeout: 12))
+        XCTAssertFalse(other.isEnabled, "A holding must match the asset currency.")
+        activate(element("revolut.choice." + currency, app))
         activate(element("revolut.activate", app))
-        assertAmount("652.37 GBP", id: "revolut.free", app: app)
+        assertAmount(money(sterling ? "652.37" : "150.00"), id: "revolut.free", app: app)
         activate(app.buttons["Done"].firstMatch)
         activate(element("manageAllocationButton", app))
+        if !sterling {
+            // EUR already has opening assignments. Verify cutover preserved them, then make a real edit.
+            verifyFunded(app, travel: money("300.00"), emergency: money("200.00"), free: money("150.00"))
+            enter("250", into: app.textFields["allocGoalAmountField-" + sample], app: app)
+            activate(element("saveAllocationsButton", app))
+            XCTAssertTrue(element("saveAllocationsButton", app).waitForNonExistence(timeout: 15))
+            activate(element("manageAllocationButton", app))
+            verifyFunded(app, travel: money("250.00"), emergency: money("200.00"), free: money("200.00"))
+        }
         enter("300", into: app.textFields["allocGoalAmountField-" + sample], app: app)
-        enter("200", into: app.textFields["allocGoalAmountField-" + emergency], app: app)
+        if sterling { enter("200", into: app.textFields["allocGoalAmountField-" + emergency], app: app) }
         activate(element("saveAllocationsButton", app))
         XCTAssertTrue(element("saveAllocationsButton", app).waitForNonExistence(timeout: 15))
         activate(element("manageAllocationButton", app))
-        verifyFunded(app, travel: "300.00 GBP", emergency: "200.00 GBP", free: "152.37 GBP")
+        verifyFunded(app, travel: money("300.00"), emergency: money("200.00"), free: money(unallocated))
         XCTAssertTrue(element("allocateRemaining-" + sample, app).exists)
     }
 
-    /// Requires the writer fixture immediately after testWriterLinksGBPHoldingAndSavesSplit.
+    /// Requires the writer fixture immediately after testWriterLinksSelectedHoldingAndSavesSplit.
     /// Restores the split used by the independent viewer fixture.
     func testWriterUsesBothAllocateAllEntryPoints() throws {
         try requireRole("writer")
@@ -40,44 +55,44 @@ final class RevolutPairedDeviceUITests: XCTestCase {
         openAsset(app)
         activate(element("manageAllocationButton", app))
         activate(element("allocateRemaining-" + sample, app))
-        XCTAssertEqual(app.textFields["allocGoalAmountField-" + sample].value as? String, "452.37")
+        XCTAssertEqual(app.textFields["allocGoalAmountField-" + sample].value as? String, allToTravel)
         activate(app.buttons["Cancel"].firstMatch)
         activate(element("allocateAllUnallocatedButton", app))
-        XCTAssertEqual(app.textFields["allocGoalAmountField-" + sample].value as? String, "452.37")
+        XCTAssertEqual(app.textFields["allocGoalAmountField-" + sample].value as? String, allToTravel)
         activate(element("saveAllocationsButton", app))
         XCTAssertTrue(element("saveAllocationsButton", app).waitForNonExistence(timeout: 15))
         activate(element("manageAllocationButton", app))
-        verifyFunded(app, travel: "452.37 GBP", emergency: "200.00 GBP", free: "0.00 GBP")
+        verifyFunded(app, travel: money(allToTravel), emergency: money("200.00"), free: money("0.00"))
         enter("300", into: app.textFields["allocGoalAmountField-" + sample], app: app)
         activate(element("saveAllocationsButton", app))
         XCTAssertTrue(element("saveAllocationsButton", app).waitForNonExistence(timeout: 15))
     }
 
-    func testViewerReadsWritersConfirmedGBPSplit() throws {
+    func testViewerReadsConfirmedSplit() throws {
         try requireRole("viewer")
         let app = launch()
         try pair(app, role: "Viewer")
         openAsset(app)
         activate(element("manageAllocationButton", app))
-        verifyFunded(app, travel: "300.00 GBP", emergency: "200.00 GBP", free: "152.37 GBP")
+        verifyFunded(app, travel: money("300.00"), emergency: money("200.00"), free: money(unallocated))
         XCTAssertFalse(app.textFields["allocGoalAmountField-" + sample].exists)
         XCTAssertFalse(element("saveAllocationsButton", app).isEnabled)
         app.terminate()
         app.launch()
         openAsset(app)
         activate(element("manageAllocationButton", app))
-        verifyFunded(app, travel: "300.00 GBP", emergency: "200.00 GBP", free: "152.37 GBP")
+        verifyFunded(app, travel: money("300.00"), emergency: money("200.00"), free: money(unallocated))
     }
 
-    /// The owner console has now changed GBP to £450 and separately changed EUR.
-    func testPairedViewerRefreshesGBPDip() throws {
+    /// The owner has lowered the selected holding to 450.00 and changed the other currency independently.
+    func testPairedViewerRefreshesDrawdown() throws {
         try requireRole("viewer")
         let app = launch()
         openAsset(app)
         activate(element("manageAllocationButton", app))
         activate(element("revolut.editor.refresh", app))
-        verifyFunded(app, travel: "270.00 GBP", emergency: "180.00 GBP", free: "0.00 GBP")
-        assertAmount("50.00 GBP", id: "revolut.shortfall", app: app)
+        verifyFunded(app, travel: money("270.00"), emergency: money("180.00"), free: money("0.00"))
+        assertAmount(money("50.00"), id: "revolut.shortfall", app: app)
     }
 
     private func fixture(_ key: String) throws -> String {
@@ -116,10 +131,30 @@ final class RevolutPairedDeviceUITests: XCTestCase {
         }
         let field = app.textFields["revolut.pin"]
         XCTAssertTrue(field.waitForExistence(timeout: 12), "A fresh fixture device must be unpaired.")
-        activate(field); field.typeText(try fixture("CERT_PIN"))
+        let pin = try fixture("CERT_PIN")
         let code = app.secureTextFields["revolut.code"]
-        activate(code); code.typeText(try fixture("PAIR_CODE"))
+        #if os(macOS)
+        activate(field)
+        field.typeText(pin)
+        activate(code)
+        code.typeText(try fixture("PAIR_CODE"))
+        #else
+        let ready = NSPredicate { _, _ in field.isHittable }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 8), .completed)
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        app.typeText(pin)
+        XCTAssertEqual((field.value as? String)?.lowercased(), pin)
+        app.typeText("\n")
+        code.typeText(try fixture("PAIR_CODE"))
+        app.typeText("\n")
+        #endif
         activate(element("revolut.pair", app))
+        let roleRow = element("revolut.role", app)
+        let error = element("revolut.error", app)
+        let pairedOrFailed = NSPredicate { _, _ in roleRow.exists || error.exists }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: pairedOrFailed, object: nil)],
+                                     timeout: 18), .completed)
+        if error.exists { XCTFail(error.label); return }
         assertAmount(role, id: "revolut.role", app: app)
         tab("Goals", app)
     }
@@ -138,13 +173,13 @@ final class RevolutPairedDeviceUITests: XCTestCase {
         #else
         activate(app.buttons["goalRow-" + sample].firstMatch)
         #endif
-        activate(element("assetRow-GBP", app))
+        activate(element("assetRow-" + currency, app))
     }
 
     private func verifyFunded(_ app: XCUIApplication, travel: String, emergency: String, free: String) {
         assertAmount(free, id: "revolut.free", app: app)
-        assertAmount(travel, id: "revolut.funded.2b4c5c9d-a70c-40db-befb-000000000102", app: app)
-        assertAmount(emergency, id: "revolut.funded.2b4c5c9d-a70c-40db-befb-000000000103", app: app)
+        assertAmount(travel, id: "revolut.funded.2b4c5c9d-a70c-40db-befb-" + (sterling ? "000000000102" : "000000000002"), app: app)
+        assertAmount(emergency, id: "revolut.funded.2b4c5c9d-a70c-40db-befb-" + (sterling ? "000000000103" : "000000000003"), app: app)
     }
 
     private func element(_ id: String, _ app: XCUIApplication) -> XCUIElement {
@@ -176,12 +211,15 @@ final class RevolutPairedDeviceUITests: XCTestCase {
         activate(field)
         field.typeKey("a", modifierFlags: .command)
         #else
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        if let existing = field.value as? String {
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
-        }
+        field.tap()
+        activate(app.buttons["revolut.keyboard.clear"].firstMatch)
         #endif
         field.typeText(text)
+        XCTAssertEqual(Double(field.value as? String ?? ""), Double(text))
+        #if os(iOS)
+        let done = app.buttons["revolut.keyboard.done"].firstMatch
+        if done.waitForExistence(timeout: 2) { done.tap() }
+        #endif
     }
 }
 #endif

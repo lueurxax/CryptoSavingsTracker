@@ -20,12 +20,12 @@ final class RevolutSandboxClientTests: XCTestCase {
 
     func testOnlyPinnedBuildEndpointCanReceiveCredentials() throws {
         let pin = String(repeating: "a", count: 64)
-        XCTAssertNoThrow(try RevolutEndpoint(address: "https://127.0.0.1:8765", fingerprint: pin))
-        for address in ["http://localhost:8765", "https://localhost:8766", "https://revolut.com:8765",
-                        "https://localhost:8765/callback", "https://name@localhost:8765", "https://localhost:8765?q=x"] {
+        XCTAssertNoThrow(try RevolutEndpoint(address: "https://127.0.0.1:\(RevolutEndpoint.approvedPort)", fingerprint: pin))
+        for address in ["http://localhost:\(RevolutEndpoint.approvedPort)", "https://localhost:\(RevolutEndpoint.approvedPort == 8766 ? 8767 : 8766)", "https://revolut.com:\(RevolutEndpoint.approvedPort)",
+                        "https://localhost:\(RevolutEndpoint.approvedPort)/callback", "https://name@localhost:\(RevolutEndpoint.approvedPort)", "https://localhost:\(RevolutEndpoint.approvedPort)?q=x"] {
             XCTAssertThrowsError(try RevolutEndpoint(address: address, fingerprint: pin))
         }
-        XCTAssertThrowsError(try RevolutEndpoint(address: "https://127.0.0.1:8765", fingerprint: "unknown"))
+        XCTAssertThrowsError(try RevolutEndpoint(address: "https://127.0.0.1:\(RevolutEndpoint.approvedPort)", fingerprint: "unknown"))
     }
 
     func testDisplayDistinguishesVerifiedZeroStaleMismatchedAndExpired() throws {
@@ -70,7 +70,7 @@ final class RevolutSandboxClientTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let path = folder.appendingPathComponent("replica")
-        let endpoint = try RevolutEndpoint(address: "https://localhost:8765", fingerprint: String(repeating: "c", count: 64))
+        let endpoint = try RevolutEndpoint(address: "https://localhost:\(RevolutEndpoint.approvedPort)", fingerprint: String(repeating: "c", count: 64))
         let credential = RevolutCredential(token: "fixture", deviceID: "device-1", endpoint: endpoint, cacheKey: Data(repeating: 5, count: 32))
         var cache = RevolutReplica()
         let asset = UUID(), opID = UUID(), goal = UUID()

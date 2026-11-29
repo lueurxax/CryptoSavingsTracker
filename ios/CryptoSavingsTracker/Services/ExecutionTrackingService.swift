@@ -182,6 +182,18 @@ final class ExecutionTrackingService {
 
     // MARK: - Lifecycle Operations
 
+    func startTrackingWithAuthority(for month: String, from plans: [MonthlyPlan], goals: [Goal]) async throws -> MonthlyExecutionRecord {
+        try await PersistenceOperationTransaction.withMutationAdmission { try startTracking(for: month, from: plans, goals: goals) }
+    }
+
+    func undoCompletionWithAuthority(_ record: MonthlyExecutionRecord) async throws {
+        try await PersistenceOperationTransaction.withMutationAdmission { try undoCompletion(record) }
+    }
+
+    func undoStartTrackingWithAuthority(_ record: MonthlyExecutionRecord) async throws {
+        try await PersistenceOperationTransaction.withMutationAdmission { try undoStartTracking(record) }
+    }
+
     /// Create execution record from current monthly plans
     func startTracking(
         for monthLabel: String,
@@ -511,6 +523,15 @@ final class ExecutionTrackingService {
         guard record.status == .closed else {
             throw ExecutionError.invalidState
         }
+        #if REVOLUT_SANDBOX
+        // Historical membership comes exclusively from the frozen period's markers.
+        let rows = try RevolutBoundary.markers(in: modelContext).filter { $0.monthLabel == record.monthLabel }
+        for (assetID, markers) in Dictionary(grouping: rows, by: \.assetID) {
+            let currencies = Set(markers.map(\.currency))
+            guard currencies.count == 1, let currency = currencies.first else { throw RevolutBoundary.Error.incompleteHistory }
+            try RevolutSandboxClient.shared.requireFrozenMonth(assetID: assetID, month: record.monthLabel, currency: currency)
+        }
+        #endif
         let goalIDs = Set(try canonicalActiveGoalIDs(from: record.goalIds))
         let plans = try fetchPlans(
             for: record.monthLabel,

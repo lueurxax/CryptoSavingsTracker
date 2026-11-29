@@ -55,6 +55,12 @@ extension RevolutBoundary {
         if closed {
             let closedRows = rows.filter { $0.monthLabel == record.monthLabel }
             members = Dictionary(grouping: closedRows, by: \.assetID).mapValues { Set($0.compactMap(\.goalID)) }
+            let scope = RevolutPresentationScope.current(rows)
+            let frozen = record.completedExecution?.goalSnapshots ?? record.snapshot?.goalSnapshots ?? []
+            let expected = scope.goalIDs.intersection(record.goalIds).union(frozen.compactMap {
+                scope.mayIncludeBank(goalID: $0.goalId, currency: $0.currency) ? $0.goalId : nil
+            })
+            guard expected.isSubset(of: Set(members.values.flatMap { $0 })) else { throw Error.incompleteHistory }
         } else {
             members = try monthMembers(in: context, goalIDs: Set(record.goalIds))
         }
@@ -67,7 +73,8 @@ extension RevolutBoundary {
                       let iso = rows.first(where: { $0.assetID == assetID })?.currency, response.currency == iso,
                       let values = response.contributions else { throw Error.incompleteHistory }
                 amounts = try Dictionary(uniqueKeysWithValues: ids.map { id in
-                    (id, try values[id.uuidString.lowercased()]?.require(iso, signed: true) ?? 0)
+                    guard let amount = values[id.uuidString.lowercased()] else { throw Error.incompleteHistory }
+                    return (id, try amount.require(iso, signed: true))
                 })
             } else {
                 amounts = try await client.contributions(assetID: assetID, month: record.monthLabel, timeZone: zone, goalIDs: ids)

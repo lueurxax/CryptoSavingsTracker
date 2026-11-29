@@ -41,6 +41,7 @@ final class RevolutSandboxClient: ObservableObject {
     private var verifiedEpoch: Int?
     private var foreground = true
     private var inFlight = Set<UUID>()
+    private var trustGeneration: UInt64 = 0
     private var cacheHealthy = true
 
     var isPaired: Bool { credential != nil }
@@ -52,6 +53,7 @@ final class RevolutSandboxClient: ObservableObject {
 
     func sceneActive(_ active: Bool) {
         foreground = active
+        trustGeneration &+= 1
         guard isPaired else { return }
         // A saved cache never establishes a new foreground session.
         sequence += 1; appliedSequence = sequence
@@ -149,6 +151,7 @@ final class RevolutSandboxClient: ObservableObject {
     }
 
     private func forgetRevokedDevice() throws {
+        trustGeneration &+= 1
         monitor?.cancel(); monitor = nil
         online = false; enabled = false; role = nil; recentlyRecoveredEpoch = nil
         knownOnline.removeAll(); previews.removeAll()
@@ -173,6 +176,14 @@ final class RevolutSandboxClient: ObservableObject {
             appliedSequence = order
             enrollmentCatalog = (Set(state.enrolledAssetIDs), Set(state.enrolledGoalIDs))
             pendingCleanups = state.pendingCleanups ?? []
+            // Scope the projection even when the selected holding's next reading is booked-only.
+            // A state request for a previously linked asset also reports the workspace selection.
+            let superseded = replica.supersededHoldings(latest: state.latestAssetID, online: knownOnline)
+            if !superseded.isEmpty {
+                try store { $0.discardFunding(for: superseded) }
+                knownOnline.subtract(superseded)
+                for id in superseded { RevolutBoundary.invalidateProjection(assetID: id) }
+            }
             if replica.lastRole != state.role || replica.lastEpoch != state.epoch {
                 try store { $0.lastRole = state.role; $0.lastEpoch = state.epoch }
             }
@@ -221,18 +232,14 @@ final class RevolutSandboxClient: ObservableObject {
                   let command = try? JSONDecoder().decode(RevolutCommand.self, from: item.payload) else { return false }
             return command.sessionGeneration == asset.sessionGeneration
         }
-        let hasAccess = state.enabled && !pendingDisconnect && replica.localDisconnections?[id.revolutKey] != asset.sessionGeneration
+        let hasAccess = id == state.latestAssetID && state.enabled && !pendingDisconnect &&
+            replica.localDisconnections?[id.revolutKey] != asset.sessionGeneration
         let isExpired = (asset.expiresAt ?? 0) <= Date().timeIntervalSince1970
         if !hasAccess || (isExpired && asset.projection != nil) {
             asset.suppress(preserveDated: false)
         }
         if !hasAccess || ["disconnected", "detached", "disabled", "renewalPending"].contains(asset.phase) {
             asset.suppress(preserveDated: false)
-        }
-        if asset.phase == "active" {
-            for old in replica.assets.values where old.assetID != id && (old.projection != nil || old.staleBalance != nil) {
-                try suppress(old.assetID, dated: false)
-            }
         }
         if let item = replica.queue.first(where: { $0.assetID == id && $0.prepared != nil }),
            let prepared = item.prepared, let command = try? JSONDecoder().decode(RevolutCommand.self, from: item.payload),
@@ -268,7 +275,10 @@ final class RevolutSandboxClient: ObservableObject {
     }
 
     private func mirror(_ wire: RevolutWireAsset, enrolledGoalIDs: [UUID]) throws {
-        guard let context else { return }
+        guard let displayContext = context else { return }
+        // Contacting the service from a form must never save that form's unconfirmed edits.
+        let context = ModelContext(displayContext.container)
+        context.autosaveEnabled = false
         let id = wire.assetID
         guard let asset = try context.fetch(FetchDescriptor<Asset>(predicate: #Predicate { $0.id == id })).first else { return }
         guard wire.currency == asset.currency, asset.revolutSplitRevision <= wire.splitRevision else {
@@ -280,26 +290,24 @@ final class RevolutSandboxClient: ObservableObject {
         let all = try context.fetch(FetchDescriptor<Goal>())
         let goals = all.filter { enrolled.contains($0.id) && $0.currency == wire.currency &&
             (amounts[$0.id] != nil || protectedGoals.contains($0.id) || $0.revolutEnrollmentAssetID == id) }
-        try RevolutBoundary.applyEnrollment(asset: asset, goals: goals, currency: wire.currency, splitRevision: wire.splitRevision)
-        // Mirror the owner's targets only. Funding, balances, bank times and contributions never enter SwiftData.
-        for goal in goals {
-            let minor = amounts[goal.id] ?? 0
-            let amount = NSDecimalNumber(decimal: Decimal(minor) / 100).doubleValue
-            let matches = (asset.allocations ?? []).filter { $0.goal?.id == goal.id }
-            if let first = matches.first {
-                if first.amount != amount { first.updateAmount(amount) }
-                for duplicate in matches.dropFirst() { context.delete(duplicate) }
-            } else { context.insert(AssetAllocation(asset: asset, goal: goal, amount: amount)) }
-        }
+        try RevolutBoundary.applyEnrollment(asset: asset, goals: goals, currency: wire.currency,
+                                              splitRevision: wire.splitRevision, assignments: amounts)
+        for goal in goals { RevolutBoundary.mirrorAssignment(amounts[goal.id] ?? 0, asset: asset, goal: goal, in: context) }
         if context.hasChanges { try context.save() }
         if Set(goals.map(\.id)).isSuperset(of: Set(amounts.keys).union(protectedGoals)) { try store { $0.pendingMirror.remove(id) } }
     }
 
     func state(for asset: Asset) -> RevolutWireAsset? {
         guard let value = replica.assets[asset.id.revolutKey] else { return nil }
-        return value.display(revision: asset.revolutSplitRevision, currency: asset.currency,
+        let revision = asset.revolutSplitRevision
+        var display = value.display(revision: revision, currency: asset.currency,
             canRead: online && knownOnline.contains(asset.id) && !replica.pendingMirror.contains(asset.id),
             now: Date().timeIntervalSince1970)
+        if revision > value.splitRevision, let targets = try? RevolutBoundary.confirmedAssignments(for: asset) {
+            display.splitRevision = revision
+            display.assignments = targets
+        }
+        return display
     }
 
     func isEnrolled(_ asset: Asset) -> Bool {
@@ -323,6 +331,7 @@ final class RevolutSandboxClient: ObservableObject {
     }
 
     private func offline(_ error: Error) {
+        trustGeneration &+= 1
         online = false
         knownOnline.removeAll()
         RevolutBoundary.invalidateProjection(assetID: nil)
@@ -666,43 +675,103 @@ extension RevolutSandboxClient {
         }
     }
 
-    func trackMonth(assetID: UUID, month: String, timeZone: String, goalIDs: Set<UUID>, operationID: UUID) throws {
-        guard let credential, online, role == "writer", verifiedEpoch == epoch else { throw RevolutClientError.restricted }
-        var cmd = RevolutCommand(op: "trackMonth", assetID: assetID, epoch: epoch, operationID: operationID)
-        cmd.month = month; cmd.timeZone = timeZone; cmd.goalIDs = goalIDs.sorted { $0.revolutKey < $1.revolutKey }
-        let queued = try enqueue(cmd)
-        do {
-            let data = try RevolutTransport.commandSync(queued.payload, credential: credential)
-            let answer = try JSONDecoder().decode(RevolutWireResult.self, from: data)
-            guard ["committed", "tracked"].contains(answer.status) else { throw RevolutClientError.invalidResponse }
-            try remove(queued, result: answer)
-        } catch let error as RevolutClientError {
-            if case .code(let code) = error, code != "operation_pending" { try remove(queued) }
-            else { offline(error) }
-            throw error
+    func withAdmission<Value>(_ operation: () throws -> Value) async throws -> Value {
+        let expectedDevice = credential?.deviceID
+        let expectedEpoch = epoch
+        let generation = trustGeneration
+        var used = [RevolutQueuedCommand]()
+        let value = try await RevolutMutationAdmission.perform(validate: {
+            guard self.cacheHealthy, self.foreground, self.online, self.role == "writer",
+                  self.verifiedEpoch == expectedEpoch, self.epoch == expectedEpoch,
+                  self.trustGeneration == generation, let expectedDevice, self.credential?.deviceID == expectedDevice
+            else { throw RevolutClientError.restricted }
+        }, admit: { command in
+            if let queued = try await self.admit(command) { used.append(queued) }
+        }, operation: operation)
+        if !used.isEmpty {
+            let ids = Set(used.map(\.operationID))
+            try store { $0.queue.removeAll { ids.contains($0.operationID) } }
         }
+        return value
+    }
+
+    func trackMonth(assetID: UUID, month: String, timeZone: String, goalIDs: Set<UUID>, operationID: UUID) throws {
+        var command = RevolutCommand(op: "trackMonth", assetID: assetID, epoch: epoch, operationID: operationID)
+        command.month = month
+        command.timeZone = timeZone
+        command.goalIDs = goalIDs.sorted { $0.revolutKey < $1.revolutKey }
+        try RevolutMutationAdmission.require(command)
     }
 
     func authorizeLifecycle(action: String, assetIDs: Set<UUID>, goalIDs: Set<UUID>) throws {
-        guard let credential, online, role == "writer", verifiedEpoch == epoch else { throw RevolutClientError.restricted }
-        let sort: (UUID, UUID) -> Bool = { $0.revolutKey < $1.revolutKey }
-        let assets = assetIDs.sorted(by: sort), goals = goalIDs.sorted(by: sort)
-        // A legacy retry has no request ID. Match the complete outstanding immutable intent.
-        let existing = replica.queue.first { item in
-            guard item.op == "lifecycle", let cmd = try? JSONDecoder().decode(RevolutCommand.self, from: item.payload) else { return false }
-            return cmd.epoch == epoch && cmd.action == action && cmd.assetIDs == assets && cmd.goalIDs == goals
+        var command = RevolutCommand(op: "lifecycle", epoch: epoch, operationID: UUID())
+        command.action = action
+        command.assetIDs = assetIDs.sorted { $0.revolutKey < $1.revolutKey }
+        command.goalIDs = goalIDs.sorted { $0.revolutKey < $1.revolutKey }
+        try RevolutMutationAdmission.require(command)
+    }
+
+    func requireFrozenMonth(assetID: UUID, month: String, currency: String) throws {
+        var read = RevolutCommand(op: "month", assetID: assetID, currency: currency, epoch: epoch)
+        read.month = month
+        try RevolutMutationAdmission.require(read)
+    }
+
+    private func verifyCurrentWriter(for command: RevolutCommand) async throws {
+        let stateBytes = try await post(RevolutTransport.encode(RevolutCommand(op: "state")))
+        let current = try JSONDecoder().decode(RevolutWireState.self, from: stateBytes)
+        guard current.status == "state", current.role == "writer", current.epoch == command.epoch,
+              !current.recoveryRequired, online, role == "writer", verifiedEpoch == command.epoch, foreground else {
+            offline(RevolutClientError.restricted)
+            throw RevolutClientError.restricted
         }
-        var cmd = RevolutCommand(op: "lifecycle", epoch: epoch, operationID: UUID())
-        cmd.action = action; cmd.assetIDs = assets; cmd.goalIDs = goals
-        let queued = try existing ?? enqueue(cmd)
+        if command.op == "lifecycle" {
+            guard Set(current.enrolledAssetIDs).isDisjoint(with: command.assetIDs ?? []),
+                  Set(current.enrolledGoalIDs).isDisjoint(with: command.goalIDs ?? []) else { throw RevolutBoundary.Error.unsupported }
+        }
+    }
+
+    private func admit(_ command: RevolutCommand) async throws -> RevolutQueuedCommand? {
+        if command.op == "month" {
+            guard let assetID = command.assetID, let period = command.month else { throw RevolutClientError.invalidResponse }
+            let frozen = try await readMonth(assetID: assetID, month: period)
+            guard frozen.status == "closed", frozen.assetID == assetID, frozen.month == period,
+                  frozen.currency == command.currency else { throw RevolutBoundary.Error.incompleteHistory }
+            try await verifyCurrentWriter(for: command)
+            return nil
+        }
+        let intent = try RevolutMutationAdmission.intent(command)
+        let existing = replica.queue.first { item in
+            guard item.op == command.op, let cached = try? JSONDecoder().decode(RevolutCommand.self, from: item.payload)
+            else { return false }
+            return (try? RevolutMutationAdmission.intent(cached)) == intent
+        }
+        let queued = try existing ?? enqueue(command)
+        guard inFlight.insert(queued.operationID).inserted else { throw RevolutClientError.pending }
+        defer { inFlight.remove(queued.operationID) }
         do {
-            let data = try RevolutTransport.commandSync(queued.payload, credential: credential)
-            let answer = try JSONDecoder().decode(RevolutWireResult.self, from: data)
-            guard answer.status == "admitted" else { throw RevolutClientError.restricted }
-            try remove(queued, result: answer)
-        } catch let error as RevolutClientError {
-            if case .code(let code) = error, code != "operation_pending" { try remove(queued) }
-            else { offline(error) }
+            let response = try await post(queued.payload)
+            let reply = try JSONDecoder().decode(RevolutWireResult.self, from: response)
+            switch command.op {
+            case "lifecycle":
+                guard reply.status == "admitted", reply.operationID == queued.operationID, reply.receiptID != nil
+                else { throw RevolutClientError.invalidResponse }
+            case "trackMonth":
+                guard reply.status == "tracked", reply.assetID == command.assetID, reply.month == command.month,
+                      Set(reply.goalIDs ?? []) == Set(command.goalIDs ?? []) else { throw RevolutClientError.invalidResponse }
+            default: throw RevolutClientError.restricted
+            }
+            // Receipt replay can be permitted to a former writer. A new local mutation
+            // additionally needs the current, authenticated writer epoch.
+            try await verifyCurrentWriter(for: command)
+            return queued
+        } catch {
+            if case let RevolutClientError.code(code) = error,
+               !["operation_pending", "service_unavailable"].contains(code), isPaired {
+                try remove(queued)
+            }
+            if case RevolutClientError.unavailable = error { offline(error) }
+            if case RevolutClientError.code("service_unavailable") = error { offline(error) }
             throw error
         }
     }

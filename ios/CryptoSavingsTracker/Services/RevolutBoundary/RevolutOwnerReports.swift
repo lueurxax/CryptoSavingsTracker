@@ -66,6 +66,7 @@ struct RevolutOwnerMonthGoal: View {
     let reference: RevolutEnrollmentMarker
     let goalName: String
     let ordinaryContribution: Double?
+    @ObservedObject private var client = RevolutSandboxClient.shared
     @State private var funded: Int64?
     @State private var contribution: Int64?
 
@@ -80,7 +81,8 @@ struct RevolutOwnerMonthGoal: View {
                 LabeledContent("Other contributions", value: ordinaryContribution.formatted(.currency(code: reference.currency)))
             }
         }
-        .task(id: reference.monthLabel) {
+        .task(id: [reference.assetID.uuidString, reference.goalID?.uuidString ?? "", reference.monthLabel ?? "",
+                   String(reference.splitRevision), String(client.online), String(client.epoch), String(client.confirmedCursor)]) {
             funded = nil
             contribution = nil
             guard let month = reference.monthLabel, let id = reference.goalID else { return }
@@ -91,10 +93,8 @@ struct RevolutOwnerMonthGoal: View {
             // A missing period-end valuation is unknown. Confirmed contributions
             // remain independently readable from this frozen month's receipt.
             funded = try? receipt.goalValues?[key]?.require(reference.currency)
-            if let contributions = receipt.contributions {
-                if let recorded = contributions[key] {
-                    contribution = try? recorded.require(reference.currency, signed: true)
-                } else { contribution = 0 }
+            if let recorded = receipt.contributions?[key] {
+                contribution = try? recorded.require(reference.currency, signed: true)
             }
         }
     }
@@ -184,11 +184,14 @@ struct RevolutPrivateMonthView: View {
             defer { busy = false }
             do {
                 if action == .track {
-                    try client.trackMonth(assetID: holding.assetID, month: period, timeZone: zone, goalIDs: selection, operationID: UUID())
-                    let ref = RevolutBoundary.ClosedMonthReference(assetID: holding.assetID, goalIDs: selection,
-                                                                   currency: holding.currency, splitRevision: holding.splitRevision, zone: zone)
-                    _ = try RevolutBoundary.stageMonthReferences([ref], month: period, in: context, tracking: true)
-                    try context.save()
+                    let operationID = UUID()
+                    try await client.withAdmission {
+                        try client.trackMonth(assetID: holding.assetID, month: period, timeZone: zone, goalIDs: selection, operationID: operationID)
+                        let ref = RevolutBoundary.ClosedMonthReference(assetID: holding.assetID, goalIDs: selection,
+                                                                       currency: holding.currency, splitRevision: holding.splitRevision, zone: zone)
+                        _ = try RevolutBoundary.stageMonthReferences([ref], month: period, in: context, tracking: true)
+                        try context.save()
+                    }
                     message = "Tracked goals saved."
                     return
                 }

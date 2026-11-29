@@ -38,6 +38,20 @@ final class LocalBridgeSnapshotExportService {
         self.capabilityManifest = capabilityManifest
     }
 
+    #if REVOLUT_SANDBOX
+    private var disclosure: (ModelContext) throws -> RevolutDisclosureIDs = { try RevolutBoundary.disclosureExclusions(in: $0) }
+
+    func validateStagedSnapshot(_ snapshot: SnapshotEnvelope) throws {
+        guard let context = RevolutBoundary.ownerContext else { throw RevolutBoundary.Error.unavailable }
+        try RevolutBoundary.validateBridge(snapshot, excluding: disclosure(context))
+    }
+
+    convenience init(disclosure: @escaping (ModelContext) throws -> RevolutDisclosureIDs) {
+        self.init()
+        self.disclosure = disclosure
+    }
+    #endif
+
     func exportAuthoritativeSnapshot() throws -> SnapshotEnvelope {
         guard persistenceController.activeMode == .cloudKitPrimary || persistenceController.activeMode == .cloudRollbackBlocked else {
             throw LocalBridgeSnapshotExportError.runtimeNotCloudKitPrimary
@@ -54,7 +68,7 @@ final class LocalBridgeSnapshotExportService {
         guard capabilityManifest.appModelSchemaVersion == BridgeCapabilityManifest.current().appModelSchemaVersion
         else { throw RevolutBoundary.Error.incompatibleBridge }
         RevolutBoundary.ownerContext = context
-        let excluded = try RevolutBoundary.disclosureExclusions(in: context)
+        let excluded = try disclosure(context)
         // A monthly record can carry both aggregate and nested historical values.
         // Drop its complete dependency graph when it touches any protected goal.
         let privateExecutions = Set(try context.fetch(FetchDescriptor<MonthlyExecutionRecord>()).filter { record in
