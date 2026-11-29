@@ -104,17 +104,33 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
         return entry
     }
 
-    func amount(for assetID: UUID) -> Decimal? {
-        entry(for: assetID, fresh: true)?.snapshot.minorUnits.map { Decimal($0) / 100 }
+    private func snapshot(for assetID: UUID, currency: String, fresh: Bool = false) -> RevolutCloudBalance? {
+        guard let snapshot = entry(for: assetID, fresh: fresh)?.snapshot,
+              snapshot.currency == currency.uppercased() else { return nil }
+        return snapshot
     }
 
-    func lastAmount(for assetID: UUID) -> Decimal? {
-        entry(for: assetID)?.snapshot.minorUnits.map { Decimal($0) / 100 }
+    func minorUnits(for assetID: UUID, currency: String) -> Int64? {
+        snapshot(for: assetID, currency: currency, fresh: true)?.minorUnits
     }
 
-    func observedAt(for assetID: UUID) -> Date? { entry(for: assetID)?.snapshot.observedAt }
+    func amount(for assetID: UUID, currency: String) -> Decimal? {
+        guard let units = minorUnits(for: assetID, currency: currency) else { return nil }
+        return RevolutCurrency.decimal(units, currency: currency.uppercased())
+    }
 
-    func assignments(for assetID: UUID) -> [UUID: Int64]? { entry(for: assetID)?.snapshot.assignments }
+    func lastAmount(for assetID: UUID, currency: String) -> Decimal? {
+        guard let units = snapshot(for: assetID, currency: currency)?.minorUnits else { return nil }
+        return RevolutCurrency.decimal(units, currency: currency.uppercased())
+    }
+
+    func observedAt(for assetID: UUID, currency: String) -> Date? {
+        snapshot(for: assetID, currency: currency)?.observedAt
+    }
+
+    func assignments(for assetID: UUID, currency: String) -> [UUID: Int64]? {
+        snapshot(for: assetID, currency: currency)?.assignments
+    }
 
     @MainActor func commitAllocations(assetID: UUID, revision: UUID,
                                       previous: [UUID: Int64], proposed: [UUID: Int64]) async throws {
@@ -149,8 +165,9 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
         return state.withLock { $0.released.contains(assetID) }
     }
 
-    func allocationRevision(for assetID: UUID) -> UUID? {
-        guard let entry = entry(for: assetID, fresh: true), entry.isSource else { return nil }
+    func allocationRevision(for assetID: UUID, currency: String) -> UUID? {
+        guard let entry = entry(for: assetID, fresh: true), entry.isSource,
+              entry.snapshot.currency == currency.uppercased() else { return nil }
         return entry.revision
     }
 

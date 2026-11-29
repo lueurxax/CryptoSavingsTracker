@@ -6,18 +6,20 @@ import Testing
 
 @MainActor
 struct RevolutAssetLinkTests {
-    @Test("Revolut balance setup is offered for a manual EUR asset")
-    func onlyManualEURAssetsCanConnect() {
+    @Test("Revolut is available for its supported fiat holdings")
+    func onlyManualSupportedAssetsCanConnect() {
         #expect(RevolutAssetLink.supports(currency: "eur", isManuallyTracked: true))
-        #expect(!RevolutAssetLink.supports(currency: "GBP", isManuallyTracked: true))
+        #expect(RevolutAssetLink.supports(currency: "GBP", isManuallyTracked: true))
+        #expect(!RevolutAssetLink.supports(currency: "XXX", isManuallyTracked: true))
+        #expect(!RevolutAssetLink.supports(currency: "BTC", isManuallyTracked: true))
         #expect(!RevolutAssetLink.supports(currency: "EUR", isManuallyTracked: false))
     }
 
     @Test("Bank balance view preserves EUR cents, including zero and negative balances")
     func rawBalanceUsesExactCents() {
-        #expect(RevolutAssetLink.displayAmount(minorUnits: 65_237) == Decimal(string: "652.37"))
-        #expect(RevolutAssetLink.displayAmount(minorUnits: 0) == .zero)
-        #expect(RevolutAssetLink.displayAmount(minorUnits: -125) == Decimal(string: "-1.25"))
+        #expect(RevolutCurrency.decimal(65_237, currency: "EUR") == Decimal(string: "652.37"))
+        #expect(RevolutCurrency.decimal(0, currency: "EUR") == .zero)
+        #expect(RevolutCurrency.decimal(-125, currency: "EUR") == Decimal(string: "-1.25"))
     }
 
     @Test("A local link only owns the matching device and CloudKit generation")
@@ -28,13 +30,13 @@ struct RevolutAssetLinkTests {
         let account = RevolutAccount(id: UUID(), identity: "primary", currency: "EUR", label: "EUR")
         let link = RevolutAssetLink(assetID: assetID, appID: UUID(), sessionID: UUID(), expiresAt: .distantFuture,
                                     account: account, cloudGeneration: generation)
-        let current = RevolutCloudBalance(assetID: assetID, sourceID: sourceID, sourceLabel: "iPhone", generation: generation,
+        let current = RevolutCloudBalance(assetID: assetID, sourceID: sourceID, sourceLabel: "iPhone", generation: generation, currency: "EUR",
                                           minorUnits: 0, observedAt: .now, consentExpiresAt: .distantFuture)
         #expect(link.owns(current, deviceID: sourceID))
         #expect(!link.owns(current, deviceID: UUID()))
         #expect(!link.owns(nil, deviceID: sourceID))
 
-        let previous = RevolutCloudBalance(assetID: assetID, sourceID: sourceID, sourceLabel: "iPhone", generation: UUID(),
+        let previous = RevolutCloudBalance(assetID: assetID, sourceID: sourceID, sourceLabel: "iPhone", generation: UUID(), currency: "EUR",
                                            minorUnits: 0, observedAt: .now, consentExpiresAt: .distantFuture)
         #expect(!link.owns(previous, deviceID: sourceID))
 
@@ -109,7 +111,7 @@ struct RevolutBalanceFlowRecoveryTests {
         try TestKeychain.save(link, for: .link)
         try TestKeychain.save(deviceID, for: .sourceDevice)
         let snapshot = RevolutCloudBalance(assetID: assetID, sourceID: deviceID, sourceLabel: "iPhone",
-                                           generation: try #require(link.cloudGeneration), minorUnits: 123,
+                                           generation: try #require(link.cloudGeneration), currency: "EUR", minorUnits: 123,
                                            observedAt: link.expiresAt.addingTimeInterval(-60), consentExpiresAt: link.expiresAt)
         try await backend.store.claim(snapshot, replacing: nil, owner: "owner")
         let flow = makeFlow()
@@ -130,7 +132,7 @@ struct RevolutBalanceFlowRecoveryTests {
                 flow.cloudAccountChanged()
             }
         }
-        await flow.authorize(with: callback)
+        await flow.authorize(with: callback, currency: "EUR")
         #expect(flow.consent == nil)
         #expect(flow.hasInterruptedConsent)
         #expect(TestKeychain.exists(.pendingSession))
@@ -174,7 +176,7 @@ struct RevolutBalanceFlowRecoveryTests {
         bank.balances = [RevolutProviderFixture.amount("EUR", "650.00", "ITAV")]
         let flow = makeFlow()
         let callback = try await start(flow)
-        await flow.authorize(with: callback)
+        await flow.authorize(with: callback, currency: "EUR")
         let selected = try #require(flow.consent?.accounts.first { $0.id == RevolutProviderFixture.secondID })
         let assignments: [UUID: Int64] = [UUID(): 30_000, UUID(): 20_000]
         await flow.select(selected, initialAssignments: assignments)
@@ -193,10 +195,10 @@ struct RevolutBalanceFlowRecoveryTests {
         let flow = makeFlow()
         let callback = try await start(flow)
         let invalid = try #require(URL(string: callback.absoluteString + "&state=duplicate"))
-        await flow.authorize(with: invalid)
+        await flow.authorize(with: invalid, currency: "EUR")
         #expect(flow.pending == nil)
         #expect(flow.problem == RevolutAPIError.invalidCallback.localizedDescription)
-        await flow.authorize(with: callback)
+        await flow.authorize(with: callback, currency: "EUR")
         #expect(flow.consent == nil)
         #expect(!bank.requests.contains { $0.url?.path == "/sessions" })
     }
@@ -205,7 +207,7 @@ struct RevolutBalanceFlowRecoveryTests {
     func delayedCleanup() async throws {
         let flow = makeFlow()
         let callback = try await start(flow)
-        await flow.authorize(with: callback)
+        await flow.authorize(with: callback, currency: "EUR")
         #expect(flow.consent != nil)
         let oldScreen = makeFlow()
         oldScreen.load()
@@ -225,13 +227,13 @@ struct RevolutBalanceFlowRecoveryTests {
     func disconnectDuringClaim(replacing: Bool) async throws {
         if replacing {
             let previous = RevolutCloudBalance(assetID: assetID, sourceID: UUID(), sourceLabel: "Mac",
-                                               generation: UUID(), minorUnits: 45, observedAt: .now,
+                                               generation: UUID(), currency: "EUR", minorUnits: 45, observedAt: .now,
                                                consentExpiresAt: .distantFuture)
             try await backend.store.claim(previous, replacing: nil, owner: "owner")
         }
         let source = makeFlow()
         let callback = try await start(source)
-        await source.authorize(with: callback)
+        await source.authorize(with: callback, currency: "EUR")
         let account = try #require(source.consent?.accounts.first)
         let wait = RevolutTestSuspension()
         backend.beforeSave = { await wait.pause() }
@@ -295,7 +297,7 @@ struct RevolutBalanceFlowRecoveryTests {
     func abandonDuringSelection() async throws {
         let source = makeFlow()
         let callback = try await start(source)
-        await source.authorize(with: callback)
+        await source.authorize(with: callback, currency: "EUR")
         let account = try #require(source.consent?.accounts.first)
         let settings = makeFlow()
         settings.load()
@@ -321,7 +323,7 @@ struct RevolutBalanceFlowRecoveryTests {
         let callback = try await start(source)
         TestKeychain.failReceiptWrites = true
         bank.closeBody = ["message": "unconfirmed"]
-        await source.authorize(with: callback)
+        await source.authorize(with: callback, currency: "EUR")
         #expect(source.hasInterruptedConsent)
         #expect(source.needsManualRevocation)
         #expect(!TestKeychain.exists(.pendingSession))
@@ -348,11 +350,11 @@ struct RevolutBalanceFlowRecoveryTests {
     @Test("Disconnect after an unacknowledged claim fences a late server write across restart", arguments: [false, true])
     func lateCloudWriteAfterDisconnect(replacing: Bool) async throws {
         let previous = RevolutCloudBalance(assetID: assetID, sourceID: UUID(), sourceLabel: "Mac",
-                                           generation: UUID(), minorUnits: 25, observedAt: .now, consentExpiresAt: .distantFuture)
+                                           generation: UUID(), currency: "EUR", minorUnits: 25, observedAt: .now, consentExpiresAt: .distantFuture)
         if replacing { try await backend.store.claim(previous, replacing: nil, owner: "owner") }
         let source = makeFlow()
         let callback = try await start(source)
-        await source.authorize(with: callback)
+        await source.authorize(with: callback, currency: "EUR")
         backend.deferNextWrite = true
         await source.select(try #require(source.consent?.accounts.first))
         #expect(source.link?.claimPending == true)
@@ -378,7 +380,7 @@ struct RevolutBalanceFlowRecoveryTests {
         await other.begin()
         #expect(other.pending == nil)
         #expect(bank.requests.filter { $0.url?.path == "/auth" }.count == 1)
-        await source.authorize(with: callback)
+        await source.authorize(with: callback, currency: "EUR")
         #expect(await source.abandon())
     }
 
@@ -404,7 +406,7 @@ struct RevolutBalanceFlowRecoveryTests {
     func seedExistingAssignments() async throws {
         let flow = makeFlow()
         let callback = try await start(flow)
-        await flow.authorize(with: callback)
+        await flow.authorize(with: callback, currency: "EUR")
         let first = UUID(), second = UUID()
         let amounts: [UUID: Int64] = [first: 55_000, second: 20_000]
         await flow.select(try #require(flow.consent?.accounts.first), initialAssignments: amounts)
@@ -433,29 +435,38 @@ struct RevolutBalanceFlowRecoveryTests {
         #expect(!bank.requests.contains { $0.httpMethod == "DELETE" })
     }
 
-    @Test("Create and Edit use the selected EUR account for ordinary goal allocations", arguments: [false, true])
-    func linkedAssetFundsGoals(editExisting: Bool) async throws {
+    @Test("Create and Edit use the selected currency account for ordinary goal allocations",
+          arguments: [false, true], ["EUR", "GBP", "JPY"])
+    func linkedAssetFundsGoals(editExisting: Bool, currency: String) async throws {
         let now = Date()
         backend.date = now
         backend.emulateChangeTags = true
         bank.currentTime = now.addingTimeInterval(-1)
+        let other = currency == "EUR" ? "GBP" : "EUR"
+        let initialAmount = currency == "JPY" ? "652" : "652.37"
+        let initialBalance = try #require(Double(initialAmount))
+        let units = currency == "JPY" ? 1 : Int64(100)
+        bank.balances = [RevolutProviderFixture.amount(currency, initialAmount, "ITAV"),
+                         RevolutProviderFixture.amount(other, "9999.99", "ITAV")]
         let balances = makeAssetBalances(at: now)
         try await RevolutAssetBalances.$shared.withValue(balances) {
             let schema = PersistenceStackFactory.schema
             let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
             let container = try ModelContainer(for: schema, configurations: [configuration])
             let context = container.mainContext
-            let travel = Goal(name: "Travel", currency: "EUR", targetAmount: 1_000, deadline: .distantFuture)
-            let laptop = Goal(name: "Laptop", currency: "EUR", targetAmount: 1_000, deadline: .distantFuture)
+            let travel = Goal(name: "Travel", currency: currency, targetAmount: 1_000, deadline: .distantFuture)
+            let laptop = Goal(name: "Laptop", currency: currency, targetAmount: 1_000, deadline: .distantFuture)
+            let unrelated = Goal(name: "Other currency", currency: other, targetAmount: 1_000, deadline: .distantFuture)
             context.insert(travel)
             context.insert(laptop)
+            context.insert(unrelated)
             try context.save()
             let service = DIContainer.shared.makeAssetMutationService(modelContext: context)
             let allocations = AllocationService(modelContext: context, bankBalances: balances)
             let assigned = [(goal: travel, amount: 300.0), (goal: laptop, amount: 200.0)]
             var manual: Asset?
             if editExisting {
-                let existing = try await service.createAsset(currency: "EUR", address: nil, chainId: nil,
+                let existing = try await service.createAsset(currency: currency, address: nil, chainId: nil,
                                                              goal: travel, id: assetID, revolutBacked: false)
                 context.insert(Transaction(amount: 800, asset: existing))
                 try context.save()
@@ -466,40 +477,45 @@ struct RevolutBalanceFlowRecoveryTests {
             let flow = makeFlow()
             let callback = try await start(flow)
             #expect(flow.pending?.redirectURL == RevolutAPI.nativeRedirect)
-            await flow.authorize(with: callback)
-            let selected = try #require(flow.consent?.accounts.first { $0.id == RevolutProviderFixture.firstID })
+            await flow.authorize(with: callback, currency: currency)
+            let selected = try #require(flow.consent?.accounts.first { $0.id == RevolutProviderFixture.secondID })
             let seed = try manual.map { try service.revolutBindingAssignments(for: $0) }
             await flow.select(selected, initialAssignments: seed)
             #expect(flow.link?.account.id == selected.id)
             await balances.reload(assetID: assetID)
+            #expect(balances.amount(for: assetID, currency: other) == nil)
+            #expect(balances.assignments(for: assetID, currency: other) == nil)
             let asset: Asset
             if let manual {
                 try await service.setRevolutBacked(true, for: manual)
                 asset = manual
             } else {
-                asset = try await service.createAsset(currency: "EUR", address: nil, chainId: nil, goal: travel,
+                asset = try await service.createAsset(currency: currency, address: nil, chainId: nil, goal: unrelated,
                                                       id: assetID, revolutBacked: true)
-                #expect(asset.getAllocatedValue(for: travel, totalAssetValue: 652.37) == 0)
+                let initialGoal = await GoalCalculationService(modelContext: context).getCurrentTotalResult(for: unrelated)
+                #expect(initialGoal.total == 0)
+                #expect(initialGoal.error == nil)
+                #expect(asset.getAllocatedValue(for: travel, totalAssetValue: initialBalance) == 0)
                 let receipt = try #require(RevolutAllocationReceipt(asset, balances: balances))
                 try await allocations.updateRevolutAllocations(for: asset, newAllocations: assigned, receipt: receipt)
             }
             #expect(asset.isRevolutBacked)
             #expect(try context.fetch(FetchDescriptor<Asset>()).map(\.id) == [assetID])
-            #expect(asset.confirmedBalanceAmount == 652.37)
-            #expect(asset.revolutFundingProjection?.free == 15_237)
-            #expect(asset.getAllocatedValue(for: travel, totalAssetValue: 652.37) == 300)
-            #expect(asset.getAllocatedValue(for: laptop, totalAssetValue: 652.37) == 200)
+            #expect(asset.confirmedBalanceAmount == initialBalance)
+            #expect(asset.revolutFundingProjection?.free == (currency == "JPY" ? 152 : 15_237))
+            #expect(asset.getAllocatedValue(for: travel, totalAssetValue: initialBalance) == 300)
+            #expect(asset.getAllocatedValue(for: laptop, totalAssetValue: initialBalance) == 200)
             bank.currentTime = now
-            bank.balances = [RevolutProviderFixture.amount("GBP", "9999.99", "ITAV"),
-                             RevolutProviderFixture.amount("EUR", "450.00", "ITAV")]
+            bank.balances = [RevolutProviderFixture.amount(other, "9999.99", "ITAV"),
+                             RevolutProviderFixture.amount(currency, "450.00", "ITAV")]
             await flow.refresh()
             await balances.reload(assetID: assetID)
             #expect(asset.confirmedBalanceAmount == 450)
             #expect(asset.getAllocatedValue(for: travel, totalAssetValue: 450) == 270)
             #expect(asset.getAllocatedValue(for: laptop, totalAssetValue: 450) == 180)
-            #expect(asset.revolutFundingProjection?.shortfall == 5_000)
+            #expect(asset.revolutFundingProjection?.shortfall == 50 * units)
             #expect(asset.revolutFundingProjection?.free == 0)
-            #expect(balances.assignments(for: assetID) == [travel.id: 30_000, laptop.id: 20_000])
+            #expect(balances.assignments(for: assetID, currency: currency) == [travel.id: 300 * units, laptop.id: 200 * units])
             #expect(try context.fetch(FetchDescriptor<Transaction>()).map(\.id) == originalTransactions)
             #expect(!bank.requests.contains { $0.url?.path.contains("/transactions") == true })
         }
@@ -535,7 +551,7 @@ struct RevolutBalanceFlowRecoveryTests {
 
     private func connect(_ flow: RevolutAssetBalanceFlow) async throws {
         let callback = try await start(flow)
-        await flow.authorize(with: callback)
+        await flow.authorize(with: callback, currency: "EUR")
         let account = try #require(flow.consent?.accounts.first)
         await flow.select(account)
         #expect(flow.link != nil)

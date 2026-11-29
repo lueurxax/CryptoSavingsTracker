@@ -408,6 +408,7 @@ struct AddGoalView: View {
                                             .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                                             .font(.caption)
                                     }
+                                    .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("currencyButton")
@@ -527,7 +528,7 @@ struct AddGoalView: View {
         .onChange(of: startDate) { _, _ in clearTransientFeedback() }
         // NAV-MOD: MOD-01
         .sheet(isPresented: $showingCurrencyPicker) {
-            SearchableCurrencyPicker(selectedCurrency: $currency, pickerType: .fiat)
+            SearchableCurrencyPicker(selectedCurrency: $currency, pickerType: .fiat, includeBankHoldings: true)
         }
         // NAV-MOD: MOD-01
         .sheet(isPresented: $showingTemplates) {

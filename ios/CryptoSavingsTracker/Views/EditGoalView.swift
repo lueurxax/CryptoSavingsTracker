@@ -335,7 +335,8 @@ extension EditGoalView {
                             }
                         ),
                         pickerType: .fiat,
-                        titleOverride: "Goal Currency"
+                        titleOverride: "Goal Currency",
+                        includeBankHoldings: true
                     )
                 }
 #if os(iOS)

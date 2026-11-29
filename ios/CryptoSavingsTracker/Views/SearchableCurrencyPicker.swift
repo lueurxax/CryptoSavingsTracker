@@ -21,6 +21,7 @@ struct SearchableCurrencyPicker: View {
     
     let pickerType: CurrencyPickerType
     let titleOverride: String?
+    let includeBankHoldings: Bool
     
     @State private var searchText = ""
     @State private var visibleCount: Int = 100
@@ -34,14 +35,17 @@ struct SearchableCurrencyPicker: View {
     #endif
     #endif
     
-    init(selectedCurrency: Binding<String>, pickerType: CurrencyPickerType = .crypto, titleOverride: String? = nil) {
+    init(selectedCurrency: Binding<String>, pickerType: CurrencyPickerType = .crypto, titleOverride: String? = nil,
+         includeBankHoldings: Bool = false) {
         self._selectedCurrency = selectedCurrency
         self.pickerType = pickerType
         self.titleOverride = titleOverride
+        self.includeBankHoldings = includeBankHoldings
     }
     
     private var fiatCurrencyInfos: [CoinInfo] {
-        CurrencySearch.fiatCoins(from: currencyViewModel.supportedCurrencies)
+        let quotes = currencyViewModel.supportedCurrencies
+        return includeBankHoldings ? CurrencySearch.fiatCatalog(from: quotes) : CurrencySearch.fiatCoins(from: quotes)
     }
 
     private var currentSelection: CoinInfo? {

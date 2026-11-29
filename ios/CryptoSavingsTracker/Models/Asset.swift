@@ -101,7 +101,7 @@ final class Asset {
     /// Bank-backed cash has one source. A missing bank observation has no operational value.
     var confirmedBalanceAmount: Double? {
         if isRevolutBacked {
-            return RevolutAssetBalances.shared.amount(for: id).map { NSDecimalNumber(decimal: $0).doubleValue }
+            return RevolutAssetBalances.shared.amount(for: id, currency: currency).map { NSDecimalNumber(decimal: $0).doubleValue }
         }
         return manualBalance + cachedOnChainBalance
     }
@@ -111,15 +111,14 @@ final class Asset {
     }
 
     func bankFundingProjection(using balances: RevolutAssetBalances) -> RevolutFundingProjection? {
-        guard isRevolutBacked, let balance = balances.amount(for: id),
-              let cents = RevolutFundingProjection.cents(balance) else { return nil }
+        guard isRevolutBacked, let units = balances.minorUnits(for: id, currency: currency) else { return nil }
         let state = cashFlowState
         guard !state.unavailable, !state.references(assetID: id), !state.blockedAssetIDs.contains(id) else { return nil }
         var assignments: [UUID: Int64] = [:]
         var recorded: [UUID: Int64] = [:]
         var reserve: Int64 = 0
         for allocation in allocations ?? [] {
-            guard let goal = allocation.goal, let amount = RevolutFundingProjection.cents(allocation.amountValue),
+            guard let goal = allocation.goal, let amount = RevolutCurrency.exactUnits(allocation.amountValue, currency: currency.uppercased()),
                   amount >= 0 else { return nil }
             if amount > 0 {
                 guard recorded.updateValue(amount, forKey: goal.id) == nil else { return nil }
@@ -133,8 +132,8 @@ final class Asset {
                 reserve = sum.partialValue
             }
         }
-        guard recorded == (balances.assignments(for: id) ?? [:]) else { return nil }
-        return RevolutFundingProjection(balance: cents, reserve: reserve, assignments: assignments)
+        guard recorded == (balances.assignments(for: id, currency: currency) ?? [:]) else { return nil }
+        return RevolutFundingProjection(balance: units, reserve: reserve, assignments: assignments)
     }
     
     // MARK: - Allocation Helper Methods
@@ -152,7 +151,7 @@ final class Asset {
     var allocationDelta: Double {
         if isRevolutBacked {
             guard let projection = revolutFundingProjection else { return 0 }
-            return RevolutFundingProjection.amount(projection.free - projection.shortfall)
+            return RevolutCurrency.amount(projection.free - projection.shortfall, currency: currency.uppercased())
         }
         let state = cashFlowState
         return currentAmount - totalAllocatedAmount - NSDecimalNumber(decimal: state.reserve(for: id)).doubleValue
@@ -160,7 +159,7 @@ final class Asset {
 
     /// Remaining unallocated amount (never negative)
     var unallocatedAmount: Double {
-        if isRevolutBacked { return revolutFundingProjection.map { RevolutFundingProjection.amount($0.free) } ?? 0 }
+        if isRevolutBacked { return revolutFundingProjection.map { RevolutCurrency.amount($0.free, currency: currency.uppercased()) } ?? 0 }
         let state = cashFlowState
         guard !state.unavailable, !state.blockedAssetIDs.contains(id) else { return 0 }
         return max(0, allocationDelta)
@@ -201,7 +200,7 @@ final class Asset {
     /// Get the allocated value for a specific goal (capped by asset total)
     func getAllocatedValue(for goal: Goal, totalAssetValue: Double) -> Double {
         if isRevolutBacked {
-            return RevolutFundingProjection.amount(revolutFundingProjection?.funded[goal.id] ?? 0)
+            return RevolutCurrency.amount(revolutFundingProjection?.funded[goal.id] ?? 0, currency: currency.uppercased())
         }
         let amount = getAllocationAmount(for: goal)
         return min(amount, totalAssetValue)

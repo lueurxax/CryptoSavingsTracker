@@ -47,6 +47,17 @@ struct CurrencySearchTests {
     }
 
     @Test
+    func fiatCatalogIncludesAllRevolutHoldingsWithoutQuoteData() {
+        let offline = CurrencySearch.fiatCatalog(from: [])
+        #expect(offline.count == 39)
+        #expect(Set(offline.map(\.symbol)).isSuperset(of: ["GBP", "JPY", "RON", "COP"]))
+        let quoted = CurrencySearch.fiatCatalog(from: ["gbp", "BRL", "BTC"])
+        #expect(quoted.count == 40)
+        #expect(quoted.contains { $0.symbol == "BRL" })
+        #expect(!quoted.contains { $0.symbol == "BTC" })
+    }
+
+    @Test
     func searchesFiatSymbolsWithLocalizedComparison() {
         let coins = CurrencySearch.fiatCoins(from: ["USD", "CAD", "SEK"])
         let results = CurrencySearch.rankedMatches(in: coins, query: "ſ", localizedSymbolOnly: true)

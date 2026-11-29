@@ -147,9 +147,105 @@ final class RevolutAPITests: XCTestCase {
         }
     }
 
+    func testReadsOnlyTheSelectedHoldingWithItsCurrencyPrecision() async throws {
+        let wholeUnits = Set(["CLP", "ISK", "JPY", "KRW", "VND"])
+        for currency in RevolutCurrency.holdings.sorted() {
+            let stub = Stub()
+            let pending = try await stub.api.beginAuthorization()
+            let consent = try await stub.api.authorize(callback: stub.callback(for: pending), pending: pending, currency: currency)
+            XCTAssertEqual(Set(consent.accounts.map(\.currency)), [currency])
+            XCTAssertEqual(consent.accounts.contains { $0.id == Stub.firstID }, currency == "EUR")
+            XCTAssertEqual(consent.accounts.contains { $0.id == Stub.otherID }, currency == "GBP")
+            let multi = try XCTUnwrap(consent.accounts.first { $0.id == Stub.secondID })
+            XCTAssertTrue(multi.label.contains(currency))
+            XCTAssertEqual(multi.deposit?.creditEvidence, .notReported)
+            let value = wholeUnits.contains(currency) ? "652.0000" : "652.3700"
+            stub.balances = [Stub.amount(currency, value, "ITAV"), Stub.amount(currency, "20", "CLBD"),
+                             Stub.amount(currency == "EUR" ? "USD" : "EUR", "4999", "ITAV")]
+            let cash = try await stub.api.balance(for: multi, sessionID: consent.id, currency: currency)
+            XCTAssertEqual(cash.minorUnits, wholeUnits.contains(currency) ? 652 : 65_237, currency)
+            XCTAssertTrue(cash.fundingQualified)
+        }
+    }
+
+    func testBankAmountsMustBeExactSignedInt64MinorUnitsForTheHolding() async throws {
+        for currency in ["JPY", "GBP"] {
+            let stub = Stub()
+            let pending = try await stub.api.beginAuthorization()
+            let consent = try await stub.api.authorize(callback: stub.callback(for: pending), pending: pending, currency: currency)
+            let selected = try XCTUnwrap(consent.accounts.first { $0.id == Stub.secondID })
+            let whole = currency == "JPY"
+            let limits: [(String, Int64)] = [
+                (whole ? "9223372036854775807" : "92233720368547758.07", .max),
+                (whole ? "-9223372036854775808" : "-92233720368547758.08", .min),
+                ("0.00000", 0)
+            ]
+            for (text, units) in limits {
+                stub.balances = [Stub.amount(currency, text, "ITAV")]
+                let cash = try await stub.api.balance(for: selected, sessionID: consent.id, currency: currency)
+                XCTAssertEqual(cash.minorUnits, units)
+            }
+            for invalid in ["1.001", " 1", "1\n", "+1", "1e2", ".5", "1,20", whole ? "9223372036854775808" : "92233720368547758.08"] {
+                stub.balances = [Stub.amount(currency, invalid, "ITAV")]
+                do {
+                    _ = try await stub.api.balance(for: selected, sessionID: consent.id, currency: currency)
+                    XCTFail("Invalid wire amount \(invalid.debugDescription) in \(currency)")
+                } catch let error as RevolutAPIError {
+                    XCTAssertEqual(error, .availableBalanceNotVerified)
+                }
+            }
+        }
+    }
+
+    func testXXXConsentPinsTheHoldingAndRechecksCurrentMarketAndCreditMetadata() async throws {
+        let stub = Stub()
+        stub.secondCreditLimit = ["currency": "GBP", "amount": "0.00"]
+        let pending = try await stub.api.beginAuthorization()
+        let consent = try await stub.api.authorize(callback: stub.callback(for: pending), pending: pending, currency: "GBP")
+        let selected = try XCTUnwrap(consent.accounts.first { $0.id == Stub.secondID })
+        XCTAssertEqual(selected.deposit?.creditEvidence, .explicitZero)
+        let calls = stub.requests.count
+        do {
+            _ = try await stub.api.balance(for: selected, sessionID: consent.id, currency: "EUR")
+            XCTFail("Another currency of the same multi-currency resource cannot replace the selected holding.")
+        } catch let error as RevolutAPIError {
+            XCTAssertEqual(error, .depositNotVerified)
+        }
+        XCTAssertEqual(stub.requests.count, calls)
+        for limit in [["currency": "EUR", "amount": "0"], ["currency": "GBP", "amount": "100"]] {
+            stub.currentSecondMetadata = ["credit_limit": limit]
+            do {
+                _ = try await stub.api.balance(for: selected, sessionID: consent.id, currency: "GBP")
+                XCTFail("Ineligible updated credit metadata cannot prove positive funding.")
+            } catch let error as RevolutAPIError {
+                XCTAssertEqual(error, .depositNotVerified)
+            }
+        }
+        stub.currentSecondMetadata = [:]
+        stub.sessionCountry = "GB"
+        do {
+            _ = try await stub.api.balance(for: selected, sessionID: consent.id, currency: "GBP")
+            XCTFail("The CY deposit contract cannot qualify a different banking market.")
+        } catch let error as RevolutAPIError {
+            XCTAssertEqual(error, .consentNotVerified)
+        }
+        XCTAssertFalse(stub.requests.contains { $0.url?.path.hasSuffix("/balances") == true })
+    }
+
+    func testExistingSelectedEURLinkDecodesItsExplicitCreditEvidence() throws {
+        let json = """
+        {"id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","identity":"primary-one","currency":"EUR","label":"Current",
+         "deposit":{"kind":"CACC","resourceCurrency":"XXX","creditEvidence":"explicitZeroEUR"}}
+        """
+        let previous = try JSONDecoder().decode(RevolutAccount.self, from: Data(json.utf8))
+        XCTAssertTrue(previous.canBackAsset)
+        XCTAssertEqual(previous.currency, "EUR")
+        XCTAssertEqual(previous.deposit?.creditEvidence, .explicitZero)
+    }
+
     func testCreditEvidenceAndCurrencyDoNotInferQualifiedFundsFromAnUnknownFacility() async throws {
         let cases: [(Any?, RevolutDeposit.CreditEvidence?)] = [
-            (nil, .notReported), (["currency": "EUR", "amount": "0.00"], .explicitZeroEUR),
+            (nil, .notReported), (["currency": "EUR", "amount": "0.00"], .explicitZero),
             (NSNull(), nil), (["currency": "EUR", "amount": "1.00"], nil),
             (["currency": "EUR", "amount": "-1.00"], nil), (["currency": "GBP", "amount": "0"], nil),
             (["currency": "EUR", "amount": 0], nil), (["currency": "EUR", "amount": "broken"], nil),
@@ -383,6 +479,8 @@ final class RevolutProviderFixture {
     var secondCreditLimit: Any?
     var secondHolder: String?
     var currentFirstMetadata: [String: Any] = [:]
+    var currentSecondMetadata: [String: Any] = [:]
+    var sessionCountry = "CY"
     var secondAccountType = "CACC"
     var secondAccountUsage = "PRIV"
 
@@ -418,7 +516,7 @@ final class RevolutProviderFixture {
         requests.append(request)
         onRequest?(request)
         let url = try XCTUnwrap(request.url)
-        let bank = ["name": "Revolut", "country": "CY"]
+        let bank = ["name": "Revolut", "country": sessionCountry]
         let sessionPath = "/sessions/\(Self.sessionID.uuidString.lowercased())"
         let expiry = issuedExpiry
         let body: [String: Any]
@@ -463,7 +561,7 @@ final class RevolutProviderFixture {
     }
 
     private func alias(_ uid: UUID, _ identity: String) -> [String: Any] {
-        var record = uid == Self.firstID ? currentFirstMetadata : [:]
+        var record = uid == Self.firstID ? currentFirstMetadata : uid == Self.secondID ? currentSecondMetadata : [:]
         record["uid"] = uid.uuidString.lowercased()
         record["identification_hash"] = identity
         return record

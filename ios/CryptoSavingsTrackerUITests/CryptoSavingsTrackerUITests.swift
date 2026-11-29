@@ -164,31 +164,14 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
 
         let currencyButton = app.buttons["currencyButton"]
         XCTAssertTrue(currencyButton.waitForExistence(timeout: 3))
-        currencyButton.tap()
-
-        let searchField = app.textFields["currencySearchField"]
-        XCTAssertTrue(
-            searchField.waitForExistence(timeout: 3),
-            "The public currency picker must be presented"
-        )
-
-        let euroCell = app.buttons["currencyCell-EUR"].firstMatch
-        XCTAssertTrue(
-            euroCell.waitForExistence(timeout: 3),
-            "The deterministic public catalog must expose a real EUR currencyCell"
-        )
-        XCTAssertTrue(euroCell.isHittable, "The public EUR currencyCell must be directly selectable")
-        euroCell.tap()
-
-        XCTAssertTrue(
-            searchField.waitForNonExistence(timeout: 3),
-            "Selecting the public EUR cell must dismiss the picker"
-        )
-        XCTAssertEqual(
-            currencyButton.value as? String,
-            "EUR",
-            "The goal form must receive the value selected through the public picker"
-        )
+        for currency in ["EUR", "RON"] {
+            currencyButton.tap()
+            let searchField = app.textFields["currencySearchField"]
+            XCTAssertTrue(searchField.waitForExistence(timeout: 5), "The public currency picker must open.")
+            catalogCell(currency, search: searchField).tap()
+            XCTAssertTrue(searchField.waitForNonExistence(timeout: 5), "Selecting \(currency) must dismiss the picker.")
+            XCTAssertEqual(currencyButton.value as? String, currency, "The goal form must show the selected currency.")
+        }
     }
 
     @MainActor
@@ -617,9 +600,19 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     #if os(iOS)
     @MainActor
     func testEditEURAssetOffersRevolutAlongsideManualSource() {
-        openNewEURAsset()
+        verifyManualAssetCanChooseRevolut(currency: "EUR")
+    }
+
+    @MainActor
+    func testEditGBPAssetOffersRevolutAlongsideManualSource() {
+        verifyManualAssetCanChooseRevolut(currency: "GBP")
+    }
+
+    @MainActor
+    private func verifyManualAssetCanChooseRevolut(currency: String) {
+        openNewFiatAsset(currency: currency)
         tapForce(app.buttons["saveAssetButton"])
-        expandAssetRow(for: "EUR")
+        expandAssetRow(for: currency)
         let edit = app.buttons["editAssetButton"]
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
         tapForce(edit)
@@ -629,19 +622,20 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         tapForce(source)
         let importKey = app.buttons["revolut.connection.import"]
         XCTAssertTrue(importKey.waitForExistence(timeout: 8))
+        assertBankCurrency(currency)
         XCTAssertFalse(app.buttons["saveAssetButton"].isEnabled)
         tapForce(app.buttons["Manual"].firstMatch)
         let save = app.buttons["saveAssetButton"]
         XCTAssertTrue(save.isEnabled)
         tapForce(save)
         XCTAssertTrue(edit.waitForExistence(timeout: 5))
-        XCTAssertEqual(app.buttons.matching(identifier: "assetRow-EUR").count, 1)
+        XCTAssertEqual(app.buttons.matching(identifier: "assetRow-\(currency)").count, 1)
         XCTAssertTrue(app.buttons["manageAllocationButton"].exists)
     }
 
     @MainActor
     func testNewEURAssetImportsRevolutKeyBeforeSavingAndCancelsCleanly() {
-        openNewEURAsset()
+        openNewFiatAsset(currency: "EUR")
         tapForce(app.buttons["Revolut"].firstMatch)
         let importKey = app.buttons["revolut.connection.import"]
         XCTAssertTrue(importKey.waitForExistence(timeout: 8))
@@ -658,7 +652,27 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     }
 
     @MainActor
-    private func openNewEURAsset() {
+    func testChangingCurrencyBeforeRevolutAuthorizationUpdatesTheNewAssetSource() {
+        openNewFiatAsset(currency: "EUR")
+        tapForce(app.buttons["Revolut"].firstMatch)
+        assertBankCurrency("EUR")
+        chooseFiatCurrency("GBP")
+        assertBankCurrency("GBP")
+        XCTAssertTrue(app.buttons["revolut.connection.import"].exists)
+        XCTAssertFalse(app.buttons["saveAssetButton"].isEnabled)
+        tapForce(app.navigationBars.buttons["Cancel"].firstMatch)
+        XCTAssertTrue(app.buttons["addAssetButton"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["assetRow-GBP"].exists)
+    }
+
+    @MainActor
+    private func assertBankCurrency(_ currency: String) {
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "updates the \(currency) balance")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 6))
+    }
+
+    @MainActor
+    private func openNewFiatAsset(currency: String) {
         relaunch(extraArguments: ["UITEST_SEED_GOALS", "UITEST_SEED_PUBLIC_CURRENCY_CATALOG"])
         let goal = app.buttons["goalRow-UI Goal Seed"]
         XCTAssertTrue(goal.waitForExistence(timeout: 5))
@@ -667,13 +681,31 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         tapForce(add)
         tapForce(app.buttons["Fiat"].firstMatch)
+        chooseFiatCurrency(currency)
+    }
+
+    @MainActor
+    private func chooseFiatCurrency(_ currency: String) {
         tapForce(app.buttons["assetCurrencyButton"])
-        let eur = app.buttons["currencyCell-EUR"].firstMatch
-        XCTAssertTrue(eur.waitForExistence(timeout: 5))
-        tapForce(eur)
-        XCTAssertTrue(eur.waitForNonExistence(timeout: 5))
+        let search = app.textFields["currencySearchField"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        let cell = catalogCell(currency, search: search)
+        cell.tap()
+        XCTAssertTrue(cell.waitForNonExistence(timeout: 5))
     }
     #endif
+
+    @MainActor
+    private func catalogCell(_ currency: String, search: XCUIElement) -> XCUIElement {
+        let cell = app.buttons["currencyCell-\(currency)"].firstMatch
+        if !cell.isHittable {
+            search.tap()
+            search.typeText(String(currency.prefix(1)))
+        }
+        XCTAssertTrue(cell.waitForExistence(timeout: 5), "The public catalog should list \(currency).")
+        XCTAssertTrue(cell.isHittable, "The currency must be selectable through its catalog cell.")
+        return cell
+    }
 
     @MainActor
     func testAddTransactionToAsset() throws {

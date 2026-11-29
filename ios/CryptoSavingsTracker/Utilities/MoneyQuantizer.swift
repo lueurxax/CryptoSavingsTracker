@@ -20,6 +20,8 @@ enum MoneyQuantizer {
         "USDT": 6,
         "USDC": 6
     ]
+    // Foundation's currency display drops these digits, but ISO 4217 assigns two minor-unit digits.
+    private static let standardTwoDigitCurrencies: Set<String> = ["COP", "HUF", "IDR", "RSD"]
 
     static func minorUnits(for currency: String) -> Int {
         let upperCurrency = currency.uppercased()
@@ -28,6 +30,7 @@ enum MoneyQuantizer {
         if let tokenUnits = tokenMinorUnitOverrides[upperCurrency] {
             return tokenUnits
         }
+        if standardTwoDigitCurrencies.contains(upperCurrency) { return 2 }
 
         // Goal currencies are ISO 4217 fiat codes. Asset symbols are open-ended,
         // so any non-ISO symbol must retain crypto-appropriate input precision

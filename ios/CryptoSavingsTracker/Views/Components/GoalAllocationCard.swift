@@ -7,6 +7,7 @@ import SwiftUI
 
 struct GoalAllocationCard: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
 
     let goal: Goal
     /// Fixed allocation amount in the asset's native currency
@@ -17,6 +18,7 @@ struct GoalAllocationCard: View {
     let onAllocateRemaining: (() -> Void)?
     let closeMonthAmount: Double?
     let onAddToCloseMonth: (() -> Void)?
+    let amountFractionDigits: Int?
 
     init(
         goal: Goal,
@@ -26,7 +28,8 @@ struct GoalAllocationCard: View {
         remainingAmount: Double,
         onAllocateRemaining: (() -> Void)?,
         closeMonthAmount: Double? = nil,
-        onAddToCloseMonth: (() -> Void)? = nil
+        onAddToCloseMonth: (() -> Void)? = nil,
+        amountFractionDigits: Int? = nil
     ) {
         self.goal = goal
         self._allocation = allocation
@@ -36,6 +39,11 @@ struct GoalAllocationCard: View {
         self.onAllocateRemaining = onAllocateRemaining
         self.closeMonthAmount = closeMonthAmount
         self.onAddToCloseMonth = onAddToCloseMonth
+        self.amountFractionDigits = amountFractionDigits
+    }
+
+    private func amountText(_ amount: Double) -> String {
+        amount.formatted(.number.precision(.fractionLength(amountFractionDigits ?? 4)).grouping(.never).locale(locale))
     }
     
     var body: some View {
@@ -54,13 +62,13 @@ struct GoalAllocationCard: View {
                 
                 // Current allocation amount
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text("\(allocation, specifier: "%.4f") \(assetCurrency)")
+                    Text("\(amountText(allocation)) \(assetCurrency)")
                         .font(.title3.bold())
                         .monospacedDigit()
                         .foregroundStyle(allocation > 0
                             ? DesignSystemColors.emphasis(colorScheme)
                             : DesignSystemColors.secondaryText(colorScheme))
-                    Text("of \(assetBalance, specifier: "%.4f") \(assetCurrency)")
+                    Text("of \(amountText(assetBalance)) \(assetCurrency)")
                         .font(.caption2)
                         .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                 }
@@ -84,7 +92,7 @@ struct GoalAllocationCard: View {
             if remainingAmount > epsilon, let onAllocateRemaining {
                 Button(action: onAllocateRemaining) {
                     Label(
-                        "Allocate Unallocated (\(remainingAmount, specifier: "%.4f") \(assetCurrency))",
+                        "Allocate Unallocated (\(amountText(remainingAmount)) \(assetCurrency))",
                         systemImage: "arrow.down.to.line.compact"
                     )
                     .frame(maxWidth: .infinity)
@@ -99,7 +107,7 @@ struct GoalAllocationCard: View {
                 if appliedCloseAmount > epsilon {
                     Button(action: onAddToCloseMonth) {
                         Label(
-                            "Add to Close Month (+\(appliedCloseAmount, specifier: "%.4f") \(assetCurrency))",
+                            "Add to Close Month (+\(amountText(appliedCloseAmount)) \(assetCurrency))",
                             systemImage: "target"
                         )
                         .frame(maxWidth: .infinity)

@@ -351,7 +351,7 @@ final class AssetMutationService: AssetMutationServiceProtocol {
         newAsset.id = id
         if revolutBacked {
             guard RevolutAssetLink.supports(currency: currency, isManuallyTracked: newAsset.isManuallyTracked),
-                  RevolutAssetBalances.shared.allocationRevision(for: id) != nil else {
+                  RevolutAssetBalances.shared.allocationRevision(for: id, currency: normalizedCurrency) != nil else {
                 throw PersistenceMutationError.validationFailed("Refresh the selected Revolut account before saving this asset.")
             }
             newAsset.balanceSource = "revolut"
@@ -404,7 +404,7 @@ final class AssetMutationService: AssetMutationServiceProtocol {
     func validateRevolutBinding(for asset: Asset) throws {
         try accessGuard.assertOwnerWritable(asset: asset)
         guard RevolutAssetLink.supports(currency: asset.currency, isManuallyTracked: asset.isManuallyTracked) else {
-            throw PersistenceMutationError.validationFailed("Choose a EUR asset to link a Revolut account.")
+            throw PersistenceMutationError.validationFailed("Choose a fiat asset in a currency supported by Revolut.")
         }
         guard try !CashFlowLedger(context: modelContext).read().references(assetID: asset.id) else {
             throw PersistenceMutationError.validationFailed("This asset is already used by Cash Flow.")
@@ -416,8 +416,8 @@ final class AssetMutationService: AssetMutationServiceProtocol {
         var assignments: [UUID: Int64] = [:]
         for allocation in asset.allocations ?? [] where allocation.amountValue != 0 {
             guard let goal = allocation.goal, goal.currency.uppercased() == asset.currency.uppercased(),
-                  let cents = RevolutFundingProjection.cents(allocation.amountValue), cents > 0,
-                  assignments.updateValue(cents, forKey: goal.id) == nil else {
+                  let units = RevolutCurrency.exactUnits(allocation.amountValue, currency: asset.currency.uppercased()),
+                  units > 0, assignments.updateValue(units, forKey: goal.id) == nil else {
                 throw PersistenceMutationError.validationFailed("Check the currency and amounts assigned to this asset before linking Revolut.")
             }
         }
@@ -430,10 +430,10 @@ final class AssetMutationService: AssetMutationServiceProtocol {
         if enabled {
             let balances = RevolutAssetBalances.shared
             await balances.reload(assetID: asset.id)
-            guard balances.allocationRevision(for: asset.id) != nil else {
+            guard balances.allocationRevision(for: asset.id, currency: asset.currency) != nil else {
                 throw PersistenceMutationError.validationFailed("Refresh the selected Revolut account before saving this asset.")
             }
-            guard try revolutBindingAssignments(for: asset) == (balances.assignments(for: asset.id) ?? [:]) else {
+            guard try revolutBindingAssignments(for: asset) == (balances.assignments(for: asset.id, currency: asset.currency) ?? [:]) else {
                 throw RevolutCloudBalanceError.allocationsChanged
             }
         } else if !RevolutAssetBalances.shared.confirmedDisconnected(assetID: asset.id) {
