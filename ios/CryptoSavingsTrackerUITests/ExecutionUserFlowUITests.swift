@@ -557,47 +557,23 @@ final class ExecutionUserFlowUITests: XCTestCase {
             }
         }
 
-        if !search.exists {
-            let cell = app.buttons["currencyCell-\(symbolUpper)"].firstMatch
-            if cell.waitForExistence(timeout: 2) {
-                tapForce(cell)
-                return
-            }
-
-            let overrideId = buttonId == "currencyButton" ? "goalCurrencyOverrideField" : "assetCurrencyOverrideField"
-            let overrideField = app.textFields[overrideId]
-            if waitForExistenceWithScroll(app: app, element: overrideField, maxSwipes: 3, perAttemptTimeout: 1.0) {
-                tapForce(overrideField)
-                clearTextField(overrideField)
-                overrideField.typeText(symbolUpper)
-                return
-            }
-
+        guard search.exists else {
             XCTFail("Currency picker did not appear for \(buttonId)")
             return
         }
-        search.tap()
-        search.typeText(symbol)
 
         let cell = app.buttons["currencyCell-\(symbolUpper)"].firstMatch
-
-        // Picker may auto-pick and dismiss in UI test mode.
-        if search.exists {
-            if !search.waitForNonExistence(timeout: 1) {
-                // Prefer explicit selection (cell tap triggers dismiss()).
-                XCTAssertTrue(cell.waitForExistence(timeout: 6), "Currency cell not found: \(symbolUpper)")
-                tapForce(cell)
-
-                // Wait for picker dismissal; avoid gestures that could dismiss the parent view.
-                if !search.waitForNonExistence(timeout: 6) {
-                    let done = app.buttons["currencyDoneButton"].firstMatch
-                    if done.waitForExistence(timeout: 2) {
-                        done.tap()
-                    }
-                }
-                XCTAssertTrue(search.waitForNonExistence(timeout: 6), "Currency picker did not dismiss after selecting \(symbolUpper)")
-            }
+        if !cell.isHittable {
+            // A full symbol can auto-select and dismiss the picker during UI tests.
+            search.tap()
+            search.typeText(String(symbolUpper.prefix(1)))
         }
+        guard cell.waitForExistence(timeout: 6), cell.isHittable else {
+            XCTFail("Currency cell is not selectable: \(symbolUpper)")
+            return
+        }
+        cell.tap()
+        XCTAssertTrue(search.waitForNonExistence(timeout: 6), "Currency picker did not dismiss after selecting \(symbolUpper)")
 
         // Verify we're still on the expected screen and the selection is reflected.
         let selectedButton = app.buttons[buttonId]
