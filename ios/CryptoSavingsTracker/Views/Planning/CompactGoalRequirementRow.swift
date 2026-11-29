@@ -11,7 +11,8 @@ import SwiftUI
 struct CompactGoalRequirementRow: View {
     let requirement: MonthlyRequirement
     let flexState: MonthlyPlan.FlexState
-    let adjustedAmount: Double?
+    let plannedAmount: Double?
+    let customAmount: Double?
     let showBudgetIndicator: Bool
     let onToggleProtection: () -> Void
     let onToggleSkip: () -> Void
@@ -24,7 +25,7 @@ struct CompactGoalRequirementRow: View {
     @State private var opensCustomAmountAfterDismissal = false
 
     private var effectiveAmount: Double {
-        adjustedAmount ?? requirement.requiredMonthly
+        plannedAmount ?? requirement.requiredMonthly
     }
 
     private var deadlineCopy: String {
@@ -46,7 +47,7 @@ struct CompactGoalRequirementRow: View {
             return "Skipped this month"
         }
 
-        if adjustedAmount != nil {
+        if customAmount != nil {
             return "Custom amount applied"
         }
 
@@ -107,7 +108,8 @@ struct CompactGoalRequirementRow: View {
             GoalActionsSheet(
                 requirement: requirement,
                 flexState: flexState,
-                adjustedAmount: adjustedAmount,
+                plannedAmount: effectiveAmount,
+                customAmount: customAmount,
                 onToggleProtection: {
                     onToggleProtection()
                     showingGoalActions = false
@@ -135,7 +137,7 @@ struct CompactGoalRequirementRow: View {
                 currency: requirement.currency,
                 requiredAmount: requirement.requiredMonthly,
                 monthlyMinimum: requirement.protectedMonthlyMinimum,
-                currentCustomAmount: adjustedAmount,
+                currentCustomAmount: customAmount,
                 onSave: { amount in
                     onSetCustomAmount?(amount)
                     showingCustomAmountSheet = false
@@ -272,7 +274,8 @@ struct CompactGoalRequirementRow: View {
 private struct GoalActionsSheet: View {
     let requirement: MonthlyRequirement
     let flexState: MonthlyPlan.FlexState
-    let adjustedAmount: Double?
+    let plannedAmount: Double
+    let customAmount: Double?
     let onToggleProtection: () -> Void
     let onToggleSkip: () -> Void
     let onRequestCustomAmount: () -> Void
@@ -288,7 +291,7 @@ private struct GoalActionsSheet: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(requirement.goalName)
                             .font(.headline)
-                        Text("Monthly plan: \(formatAmount(adjustedAmount ?? requirement.requiredMonthly, currency: requirement.currency))")
+                        Text("Monthly plan: \(formatAmount(plannedAmount, currency: requirement.currency))")
                             .font(.subheadline)
                             .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         Text(requirement.timeRemainingDescription)
@@ -316,12 +319,12 @@ private struct GoalActionsSheet: View {
 
                     Button(action: onRequestCustomAmount) {
                         Label(
-                            adjustedAmount != nil ? "Edit custom amount" : "Set custom amount",
+                            customAmount != nil ? "Edit custom amount" : "Set custom amount",
                             systemImage: "dollarsign.circle"
                         )
                     }
 
-                    if adjustedAmount != nil {
+                    if customAmount != nil {
                         Button(role: .destructive, action: onClearCustomAmount) {
                             Label("Clear custom amount", systemImage: "xmark.circle")
                         }

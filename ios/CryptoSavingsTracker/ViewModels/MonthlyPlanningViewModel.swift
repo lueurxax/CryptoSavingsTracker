@@ -679,8 +679,13 @@ final class MonthlyPlanningViewModel: ObservableObject {
         return true
     }
 
-    func hasCustomAmount(for goalId: UUID) -> Bool {
-        currentPlans.first(where: { $0.goalId == goalId })?.customAmount != nil
+    func getCustomAmount(for goalId: UUID) -> Double? {
+        currentPlans.first(where: { $0.goalId == goalId })?.customAmount
+    }
+
+    func usesBudgetAmount(for goalId: UUID) -> Bool {
+        guard let plan = currentPlans.first(where: { $0.goalId == goalId }), !plan.isSkipped else { return false }
+        return plan.customAmount == nil && plan.budgetSuggestedAmount != nil
     }
 
     /// Apply the budget calculator results to the current month's plans.

@@ -4,7 +4,7 @@ import SwiftUI
     List {
         Section("Regular") {
             AdaptiveSummaryRow(label: "Target", value: "12,500.00 USD")
-            AdaptiveSummaryRow(label: "Suggested deposit", value: "125.00 USD")
+            AdaptiveSummaryRow(label: "Suggested daily deposit", value: "125.00 USD")
         }
 
         Section("Compact fallback") {

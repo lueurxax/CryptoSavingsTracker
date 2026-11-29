@@ -21,7 +21,8 @@ import SwiftUI
     CompactGoalRequirementRow(
         requirement: requirement,
         flexState: .flexible,
-        adjustedAmount: nil,
+        plannedAmount: nil,
+        customAmount: nil,
         showBudgetIndicator: false,
         onToggleProtection: {},
         onToggleSkip: {},
@@ -49,8 +50,9 @@ import SwiftUI
     CompactGoalRequirementRow(
         requirement: requirement,
         flexState: .protected,
-        adjustedAmount: 4300,
-        showBudgetIndicator: true,
+        plannedAmount: 4300,
+        customAmount: 4300,
+        showBudgetIndicator: false,
         onToggleProtection: {},
         onToggleSkip: {},
         onSetCustomAmount: { _ in }

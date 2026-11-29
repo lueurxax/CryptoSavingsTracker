@@ -563,6 +563,11 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(targetLabel.waitForExistence(timeout: 3))
         XCTAssertTrue(targetLabel.label.contains("USD"))
+
+        let dailyDeposit = app.staticTexts.containing(
+            NSPredicate(format: "label BEGINSWITH %@", "Suggested daily deposit")
+        ).firstMatch
+        XCTAssertTrue(dailyDeposit.waitForExistence(timeout: 3), "The suggested deposit should specify its daily period.")
         
         // Should have Add Asset button
         XCTAssertTrue(app.buttons["addAssetButton"].waitForExistence(timeout: 3) || app.buttons["Add Asset"].waitForExistence(timeout: 3))
