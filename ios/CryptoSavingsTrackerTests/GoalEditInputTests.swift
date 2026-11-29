@@ -16,9 +16,15 @@ struct GoalEditInputTests {
         func assertOwnerWritable(goals: [Goal]) throws {}
     }
 
+    private func makeContainer() throws -> ModelContainer {
+        let schema = PersistenceController.schema
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        return try ModelContainer(for: schema, configurations: [config])
+    }
+
     @Test("Editor preserves amount characters and leaves an unchanged existing deadline alone")
     func localizedDraftAndExistingDeadline() throws {
-        let container = try TestContainer.create()
+        let container = try makeContainer()
         let context = ModelContext(container)
         let goal = Goal(name: "Trip", currency: "GBP", targetAmount: 2400,
                         deadline: Date().addingTimeInterval(86_400))
@@ -51,7 +57,7 @@ struct GoalEditInputTests {
 
     @Test("Empty goal can change currency without conversion or mutation prior to save")
     func unfundedCurrencyChange() async throws {
-        let container = try TestContainer.create()
+        let container = try makeContainer()
         let context = ModelContext(container)
         let goal = Goal(name: "Trip", currency: "GBP", targetAmount: 2400,
                         deadline: Date().addingTimeInterval(86_400 * 30))
@@ -77,7 +83,7 @@ struct GoalEditInputTests {
 
     @Test("A monthly plan locks currency while allowing amount edits")
     func plannedGoalCurrencyLock() throws {
-        let container = try TestContainer.create()
+        let container = try makeContainer()
         let context = ModelContext(container)
         let goal = Goal(name: "Trip", currency: "GBP", targetAmount: 2400,
                         deadline: Date().addingTimeInterval(86_400 * 30))
@@ -98,7 +104,7 @@ struct GoalEditInputTests {
 
     @Test("A goal with withdrawn contributions retains its currency lock")
     func withdrawnContributionHistoryStillLocksCurrency() throws {
-        let container = try TestContainer.create()
+        let container = try makeContainer()
         let context = ModelContext(container)
         let goal = Goal(name: "Trip", currency: "GBP", targetAmount: 2400,
                         deadline: Date().addingTimeInterval(86_400 * 30))
