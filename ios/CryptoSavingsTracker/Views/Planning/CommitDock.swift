@@ -93,6 +93,7 @@ struct CommitDock: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -119,6 +120,15 @@ struct CommitDock: View {
             : DesignSystemColors.surfaceStroke(colorScheme)
     }
 
+    private var usesFloatingGlass: Bool {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            return effectivePhase == .collapsed && !reduceTransparency && contrast != .increased
+        }
+        #endif
+        return false
+    }
+
     private var undoCopy: String {
         MonthlyPlanningSettings.shared.undoWindowString
     }
@@ -143,6 +153,10 @@ struct CommitDock: View {
         "Start \(monthCompact)"
     }
 
+    private var trackingHint: Text {
+        Text("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
+    }
+
     var body: some View {
         Group {
             switch effectivePhase {
@@ -152,13 +166,19 @@ struct CommitDock: View {
                 collapsedContent
             }
         }
-        .background(DesignSystemColors.canvas(colorScheme))
+        .background {
+            if !usesFloatingGlass {
+                DesignSystemColors.canvas(colorScheme)
+            }
+        }
         .overlay(alignment: .top) {
-            Rectangle()
-                .fill(dividerColor)
-                .frame(height: 1)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
+            if !usesFloatingGlass {
+                Rectangle()
+                    .fill(dividerColor)
+                    .frame(height: 1)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: effectivePhase)
         .onAppear {
@@ -228,7 +248,7 @@ struct CommitDock: View {
         #endif
         .accessibilityIdentifier("startTrackingButton")
         .accessibilityLabel(startLabelFull)
-        .accessibilityHint("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
+        .accessibilityHint(trackingHint)
         .accessibilityFocused($focusTarget, equals: .expandedButton)
     }
 
@@ -238,27 +258,48 @@ struct CommitDock: View {
         HStack {
             Spacer()
 
-            Button {
-                showConfirmation = true
-                CommitDockAnalytics.log(.fabTap)
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "play.circle.fill")
-                    ViewThatFits(in: .horizontal) {
-                        Text(startLabelCompact)
-                        Text(startLabelTight)
-                        Text("Start")
-                    }
-                }
-            }
-            .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
-            .accessibilityIdentifier("startTrackingButton")
-            .accessibilityLabel(startLabelFull)
-            .accessibilityHint("Double tap to start tracking contributions for \(monthFull). You can undo within \(undoCopy).")
-            .accessibilityFocused($focusTarget, equals: .fab)
+            styledCollapsedButton
+                .accessibilityIdentifier("startTrackingButton")
+                .accessibilityLabel(startLabelFull)
+                .accessibilityHint(trackingHint)
+                .accessibilityFocused($focusTarget, equals: .fab)
         }
         .padding(.horizontal, DesignSystemLayout.contentInset)
         .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private var styledCollapsedButton: some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *), usesFloatingGlass {
+            collapsedButton
+                .font(DesignSystemTypography.action)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .platformTouchTarget()
+        } else {
+            collapsedButton.buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+        }
+        #else
+        collapsedButton.buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+        #endif
+    }
+
+    private var collapsedButton: some View {
+        Button {
+            showConfirmation = true
+            CommitDockAnalytics.log(.fabTap)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "play.circle.fill")
+                ViewThatFits(in: .horizontal) {
+                    Text(startLabelCompact)
+                    Text(startLabelTight)
+                    Text("Start")
+                }
+            }
+        }
     }
 
     private func formatMonth(_ label: String, pattern: String) -> String {

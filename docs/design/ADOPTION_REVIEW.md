@@ -36,7 +36,7 @@ A flow counts as migrated when its reachable screen states use the shared roles 
 
 The v1 manifest, state matrix, and iOS literal baseline cover four legacy components on iOS and Android. The historical certification bundle covers an earlier source revision. The [Midnight and Amber check](../../scripts/check_midnight_amber.py) compares current Swift and Kotlin color roles with CSS and calculates text contrast for reference surfaces. The release evidence also needs current native captures, assistive-technology checks, and TestFlight validation.
 
-The browser check covered both appearances, goal navigation by keyboard, the contribution amount input, and live plan totals. The tested planning button cleared the tab bar in both appearances. A static sRGB calculation found at least 5.97:1 for the primary button label at the gradient stops and 4.69:1 for status labels over the tested reference fills and tints. Native adoption, assistive technology, and contrast over real app backgrounds require separate evidence.
+The original browser review covered both appearances, goal navigation by keyboard, the contribution amount input, and live plan totals. The tested planning button cleared the tab bar in both appearances. A static sRGB calculation found at least 5.97:1 for the primary button label at the gradient stops and 4.69:1 for status labels over the tested reference fills and tints. Native adoption, assistive technology, and contrast over real app backgrounds require separate evidence.
 
 The results below are from the previously published migration slices. Candidate verification is tracked with the migration proposal.
 

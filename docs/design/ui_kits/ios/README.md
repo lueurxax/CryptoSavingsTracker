@@ -6,9 +6,9 @@ Open [index.html](index.html) to explore the four core finance references. The a
 |---|---|---|
 | Goals | [GoalsListContainer.swift](../../../../ios/CryptoSavingsTracker/Views/Goals/GoalsListContainer.swift) | Open a sample goal. |
 | Goal Dashboard | [GoalDashboardScreen.swift](../../../../ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift) | Choose Log to open the sample sheet. |
-| Monthly Planning | [MonthlyPlanningContainer.swift](../../../../ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift) | Adjust a sample amount and inspect the changing total. |
-| Log Contribution | [AddTransactionView.swift](../../../../ios/CryptoSavingsTracker/Views/AddTransactionView.swift) | Edit the amount or note and close the sheet. |
+| Monthly Planning | [MonthlyPlanningContainer.swift](../../../../ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift) | Adjust a sample amount, inspect the total, and confirm Start tracking. |
+| Log Contribution | [AddTransactionView.swift](../../../../ios/CryptoSavingsTracker/Views/AddTransactionView.swift) | Edit the amount or note, then Save or Cancel. Save requires a positive amount. |
 
-Dashboard and Settings tabs illustrate the root navigation labels and show placeholders. Plan commitment and contribution saving are fixture interactions. The app owns the live dates, calculations, selected asset, navigation, form behavior, and error recovery.
+Dashboard and Settings tabs illustrate the root navigation labels and show placeholders. Start tracking and contribution saving use fixture data. The app owns the live dates, calculations, selected asset, navigation, form behavior, and error recovery.
 
 Standalone JSX files in this directory are older references. The assembled page loads the implementation embedded in `index.html`. See the [design system](../../README.md) for the current contract.

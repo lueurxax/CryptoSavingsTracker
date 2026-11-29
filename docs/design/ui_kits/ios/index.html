@@ -28,12 +28,6 @@
   .legend .muted { color: rgba(255,255,255,0.5); }
   .legend code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; background: rgba(120,175,255,0.10); color: #FFC857; padding: 1px 6px; border-radius: 4px; border: 0.5px solid rgba(120,175,255,0.18); }
   [data-screen-label] { --kit-tab-bar-height: 82px; }
-  .kit-primary-action {
-    color: var(--fg-on-primary);
-    background: var(--action-primary-fill);
-    transition: opacity var(--motion-press);
-  }
-  .kit-primary-action:active { opacity: 0.85; }
   [data-screen-label] :focus-visible {
     outline: 2px solid var(--focus-color);
     outline-offset: 2px;
@@ -52,15 +46,15 @@
 
 <div class="stage" id="stage">
   <div class="phone-wrap">
-    <div class="phone-label">1 · Goals list <span class="theme-tag dark" data-default="dark">Dark</span></div>
+    <div class="phone-label">Goals list <span class="theme-tag dark" data-default="dark">Dark</span></div>
     <div id="root-goals"></div>
   </div>
   <div class="phone-wrap">
-    <div class="phone-label">2 · Goal dashboard <span class="theme-tag dark" data-default="dark">Dark</span></div>
+    <div class="phone-label">Goal dashboard <span class="theme-tag dark" data-default="dark">Dark</span></div>
     <div id="root-dashboard"></div>
   </div>
   <div class="phone-wrap">
-    <div class="phone-label">3 · Monthly plan <span class="theme-tag light" data-default="light">Light</span></div>
+    <div class="phone-label">Monthly planning <span class="theme-tag light" data-default="light">Light</span></div>
     <div id="root-plan"></div>
   </div>
 </div>
@@ -466,12 +460,8 @@ function GoalDashboardScreen({ light, goal, onLogContribution }) {
             <div style={{ color: t.fg1, fontSize: 17, fontWeight: 600, letterSpacing: -0.43 }}>Log this month's contribution</div>
             <div style={{ color: t.fg2, fontSize: 13 }}>Planned $180 · 12 days left this month</div>
           </div>
-          <button className="kit-primary-action" onClick={onLogContribution} style={{
-            border: 'none', borderRadius: 10,
-            padding: '10px 16px', fontSize: 15, fontWeight: 600, letterSpacing: -0.24,
-            fontFamily: '-apple-system, system-ui', cursor: 'pointer', minHeight: 44,
-            boxShadow: '0 4px 12px rgba(245,166,35,0.30)',
-          }}>Log</button>
+          <button className="ds-button ds-button--primary" onClick={onLogContribution}
+            aria-label="Log contribution">Log</button>
         </div>
       )}
 
@@ -552,10 +542,12 @@ window.GoalDashboardScreen = GoalDashboardScreen;
 
 
 // ===== MonthlyPlanningScreen.jsx =====
-function MonthlyPlanningScreen({ light, onCommit }) {
+function MonthlyPlanningScreen({ light }) {
   const t = theme(light);
 
   const [edits, setEdits] = React.useState({});
+  const [tracking, setTracking] = React.useState(false);
+  const month = 'April 2026';
 
   const goals = [
     { id: 1, emoji: '🏖️', name: 'Trip · Portugal', required: 180, suggested: 180 },
@@ -574,7 +566,7 @@ function MonthlyPlanningScreen({ light, onCommit }) {
       {/* month selector */}
       <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'0 16px 12px' }}>
         <button style={{ background:'none', border:'none', color: t.link, fontSize: 17, cursor:'pointer' }}>‹</button>
-        <div style={{ color: t.fg1, fontSize: 17, fontWeight: 600 }}>April 2026</div>
+        <div style={{ color: t.fg1, fontSize: 17, fontWeight: 600 }}>{month}</div>
         <button style={{ background:'none', border:'none', color: t.link, fontSize: 17, cursor:'pointer' }}>›</button>
       </div>
 
@@ -653,16 +645,18 @@ function MonthlyPlanningScreen({ light, onCommit }) {
               {/* flex slider */}
               <div style={{ marginTop: 10, display:'flex', alignItems:'center', gap: 10 }}>
                 <button
-                  aria-label={`Decrease amount for ${g.name}`}
+                  className="ds-button ds-button--secondary ds-button--icon"
+                  aria-label={`Decrease amount for ${g.name}`} disabled={tracking}
                   onClick={() => setEdits({ ...edits, [g.id]: Math.max(0, amt - 20) })}
-                  style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 8, border:'none', background: t.fillMed, color: t.fg1, fontSize: 20, cursor:'pointer' }}>−</button>
-                <input type="range" aria-label={`Planned amount for ${g.name}`} min="0" max="1000" step="10" value={amt}
+                  style={{ flexShrink: 0 }}>−</button>
+                <input type="range" aria-label={`Planned amount for ${g.name}`} min="0" max="1000" step="10" value={amt} disabled={tracking}
                   onChange={(e) => setEdits({ ...edits, [g.id]: +e.target.value })}
                   style={{ flex: 1, minWidth: 0, accentColor: t.link }}/>
                 <button
-                  aria-label={`Increase amount for ${g.name}`}
+                  className="ds-button ds-button--secondary ds-button--icon"
+                  aria-label={`Increase amount for ${g.name}`} disabled={tracking}
                   onClick={() => setEdits({ ...edits, [g.id]: Math.min(1000, amt + 20) })}
-                  style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 8, border:'none', background: t.fillMed, color: t.fg1, fontSize: 18, cursor:'pointer' }}>+</button>
+                  style={{ flexShrink: 0 }}>+</button>
                 {diff !== 0 && (
                   <div style={{
                     fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999,
@@ -677,13 +671,13 @@ function MonthlyPlanningScreen({ light, onCommit }) {
         })}
       </div>
 
-      {/* commit dock — sticky at bottom of this scroll content */}
-      <div style={{ position:'sticky', bottom: 0, marginTop: 16, padding: '12px 16px 20px', background: t.navBg, backdropFilter:'blur(16px)', WebkitBackdropFilter:'blur(16px)', borderTop: `0.5px solid ${t.sep}` }}>
-        <div style={{ display:'flex', gap: 10 }}>
-          <button style={{ flex: 1, padding: '14px 16px', background: t.fillMed, color: t.fg1, border:'none', borderRadius: 12, fontSize: 16, fontWeight: 600, cursor:'pointer', minHeight: 44 }}>Save draft</button>
-          <button className="kit-primary-action" onClick={onCommit} style={{ flex: 2, padding: '14px 16px', border:'none', borderRadius: 12, fontSize: 16, fontWeight: 600, cursor:'pointer', minHeight: 44, boxShadow: '0 6px 16px rgba(245,166,35,0.32)' }}>Commit plan · ${total.toLocaleString()}</button>
-        </div>
-        <div style={{ color: t.fg2, fontSize: 12, textAlign:'center', marginTop: 6 }}>Commit locks this month's targets. You can still log contributions later.</div>
+      <div style={{ position:'sticky', bottom: 0, marginTop: 16, padding: '12px 16px 20px', background: t.pageBg, borderTop: `0.5px solid ${t.sep}` }}>
+        <button className="ds-button ds-button--primary" disabled={tracking}
+          onClick={() => {
+            if (window.confirm(`Start tracking ${month}?`)) setTracking(true);
+          }} style={{ width: '100%' }}>
+          {tracking ? `Tracking ${month}` : `Start tracking ${month}`}
+        </button>
       </div>
     </div>
   );
@@ -699,6 +693,7 @@ function LogContributionSheet({ light, onClose, onSave, goal }) {
   const [amount, setAmount] = React.useState('180');
   const asset = 'USDC';
   const [note, setNote] = React.useState('');
+  const canSave = Number.isFinite(Number(amount)) && Number(amount) > 0;
 
   return (
     <>
@@ -708,7 +703,7 @@ function LogContributionSheet({ light, onClose, onSave, goal }) {
         background: t.sheetBg,
         borderTopLeftRadius: 'var(--radius-sheet)', borderTopRightRadius: 'var(--radius-sheet)',
         borderTop: `0.5px solid ${t.rimGlass}`,
-        padding: '8px 0 120px',
+        padding: '8px 0 32px',
         boxShadow: t.shadowSheet,
         maxHeight: '85%', overflow: 'auto',
       }}>
@@ -717,10 +712,9 @@ function LogContributionSheet({ light, onClose, onSave, goal }) {
           <div style={{ width: 36, height: 5, borderRadius: 3, background: light ? 'rgba(15,30,70,0.25)' : 'rgba(255,255,255,0.4)' }}/>
         </div>
 
-        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'0 16px 14px' }}>
-          <button onClick={onClose} style={{ background:'none', border:'none', color: t.link, fontSize: 17, cursor:'pointer' }}>Cancel</button>
+        <div style={{ display:'grid', gridTemplateColumns:'1fr auto 1fr', alignItems:'center', padding:'0 16px 14px' }}>
+          <button className="ds-button ds-button--tertiary" onClick={onClose} style={{ justifySelf:'start' }}>Cancel</button>
           <div style={{ color: t.fg1, fontSize: 17, fontWeight: 600 }}>Log contribution</div>
-          <button onClick={() => onSave({ amount: +amount, asset, note })} style={{ background:'none', border:'none', color: t.link, fontSize: 17, fontWeight: 600, cursor:'pointer' }}>Save</button>
         </div>
 
         {/* goal context */}
@@ -776,8 +770,9 @@ function LogContributionSheet({ light, onClose, onSave, goal }) {
           </div>
         </div>
 
-        <div style={{ padding:'12px 16px', color: t.fg2, fontSize: 12, fontVariantNumeric:'tabular-nums' }}>
-          You're on track to reach your goal by Nov 12, 2026.
+        <div style={{ padding: '12px 16px 0' }}>
+          <button className="ds-button ds-button--primary" disabled={!canSave}
+            onClick={() => onSave({ amount: Number(amount), asset, note })} style={{ width: '100%' }}>Save</button>
         </div>
       </div>
     </>
@@ -910,7 +905,7 @@ function App({ initialTab = 'goals', initialOpenGoal = null, defaultLight = fals
     }
   } else if (tab === 'plan') {
     navTitle = 'Planning';
-    content = <MonthlyPlanningScreen light={light} onCommit={() => {}} />;
+    content = <MonthlyPlanningScreen light={light} />;
   } else if (tab === 'dashboard') {
     navTitle = 'Dashboard';
     content = <EmptyShell light={light} title="Portfolio dashboard" subtitle="This kit covers the dashboard for an individual goal."/>;
