@@ -170,7 +170,8 @@ final class RevolutSandboxClient: ObservableObject {
             let state = try JSONDecoder().decode(RevolutWireState.self, from: bytes)
             guard order >= appliedSequence else { return }
             guard state.status == "state", ["writer","viewer"].contains(state.role),
-                  state.epoch >= epoch, state.cursor >= 0, assetID == nil || state.asset == nil || state.asset?.assetID == assetID else {
+                  state.epoch >= epoch, state.cursor >= replica.confirmedCursor,
+                  assetID == nil || state.asset == nil || state.asset?.assetID == assetID else {
                 throw RevolutClientError.invalidResponse
             }
             let firstEnrollment = try state.historicalEnrollment(previouslyConfirmed: replica.goalFirstEnrollmentAt)
@@ -199,14 +200,24 @@ final class RevolutSandboxClient: ObservableObject {
             if let asset = state.asset { try accept(asset, state: state) }
             else if let assetID { try suppress(assetID, dated: false) }
             online = true
-            if state.recoveryRequired || recentlyRecoveredEpoch != state.epoch {
+            let checkpoint = replica.writerRecovery.flatMap { $0.epoch == state.epoch ? $0.cursor : nil }
+            let unfinished = checkpoint.map { $0 < state.cursor } ?? false
+            if state.recoveryRequired || unfinished || recentlyRecoveredEpoch != state.epoch {
                 verifiedEpoch = nil
-                try await recoverJournal(fromBeginning: state.recoveryRequired, through: state.cursor)
+                var resume: Int?
+                if state.recoveryRequired {
+                    guard let acknowledged = state.recoveryAfterCursor, (0...state.cursor).contains(acknowledged) else {
+                        throw RevolutClientError.invalidResponse
+                    }
+                    resume = min(checkpoint ?? 0, acknowledged)
+                } else if unfinished { resume = checkpoint }
+                try await recoverJournal(through: state.cursor, writerStart: resume)
                 guard order == appliedSequence, epoch == state.epoch else { return }
                 recentlyRecoveredEpoch = state.epoch
                 await synchronize(assetID: assetID)
                 return
             }
+            if replica.writerRecovery != nil { try store { $0.writerRecovery = nil } }
             if replica.confirmedCursor < state.cursor {
                 try await recoverJournal(through: state.cursor)
                 guard order == appliedSequence, epoch == state.epoch else { return }
@@ -363,9 +374,9 @@ final class RevolutSandboxClient: ObservableObject {
         previews = previews.filter { ($0.value.expiresAt ?? 0) > now }
     }
 
-    private func recoverJournal(fromBeginning: Bool = false, through head: Int? = nil) async throws {
+    private func recoverJournal(through head: Int? = nil, writerStart: Int? = nil) async throws {
         let generation = trustGeneration, expectedEpoch = epoch
-        var after = fromBeginning ? 0 : replica.confirmedCursor
+        var after = writerStart ?? replica.confirmedCursor
         var through = head
         repeat {
             try Task.checkCancellation()
@@ -374,8 +385,9 @@ final class RevolutSandboxClient: ObservableObject {
             let bytes = try await post(RevolutTransport.encode(command))
             let page = try JSONDecoder().decode(RevolutJournalPage.self, from: bytes)
             guard generation == trustGeneration, expectedEpoch == epoch, foreground else { throw RevolutClientError.outdated }
-            try store { try $0.applyJournal(page, after: after, through: through, epoch: expectedEpoch) }
-            if !page.hasMore { return }
+            try store { try $0.applyJournal(page, after: after, through: through, epoch: expectedEpoch,
+                                            forWriterRecovery: writerStart != nil) }
+            if !page.hasMore && (writerStart == nil || after == page.cursor) { return }
             through = page.throughCursor
             after = page.cursor
         } while true

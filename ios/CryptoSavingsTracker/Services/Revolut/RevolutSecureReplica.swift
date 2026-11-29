@@ -12,10 +12,14 @@ nonisolated struct RevolutQueuedCommand: Codable, Sendable {
 }
 
 nonisolated struct RevolutReplica: Codable, Sendable {
+    struct WriterRecovery: Codable, Sendable {
+        let epoch, cursor: Int
+    }
     var assets: [String: RevolutWireAsset] = [:]
     var queue: [RevolutQueuedCommand] = []
     var receipts: [String: Int] = [:]
     var confirmedCursor = 0
+    var writerRecovery: WriterRecovery?
     var pendingMirror: Set<UUID> = []
     var lastRole: String?
     var lastEpoch: Int?
@@ -67,7 +71,8 @@ nonisolated struct RevolutReplica: Codable, Sendable {
         return nil
     }
 
-    mutating func applyJournal(_ page: RevolutJournalPage, after: Int, through: Int?, epoch: Int) throws {
+    mutating func applyJournal(_ page: RevolutJournalPage, after: Int, through: Int?, epoch: Int,
+                               forWriterRecovery: Bool = false) throws {
         guard page.status == "recovered", page.epoch == epoch,
               after >= 0, after <= confirmedCursor, after <= page.cursor, page.cursor <= page.throughCursor,
               through == nil || page.throughCursor == through,
@@ -86,6 +91,7 @@ nonisolated struct RevolutReplica: Codable, Sendable {
         }
         receipts.merge(additions) { original, _ in original }
         confirmedCursor = max(confirmedCursor, page.cursor)
+        if forWriterRecovery { writerRecovery = .init(epoch: epoch, cursor: page.cursor) }
     }
 }
 

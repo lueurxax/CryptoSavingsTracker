@@ -137,6 +137,7 @@ nonisolated struct RevolutWireState: Codable, Sendable {
     let epoch, cursor: Int
     let flagRevision: Int?
     let enabled, recoveryRequired: Bool
+    var recoveryAfterCursor: Int? = nil
     let pairedDevices: [RevolutWireDevice]
     let pendingCleanups: [RevolutWireCleanup]?
     let enrolledAssetIDs, enrolledGoalIDs: [UUID]

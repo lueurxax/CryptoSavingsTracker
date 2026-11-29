@@ -145,8 +145,13 @@ class Contract(unittest.TestCase):
         self.restart()
         self.assertTrue(page(2, throughCursor=5)["hasMore"])
         self.assertTrue(self.run_as("mac", "state")["recoveryRequired"])
+        self.assertEqual(self.run_as("mac", "state")["recoveryAfterCursor"], 4)
         last = page(4, throughCursor=5)
         self.assertEqual((last["cursor"], last["hasMore"]), (5, False))
+        self.assertTrue(self.run_as("mac", "state")["recoveryRequired"])
+        self.restart()
+        self.assertEqual(page(4, throughCursor=5), last)
+        self.assertEqual(page(5, throughCursor=5)["journal"], [])
         self.assertFalse(self.run_as("mac", "state")["recoveryRequired"])
         self.auth.command("mac", self.save({TRAVEL: 500}))
         self.assertEqual(page(4, throughCursor=5), last)
@@ -805,6 +810,17 @@ class Contract(unittest.TestCase):
                 else:
                     self.assertEqual(reply["goalValues"], self.amounts({TRAVEL:30000}) if tracked else {})
                     self.assertEqual(reopened, reply)
+
+    def test_pending_early_close_retries_the_same_id_after_authoritative_tracking_arrives(self):
+        self.bind({TRAVEL: 1000})
+        close = self.req("closeMonth", month="2026-12", timeZone="UTC", goalIDs=[TRAVEL], throughCursor=1)
+        self.assertEqual(self.auth.command("phone", close)["status"], "pending")
+        self.auth.command("phone", self.req("trackMonth", month="2026-12", timeZone="UTC", goalIDs=[TRAVEL]))
+        self.restart()
+        frozen = self.auth.command("phone", close)
+        self.assertEqual(frozen["status"], "closed")
+        self.assertEqual(frozen["goalValues"], self.amounts({TRAVEL:1000}))
+        self.assertEqual(self.auth.command("phone", close), frozen)
 
     def test_disconnect_after_rebinding_closes_only_the_previously_unlinked_session(self):
         self.bind()

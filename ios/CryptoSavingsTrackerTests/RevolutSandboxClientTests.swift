@@ -96,8 +96,10 @@ final class RevolutSandboxClientTests: XCTestCase {
         }
         var cache = RevolutReplica()
         let first = page([(1, one), (2, two)], 2, 3)
-        try cache.applyJournal(first, after: 0, through: nil, epoch: 3)
+        try cache.applyJournal(first, after: 0, through: nil, epoch: 3, forWriterRecovery: true)
         cache = try JSONDecoder().decode(RevolutReplica.self, from: JSONEncoder().encode(cache))
+        XCTAssertEqual(cache.writerRecovery?.epoch, 3)
+        XCTAssertEqual(cache.writerRecovery?.cursor, 2)
         try cache.applyJournal(first, after: 0, through: 3, epoch: 3)
         for invalid in [page([(3, one)], 3, 3), page([(3, three)], 3, 4),
                         page([(4, three)], 3, 3), page([], 3, 3), page([], 2, 3),
@@ -107,7 +109,9 @@ final class RevolutSandboxClientTests: XCTestCase {
             XCTAssertEqual(cache.receipts.count, 2)
         }
         XCTAssertThrowsError(try cache.applyJournal(page([(1, one), (2, three)], 2, 3), after: 0, through: 3, epoch: 3))
-        try cache.applyJournal(page([(3, three)], 3, 3), after: 2, through: 3, epoch: 3)
+        try cache.applyJournal(page([(3, three)], 3, 3), after: 2, through: 3, epoch: 3, forWriterRecovery: true)
+        try cache.applyJournal(page([], 3, 3), after: 3, through: 3, epoch: 3, forWriterRecovery: true)
+        XCTAssertEqual(cache.writerRecovery?.cursor, 3)
         XCTAssertEqual(cache.receipts, [one.revolutKey: 1, two.revolutKey: 2, three.revolutKey: 3])
     }
 

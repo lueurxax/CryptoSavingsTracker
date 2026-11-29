@@ -138,8 +138,10 @@ class Authority:
                 if record["status"] == "rejected":
                     raise DomainError(record["code"])
                 if record["status"] == "done":
-                    return self._replay(s, db, device_id, record, op_id)
-                if self.clock() < record["leaseExpires"]:
+                    # Pending close froze nothing. Tracking may arrive while the financial cursor stays still.
+                    if op != "closeMonth" or record["result"]["status"] != "pending":
+                        return self._replay(s, db, device_id, record, op_id)
+                elif self.clock() < record["leaseExpires"]:
                     raise DomainError("operation_pending")
             maintenance = op in {"disconnect", "unlink", "abandon", "lifecycle", "closeMonth"}
             writer(s, device_id, m, enabled=not maintenance, recovery=op not in {"disconnect", "unlink", "abandon"})
@@ -245,6 +247,9 @@ class Authority:
             role = "writer" if s.get("writer") == device else "viewer"
             result = dict(status="state", role=role, epoch=s["epoch"], flagRevision=s.get("flagRevision", 0), enabled=bool(s.get("enabled")),
                           recoveryRequired=s.get("recoveryRequired") == device, cursor=len(db["journal"]), **enrolled(db))
+            if result["recoveryRequired"]:
+                progress = s.get("writerRecoveryProgress", {})
+                result["recoveryAfterCursor"] = progress.get("cursor", 0) if progress.get("epoch") == s["epoch"] else 0
             result["latestAssetID"] = db.get("latestAsset")
             result["goalFirstEnrollmentAt"] = first_enrollments(db)
             result["pairedDevices"] = [{"deviceID": d, "role": "writer" if s.get("writer") == d else "viewer"}
@@ -293,7 +298,9 @@ class Authority:
             if after <= progress["cursor"]:
                 progress["cursor"] = max(progress["cursor"], cursor)
                 s["writerRecoveryProgress"] = progress
-                if progress["cursor"] == head:
+                single_legacy_read = after == 0 and "pageSize" not in m and not compact and cursor == head
+                # The paged client acknowledges the last page after persisting its receipts.
+                if progress["cursor"] == head and (after == head or single_legacy_read):
                     s["recoveryRequired"] = None
                     s.pop("writerRecoveryProgress", None)
         return dict(status="recovered", epoch=s["epoch"], cursor=cursor, throughCursor=through,
