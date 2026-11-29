@@ -1506,11 +1506,18 @@ final class MonthlyPlanningViewModel: ObservableObject {
         )
         let resolver = MonthlyCycleStateResolver()
         let state = resolver.resolve(input)
-        guard case .planning(let month, _) = state, month == currentMonth else { return state }
-        if let expiredHead = try ProtectedPlanningContext.expiredDraftHead(for: month, at: referenceDate, in: modelContext) {
-            // An expired draft's head can select the next month even while its replicas are incomplete.
-            input.protectedPaymentDay = expiredHead.paymentDay
-            return resolver.resolve(input)
+        guard case .planning(let month, _) = state else { return state }
+        if month != currentMonth { return resolveUpcomingDraftConflict(in: state) }
+        do {
+            if let expiredHead = try ProtectedPlanningContext.expiredDraftHead(
+                for: month, at: referenceDate, in: modelContext
+            ) {
+                // An expired draft's head can select the next month even while its replicas are incomplete.
+                input.protectedPaymentDay = expiredHead.paymentDay
+                return resolveUpcomingDraftConflict(in: resolver.resolve(input))
+            }
+        } catch ProtectedPlanningContext.DraftError.conflictingDrafts(let conflictMonth) {
+            return .conflict(month: conflictMonth, reason: .protectedDraftConflict)
         }
         let activeIDs = Set(goals.map(\.id))
         let plans = try planService.fetchPlans(for: currentMonth, state: .draft)
@@ -1531,7 +1538,23 @@ final class MonthlyPlanningViewModel: ObservableObject {
         } else {
             throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing. Refresh the complete plan.")
         }
-        return resolver.resolve(input)
+        let resolved = resolver.resolve(input)
+        if case .planning(let resolvedMonth, _) = resolved, resolvedMonth != currentMonth {
+            return resolveUpcomingDraftConflict(in: resolved)
+        }
+        return resolved
+    }
+
+    private func resolveUpcomingDraftConflict(in state: UiCycleState) -> UiCycleState {
+        guard case .planning(let month, _) = state else { return state }
+        do {
+            _ = try ProtectedPlanningContext.record(for: month, in: modelContext)
+        } catch ProtectedPlanningContext.DraftError.conflictingDrafts(let conflictMonth) {
+            return .conflict(month: conflictMonth, reason: .protectedDraftConflict)
+        } catch {
+            // Loading the upcoming draft handles incomplete delivery.
+        }
+        return state
     }
 
     private func resolvePlanningMonthLabel(preferred: String?) -> String {

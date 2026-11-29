@@ -124,7 +124,7 @@ final class DeduplicationService {
 
     // MARK: - Per-Entity Deduplication
 
-    /// Deduplicate Goal by (name, currency, startDate-day). Keep the most recently modified.
+    /// Deduplicate Goal by (name, currency, startDate-day), preserving protected and frozen identities.
     /// startDate anchors the goal's creation moment, distinguishing re-created goals
     /// with the same name and currency but different creation dates.
     /// This matches the logical key used by GoalRepository.deduplicateInMemory.
@@ -141,17 +141,29 @@ final class DeduplicationService {
             let key = GoalRepository.goalLogicalKey(goal)
             groups[key, default: []].append(goal)
         }
+        let duplicateGroups = groups.values.filter { $0.count > 1 }
+        guard !duplicateGroups.isEmpty else { return 0 }
 
         // Prefetch UUID-keyed entities that reference goals by ID (not relationship)
         let allPlans = try context.fetch(FetchDescriptor<MonthlyPlan>())
         let allExecRecords = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        guard let preservedIDs = try goalIDsReferencedByProtectedPlansOrHistory(
+            plans: allPlans, records: allExecRecords, in: context
+        ) else { return 0 }
 
         var removed = 0
-        for (_, group) in groups where group.count > 1 {
-            // group is already sorted most-recently-modified first (from fetch)
-            let survivor = group[0]
-            let duplicateIDs = Set(group.dropFirst().map(\.id))
-            for duplicate in group.dropFirst() {
+        for group in duplicateGroups {
+            let referenced = group.filter { preservedIDs.contains($0.id) }
+            guard referenced.count <= 1 else { continue }
+            // Ordinary duplicates keep the most recently modified goal.
+            let survivor = referenced.first ?? group[0]
+            let duplicates = group.filter { $0 !== survivor }
+            if !referenced.isEmpty,
+               duplicates.contains(where: { $0.lifecycleStatusRawValue != survivor.lifecycleStatusRawValue }) {
+                continue
+            }
+            let duplicateIDs = Set(duplicates.map(\.id))
+            for duplicate in duplicates {
                 // Merge relationship-based references
                 for allocation in (duplicate.allocations ?? []) {
                     allocation.goal = survivor
@@ -189,6 +201,38 @@ final class DeduplicationService {
             logger.debug("Goal: removed \(removed) duplicate(s)")
         }
         return removed
+    }
+
+    private func goalIDsReferencedByProtectedPlansOrHistory(
+        plans: [MonthlyPlan], records: [MonthlyExecutionRecord], in context: ModelContext
+    ) throws -> Set<UUID>? {
+        let protectedMonths = protectedMonthLabels(plans: plans, records: records)
+        var preserved = Set(plans.lazy.filter { protectedMonths.contains($0.monthLabel) }.map(\.goalId))
+        let revisions = Set(plans.compactMap(\.protectedPlanningContextData))
+            .union(records.compactMap(\.protectedDraftContextData))
+        for data in revisions {
+            // A partial delivery can name goals whose individual rows have not arrived yet.
+            guard let revision = try? ProtectedPlanningContext.decode(data) else { return nil }
+            preserved.formUnion(revision.goalIDs)
+        }
+        for record in records where record.protectedDraftContextData != nil || record.snapshot != nil
+            || record.completedExecution != nil || record.completionEvents?.isEmpty == false {
+            preserved.formUnion(record.goalIds)
+        }
+        for snapshot in try context.fetch(FetchDescriptor<ExecutionSnapshot>()) {
+            preserved.formUnion(snapshot.goalSnapshots.map(\.goalId))
+        }
+        for completion in try context.fetch(FetchDescriptor<CompletedExecution>()) {
+            preserved.formUnion(completion.goalSnapshots.map(\.goalId))
+            preserved.formUnion(completion.contributionSnapshots.map(\.goalId))
+        }
+        if CashFlowLedger(context: context).supportsRevisions {
+            for record in try context.fetch(FetchDescriptor<CashFlowRevisionRecord>()) {
+                guard let revision = try? record.decode() else { return nil }
+                preserved.formUnion(revision.affectedGoalIDs)
+            }
+        }
+        return preserved
     }
 
     /// Deduplicate Transaction by externalId (for on-chain transactions).
@@ -453,42 +497,67 @@ final class DeduplicationService {
 
         // A revision may arrive as separate records. Leave all candidates intact until every
         // protected head has its complete set of matching rows and all protected rows are accounted for.
-        var drafts: [UUID: (head: MonthlyExecutionRecord, revision: ProtectedPlanningContext)] = [:]
-        for head in heads where isEvidenceFreeDraft(head) {
-            guard let data = head.protectedDraftContextData, let revision = try? ProtectedPlanningContext.decode(data),
-                  let id = revision.revisionID, drafts[id] == nil, revision.month == head.monthLabel
-            else { return 0 }
-            drafts[id] = (head, revision)
-        }
-        let draftGoals = Set(drafts.values.map { $0.revision.goalIDs })
-        let protectedGoals = Set(drafts.values.map { $0.revision.protectedGoalIDs })
-        guard draftGoals.count <= 1, protectedGoals.count <= 1 else { return 0 }
-        let coveredGoals = Set(drafts.values.flatMap { $0.revision.goalIDs }).union(linkedRows.map(\.goalId))
+        let draftHeads = heads.filter(isEvidenceFreeDraft)
+        let ordinaryHeads = draftHeads.filter { $0.protectedDraftContextData == nil }
+        let protectedRows = rows.filter { $0.executionRecord == nil && hasProtectedPlanningFields($0) }
+        guard let drafts = ProtectedPlanningContext.completeDrafts(
+            records: draftHeads.filter { $0.protectedDraftContextData != nil }, plans: protectedRows
+        ) else { return 0 }
 
-        var rowsByRevision: [UUID: [MonthlyPlan]] = [:]
-        for row in rows where row.executionRecord == nil {
-            if row.stateRawValue == MonthlyPlan.PlanState.draft.rawValue,
-               !hasProtectedPlanningFields(row), !coveredGoals.contains(row.goalId) { continue }
-            guard row.stateRawValue == MonthlyPlan.PlanState.draft.rawValue,
-                  let data = row.protectedPlanningContextData,
-                  let replica = try? ProtectedPlanningContext.decode(data), let id = replica.revisionID,
-                  let (_, revision) = drafts[id], replica == revision else { return 0 }
-            rowsByRevision[id, default: []].append(row)
-        }
-        for (id, draft) in drafts {
-            guard let cohort = rowsByRevision[id], draft.revision.matches(cohort) else { return 0 }
+        let draftGoalIDs = Set(drafts.flatMap { $0.revision.goalIDs })
+        let coveredGoals = draftGoalIDs.union(linkedRows.map(\.goalId)).union(ordinaryHeads.flatMap(\.goalIds))
+        guard rows.filter({ $0.executionRecord == nil && !hasProtectedPlanningFields($0) }).allSatisfy({
+            $0.stateRawValue == MonthlyPlan.PlanState.draft.rawValue && !coveredGoals.contains($0.goalId)
+        }) else { return 0 }
+
+        let sameMembership = Set(drafts.map { $0.revision.goalIDs }).count <= 1
+            && Set(drafts.map { $0.revision.protectedGoalIDs }).count <= 1
+        let survivingHead: MonthlyExecutionRecord
+        let survivingGoalIDs: Set<UUID>
+        if let execution {
+            guard sameMembership else { return 0 }
+            survivingHead = execution
+            survivingGoalIDs = Set(execution.goalIds)
+        } else {
+            var candidates = drafts
+            if !sameMembership {
+                // The eligible membership is independent of the goals currently visible on a device.
+                // If different devices observe different flags or lifecycle state, either can defer
+                // cleanup without deleting the candidate that the other device would keep.
+                candidates = drafts.filter { candidate in
+                    drafts.allSatisfy { candidate.revision.includesMembership(of: $0.revision) }
+                }
+                guard !candidates.isEmpty else { return 0 }
+            }
+            if !sameMembership || !ordinaryHeads.isEmpty {
+                guard let goals = try ProtectedPlanningContext.goalsForMembershipSelection(drafts: drafts, in: context)
+                else { return 0 }
+                let activeGoals = goals.filter { $0.lifecycleStatusRawValue == GoalLifecycleStatus.active.rawValue }
+                candidates = candidates.filter { $0.revision.matches(goals: activeGoals) }
+            }
+            guard let winner = candidates.max(by: { lhs, rhs in
+                if lhs.record.createdAt == rhs.record.createdAt {
+                    return lhs.record.id.uuidString > rhs.record.id.uuidString
+                }
+                return lhs.record.createdAt < rhs.record.createdAt
+            }) else { return 0 }
+            survivingHead = winner.record
+            survivingGoalIDs = Set(winner.revision.goalIDs)
         }
 
-        let survivingHead = execution ?? drafts.values.map(\.head).max { lhs, rhs in
-            if lhs.createdAt == rhs.createdAt { return lhs.id.uuidString > rhs.id.uuidString }
-            return lhs.createdAt < rhs.createdAt
+        // A plain head can be removed only when it describes the same goal set and has
+        // no independent draft rows. Keep any unversioned plan or different membership.
+        guard ordinaryHeads.isEmpty || (!survivingGoalIDs.isEmpty && ordinaryHeads.allSatisfy {
+            $0.goalIds.count == survivingGoalIDs.count && Set($0.goalIds) == survivingGoalIDs
+        }) else { return 0 }
+        for head in ordinaryHeads {
+            context.delete(head)
         }
-        var removed = 0
-        for (id, draft) in drafts where draft.head !== survivingHead {
-            let cohort = rowsByRevision[id, default: []]
-            cohort.forEach(context.delete)
-            context.delete(draft.head)
-            removed += cohort.count + 1
+        var removed = ordinaryHeads.count
+        for draft in drafts where draft.record !== survivingHead {
+            draft.plans.forEach(context.delete)
+            context.delete(draft.record)
+            removed += draft.plans.count + 1
         }
         return removed
     }

@@ -1195,7 +1195,19 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             guard let goalID = $0.goal?.id else { return false }
             return relevantGoalIDs.contains(goalID)
         }
+        // Cash Planning can allocate an asset without creating an AssetAllocation row.
+        let cashFlow = try CashFlowLedger(context: modelContext).read()
+        let effectiveAllocations = goals.flatMap { goal in
+            goal.allocationBreakdown(using: cashFlow).map { allocation in
+                PlanningBudgetEffectiveAllocationFingerprint(
+                    goalID: goal.id,
+                    assetID: allocation.asset.id,
+                    amountBits: allocation.amount.bitPattern
+                )
+            }
+        }.sorted { $0.sortKey < $1.sortKey }
         let relevantAssetIDs = Set(allocations.compactMap { $0.asset?.id })
+            .union(effectiveAllocations.map(\.assetID))
         let assets = try modelContext.fetch(FetchDescriptor<Asset>())
             .filter { relevantAssetIDs.contains($0.id) }
         let transactions = try modelContext.fetch(FetchDescriptor<Transaction>())
@@ -1219,7 +1231,8 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
                 .sorted { $0.id.uuidString < $1.id.uuidString },
             allocations: allocations
                 .map(PlanningBudgetAllocationFingerprint.init)
-                .sorted { $0.id.uuidString < $1.id.uuidString }
+                .sorted { $0.id.uuidString < $1.id.uuidString },
+            effectiveAllocations: effectiveAllocations
         )
     }
 
@@ -1267,6 +1280,15 @@ private struct PlanningBudgetSourceFingerprint: Equatable {
     let assets: [PlanningBudgetAssetFingerprint]
     let transactions: [PlanningBudgetTransactionFingerprint]
     let allocations: [PlanningBudgetAllocationFingerprint]
+    let effectiveAllocations: [PlanningBudgetEffectiveAllocationFingerprint]
+}
+
+private struct PlanningBudgetEffectiveAllocationFingerprint: Equatable {
+    let goalID: UUID
+    let assetID: UUID
+    let amountBits: UInt64
+
+    var sortKey: (String, String, UInt64) { (goalID.uuidString, assetID.uuidString, amountBits) }
 }
 
 private struct PlanningBudgetGoalFingerprint: Equatable {

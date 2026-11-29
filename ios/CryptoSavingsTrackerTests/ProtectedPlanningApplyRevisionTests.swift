@@ -79,6 +79,90 @@ final class ProtectedPlanningApplyRevisionTests: XCTestCase {
         }
     }
 
+    func testApplyRechecksProjectedCashPlanningWalletBalanceBeforeSaving() async throws {
+        let schema = PersistenceStackFactory.schema
+        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [configuration])
+        let context = container.mainContext
+        let month = "2031-01"
+        let monthStart = try PlanningMonthContract.startDate(for: month)
+        let now = monthStart.addingTimeInterval(3_600)
+        let goal = Goal(name: "Wallet reserve", currency: "ETH", targetAmount: 20,
+                        deadline: monthStart.addingTimeInterval(5 * 86_400), startDate: monthStart)
+        goal.protectsMonthlyMinimum = true
+        let address = "0x" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() + "01234567"
+        let asset = Asset(currency: "ETH", address: address, chainId: "ETH")
+        let plan = MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: 10,
+                               remainingAmount: 10, monthsRemaining: 1, currency: "ETH")
+        let head = MonthlyExecutionRecord(monthLabel: month, goalIds: [goal.id])
+        let revision = ProtectedPlanningContext(
+            month: month, budget: 10, currency: "ETH", paymentDay: 5,
+            goalIDs: [goal.id], protectedGoalIDs: [goal.id]
+        ).revised()
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(plan)
+        context.insert(head)
+        try revision.store(on: [plan], record: head)
+        try context.save()
+
+        var salary = CashFlowRevision(kind: .salary, status: .recorded)
+        salary.allocationDeltas = [
+            CashFlowAllocationDelta(assetID: asset.id, goalID: goal.id, amount: 20,
+                                    date: monthStart.addingTimeInterval(-86_400))
+        ]
+        try CashFlowLedger(context: context).commit(salary)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<AssetAllocation>()), 0)
+        XCTAssertEqual(goal.allocationBreakdown.first?.amount, 20)
+
+        // An unexpired synthetic balance avoids any provider request.
+        let key = BalanceCacheManager.balanceCacheKey(chainId: "ETH", address: address, symbol: "ETH")
+        BalanceCacheManager.shared.cacheBalance(10, for: key)
+        let rates = MockExchangeRateService()
+        let calculator = BudgetCalculatorService(exchangeRateService: rates, now: { now })
+        let service = PlanningMutationService(
+            modelContext: context, exchangeRateService: rates,
+            accessGuard: DIContainer.shared.familyShareAccessGuard, now: { now }
+        )
+        func preview(budget: Decimal) async throws -> BudgetCalculatorPlan {
+            let result = await calculator.computeBudgetSnapshot(
+                requestId: UUID(), goals: [goal],
+                enteredBudget: MoneyQuantizer.normalize(budget, currency: "ETH", mode: .halfUp),
+                goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: month, paymentDay: revision.paymentDay,
+                sourceProtectedPlanningContext: revision,
+                sourceProtectedDraftInputSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: [plan])
+            )
+            return try XCTUnwrap(result.plan)
+        }
+
+        let stalePreview = try await preview(budget: 10)
+        XCTAssertEqual(stalePreview.schedule.first?.contributions.first?.amountInGoalCurrency, 10)
+        var reachedCommitCheck = false
+        do {
+            try await service.applyBudgetPlan(stalePreview, currentPlans: [plan], budgetCurrency: "ETH") {
+                reachedCommitCheck = true
+                BalanceCacheManager.shared.cacheBalance(0, for: key)
+                return true
+            }
+            return XCTFail("Apply must reject the stale Cash Planning wallet balance")
+        } catch PersistenceMutationError.validationFailed {
+            XCTAssertTrue(reachedCommitCheck)
+        }
+
+        let reader = ModelContext(container)
+        let stored = try XCTUnwrap(reader.fetch(FetchDescriptor<MonthlyPlan>()).first)
+        XCTAssertEqual(try ProtectedPlanningContext.current(for: month, plans: [stored], in: reader), revision)
+        XCTAssertNil(stored.budgetSuggestedAmount)
+        XCTAssertNil(plan.budgetSuggestedAmount)
+
+        let refreshedPreview = try await preview(budget: 20)
+        try await service.applyBudgetPlan(refreshedPreview, currentPlans: [plan], budgetCurrency: "ETH") { true }
+        let after = ModelContext(container)
+        let applied = try XCTUnwrap(after.fetch(FetchDescriptor<MonthlyPlan>()).first)
+        XCTAssertEqual(applied.budgetSuggestedAmount, 20)
+        XCTAssertEqual(try ProtectedPlanningContext.current(for: month, plans: [applied], in: after)?.budget, 20)
+    }
+
     func testFailedSaveRollsBackTheLegacyHeadUpgradeAndPlanAmounts() async throws {
         let fixture = try makeDraft()
         let preview = try await fixture.preview()

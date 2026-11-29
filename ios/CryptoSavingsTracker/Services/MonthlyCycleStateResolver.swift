@@ -218,12 +218,14 @@ enum PlanningSource: Equatable {
 
 enum CycleConflictReason: Equatable {
     case duplicateActiveRecords
+    case protectedDraftConflict
     case invalidMonthLabel
     case futureRecord
 
     nonisolated static func == (lhs: CycleConflictReason, rhs: CycleConflictReason) -> Bool {
         switch (lhs, rhs) {
         case (.duplicateActiveRecords, .duplicateActiveRecords),
+             (.protectedDraftConflict, .protectedDraftConflict),
              (.invalidMonthLabel, .invalidMonthLabel),
              (.futureRecord, .futureRecord):
             return true

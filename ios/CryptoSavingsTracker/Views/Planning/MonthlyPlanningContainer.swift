@@ -73,6 +73,8 @@ private struct MonthlyPlanningContainerContent: View {
                 ProgressView("Loading...")
             } else if isExecuting && executionCoordinator.isExecuting {
                 MonthlyExecutionView(modelContext: modelContext, coordinator: executionCoordinator)
+            } else if case .conflict(_, .protectedDraftConflict) = cycleState {
+                Spacer()
             } else {
                 planningViewWithStartButton
             }
@@ -302,6 +304,18 @@ private struct MonthlyPlanningContainerContent: View {
                 }
 
                 Spacer()
+
+                if case .conflict(_, .protectedDraftConflict) = cycleState {
+                    Button {
+                        Task {
+                            await loadExecutionRecord()
+                            await planningViewModel.loadMonthlyRequirements()
+                        }
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .designSystemSecondaryButton()
+                }
             }
 
             if case .executing(let month, _, let canUndoStart) = cycleState {
@@ -374,6 +388,8 @@ private struct MonthlyPlanningContainerContent: View {
                 return "Undo available for \(formatMonthLabel(month))"
             }
             return "\(formatMonthLabel(month)) is completed"
+        case .conflict(let month?, .protectedDraftConflict):
+            return "Conflicting drafts for \(formatMonthLabel(month)) were preserved."
         case .conflict(let month, _):
             if let month {
                 return "Monthly state conflict for \(formatMonthLabel(month)). Refresh required."
@@ -461,9 +477,10 @@ private struct MonthlyPlanningContainerContent: View {
                 planningViewModel.planningMonthLabel = currentStorageMonth
                 isExecuting = false
                 executionCoordinator.isExecuting = false
-            case .conflict:
+            case .conflict(let month, let reason):
                 executionRecord = nil
-                planningViewModel.planningMonthLabel = currentStorageMonth
+                planningViewModel.planningMonthLabel = reason == .protectedDraftConflict
+                    ? month ?? currentStorageMonth : currentStorageMonth
                 isExecuting = false
                 executionCoordinator.isExecuting = false
             }

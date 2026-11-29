@@ -293,6 +293,55 @@ struct ProtectedPlanningStartRevisionTests {
         #expect(try durable.fetchCount(FetchDescriptor<ExecutionSnapshot>()) == 0)
     }
 
+    @Test(arguments: [false, true])
+    func completeConflictingDraftsBlockStartInTheDisplayedMonth(nextMonth: Bool) throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let month = "2031-02"
+        let monthStart = try PlanningMonthContract.startDate(for: month)
+        let goals = ["Reserve A", "Reserve B"].map { name in
+            Goal(name: name, currency: "EUR", targetAmount: 100,
+                 deadline: monthStart.addingTimeInterval(25 * 86_400), startDate: monthStart)
+        }
+        let records = try goals.map { goal in
+            goal.protectsMonthlyMinimum = true
+            let plan = MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: 100,
+                                   remainingAmount: 100, monthsRemaining: 1, currency: "EUR")
+            let head = MonthlyExecutionRecord(monthLabel: month, goalIds: [goal.id])
+            context.insert(goal)
+            context.insert(plan)
+            context.insert(head)
+            let revision = ProtectedPlanningContext(month: month, budget: 100, currency: "EUR", paymentDay: 5,
+                                                   goalIDs: [goal.id], protectedGoalIDs: [goal.id]).revised()
+            try revision.store(on: [plan], record: head)
+            return head
+        }
+        let now: Date
+        if nextMonth {
+            let january = "2031-01"
+            now = try PlanningMonthContract.startDate(for: january).addingTimeInterval(5 * 86_400)
+            let firstGoal = try #require(goals.first)
+            let januaryHead = MonthlyExecutionRecord(monthLabel: january, goalIds: [firstGoal.id])
+            januaryHead.protectedDraftContextData = try ProtectedPlanningContext(
+                month: january, budget: 100, currency: "EUR", paymentDay: 5,
+                goalIDs: [firstGoal.id], protectedGoalIDs: [firstGoal.id]
+            ).revised().encoded()
+            context.insert(januaryHead)
+        } else {
+            now = monthStart
+        }
+        try context.save()
+
+        let viewModel = MonthlyPlanningViewModel(modelContext: context, exchangeRateService: MockExchangeRateService(),
+                                                now: { now }, configureObservers: false)
+        let state = try viewModel.resolveCycleState(
+            records: try context.fetch(FetchDescriptor<MonthlyExecutionRecord>()), goals: goals
+        )
+        #expect(state == .conflict(month: month, reason: .protectedDraftConflict))
+        #expect(MonthlyCycleActionGate.evaluate(state: state, action: .startTracking).blockedCopyKey == .recordConflict)
+        #expect(records.allSatisfy { $0.status == .draft })
+    }
+
     @Test func headRequiresEveryReplicaToHaveTheSameRevision() throws {
         let container = try TestContainer.create()
         let context = container.mainContext
