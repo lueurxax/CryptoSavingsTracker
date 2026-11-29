@@ -12,6 +12,7 @@ struct RevolutBalanceSourceView: View {
     @State private var showingImporter = false
     @State private var confirmingDisconnect = false
     @State private var confirmingLocalRemoval = false
+    @State private var confirmingDeviceSwitch = false
     @State private var authenticating = false
     @State private var returnAddress = ""
 
@@ -37,6 +38,8 @@ struct RevolutBalanceSourceView: View {
                             .accessibilityIdentifier("revolut.connection.error")
                         if !flow.isLoaded {
                             Button("Try Again") { flow.load() }
+                        } else if !flow.cloudReady, flow.usingThisDevice {
+                            Button("Check iCloud Again") { Task { await flow.reloadCloud() } }
                         }
                         if flow.needsManualRevocation, flow.consent != nil {
                             Button("Close Screen") { dismiss() }
@@ -68,7 +71,13 @@ struct RevolutBalanceSourceView: View {
         .confirmationDialog("Disconnect Revolut?", isPresented: $confirmingDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { Task { await flow.disconnect() } }
         } message: {
-            Text("This removes the connection from this device. You can also manage bank consent in Revolut.")
+            Text("If this device is the source, this also removes the iCloud balance. You can manage bank consent in Revolut.")
+        }
+        .confirmationDialog("Update Revolut from this device?", isPresented: $confirmingDeviceSwitch,
+                            titleVisibility: .visible) {
+            Button("Use This Device") { flow.chooseThisDevice() }
+        } message: {
+            Text("This device will replace the current source after you connect. Other devices will still see the last balance through iCloud.")
         }
         .confirmationDialog("Remove the local link?", isPresented: $confirmingLocalRemoval, titleVisibility: .visible) {
             Button("Remove Local Link", role: .destructive) { Task { await flow.disconnect(onlyOnDevice: true) } }
@@ -76,15 +85,21 @@ struct RevolutBalanceSourceView: View {
             Text("Revoke the bank consent in Revolut if it is still active.")
         }
         .interactiveDismissDisabled(flow.isBusy || flow.pending != nil || flow.consent != nil || authenticating)
-        .task { flow.load() }
+        .task {
+            flow.load()
+            if flow.isLoaded { await flow.reloadCloud() }
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { flow.clearObservation() }
+            if phase == .background { flow.hideBalances() }
+            if phase == .active, flow.isLoaded, flow.pending == nil, flow.consent == nil {
+                Task { await flow.reloadCloud() }
+            }
         }
     }
 
     @ViewBuilder
     private var connectionContent: some View {
-        if let link = flow.link {
+        if let link = flow.localAssetLink, flow.canReadBank {
             linkedAccount(link)
         } else if let consent = flow.consent {
             Section("Choose a Revolut account") {
@@ -108,8 +123,59 @@ struct RevolutBalanceSourceView: View {
             } footer: {
                 Text("After approval, copy the whole localhost address from the browser even if the page does not load.")
             }
-        } else {
+        } else if flow.usingThisDevice, flow.localAssetLink == nil {
             credentialSetup
+        } else {
+            cloudBalanceAndDeviceChoice
+        }
+    }
+
+    @ViewBuilder
+    private var cloudBalanceAndDeviceChoice: some View {
+        if let snapshot = flow.cloudBalance {
+            Section("From iCloud") {
+                LabeledContent("Updates From", value: snapshot.sourceLabel)
+                if let minorUnits = snapshot.minorUnits, let observedAt = snapshot.observedAt, scenePhase == .active {
+                    balanceDetails(minorUnits: minorUnits, observedAt: observedAt)
+                }
+                if snapshot.consentExpiresAt <= Date() {
+                    Text("Bank access expired on the source device.").foregroundStyle(.secondary)
+                }
+                Button("Refresh From iCloud") { Task { await flow.reloadCloud() } }
+                    .accessibilityIdentifier("revolut.connection.refreshCloud")
+            }
+        }
+
+        Section {
+            if !flow.cloudReady {
+                Button("Check iCloud Again") { Task { await flow.reloadCloud() } }
+            } else if let link = flow.link, link.assetID != flow.assetID {
+                Text("This device already has a Revolut connection for another asset.")
+                    .foregroundStyle(.secondary)
+                Button("Disconnect Other Asset", role: .destructive) { confirmingDisconnect = true }
+            } else if flow.usingThisDevice, let local = flow.localAssetLink, local.expiresAt > Date() {
+                Button("Publish Balance From This Device") { Task { await flow.activateLocalSource() } }
+            } else if (flow.localAssetLink?.expiresAt ?? .distantFuture) > Date() {
+                Button(flow.cloudBalance == nil ? "Use This \(flow.deviceLabel)" : "Switch to This \(flow.deviceLabel)") {
+                    if flow.cloudBalance == nil {
+                        flow.chooseThisDevice()
+                    } else {
+                        confirmingDeviceSwitch = true
+                    }
+                }
+                .accessibilityIdentifier("revolut.connection.useThisDevice")
+                if flow.cloudBalance == nil, flow.localAssetLink == nil {
+                    Button("Set Up on Another Device") { dismiss() }
+                }
+            }
+            if flow.localAssetLink != nil {
+                Button("Disconnect Local Revolut", role: .destructive) { confirmingDisconnect = true }
+            }
+            if flow.needsManualRevocation, flow.link != nil {
+                Button("Remove Local Link", role: .destructive) { confirmingLocalRemoval = true }
+            }
+        } footer: {
+            Text("To keep the key on another device, open this asset there and choose to update from that device.")
         }
     }
 
@@ -117,6 +183,7 @@ struct RevolutBalanceSourceView: View {
         Section {
             if flow.hasCredential {
                 Button("Connect Revolut", action: connect)
+                    .disabled(!flow.cloudReady)
                     .accessibilityIdentifier("revolut.connection.start")
                 Button("Remove Enable Banking Key", role: .destructive) { flow.removeKey() }
             } else {
@@ -124,32 +191,27 @@ struct RevolutBalanceSourceView: View {
                     .accessibilityIdentifier("revolut.connection.import")
             }
         } footer: {
-            Text("Use your own restricted Enable Banking application. Its key stays in Keychain on this device.")
+            Text("Use your own restricted Enable Banking application. The key and bank session stay on this device. Your other devices receive the last balance through private iCloud.")
         }
     }
 
     private func linkedAccount(_ link: RevolutAssetLink) -> some View {
         Section {
-            if link.assetID == flow.assetID {
-                LabeledContent("Account", value: link.account.label)
-                    .privacySensitive()
+            LabeledContent("Updates From", value: "This \(flow.deviceLabel)")
+            LabeledContent("Account", value: link.account.label)
+                .privacySensitive()
+            if scenePhase == .active {
                 if let observation = flow.observation {
-                    LabeledContent("Available EUR balance") {
-                        Text(RevolutAssetLink.displayAmount(minorUnits: observation.minorUnits), format: .currency(code: "EUR"))
-                            .monospacedDigit()
-                    }
-                    .privacySensitive()
-                    LabeledContent("Last Read", value: observation.observedAt.formatted(date: .abbreviated, time: .shortened))
+                    balanceDetails(minorUnits: observation.minorUnits, observedAt: observation.observedAt)
+                } else if let snapshot = flow.cloudBalance, let minorUnits = snapshot.minorUnits, let observedAt = snapshot.observedAt {
+                    balanceDetails(minorUnits: minorUnits, observedAt: observedAt)
                 }
-                if link.expiresAt > Date() {
-                    Button("Read EUR Balance") { Task { await flow.refresh() } }
-                        .accessibilityIdentifier("revolut.connection.refresh")
-                } else {
-                    Text("Bank access expired. Disconnect and connect again.")
-                        .foregroundStyle(.secondary)
-                }
+            }
+            if link.expiresAt > Date() {
+                Button("Read EUR Balance") { Task { await flow.refresh() } }
+                    .accessibilityIdentifier("revolut.connection.refresh")
             } else {
-                Text("Revolut is linked to another asset on this device.")
+                Text("Bank access expired. Disconnect and connect again.")
                     .foregroundStyle(.secondary)
             }
             Button("Disconnect Revolut", role: .destructive) { confirmingDisconnect = true }
@@ -159,6 +221,16 @@ struct RevolutBalanceSourceView: View {
         } footer: {
             Text("The Revolut balance is shown separately. Goal allocations use the existing asset balance.")
         }
+    }
+
+    @ViewBuilder
+    private func balanceDetails(minorUnits: Int64, observedAt: Date) -> some View {
+        LabeledContent("Last Available EUR Balance") {
+            Text(RevolutAssetLink.displayAmount(minorUnits: minorUnits), format: .currency(code: "EUR"))
+                .monospacedDigit()
+        }
+        .privacySensitive()
+        LabeledContent("Last Read", value: observedAt.formatted(date: .abbreviated, time: .shortened))
     }
 
     private func connect() {

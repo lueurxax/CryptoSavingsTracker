@@ -626,8 +626,49 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         let revolut = app.buttons["revolutBalanceButton"]
         XCTAssertTrue(revolut.waitForExistence(timeout: 5))
         tapForce(revolut)
+        selectRevolutSourceDeviceAndCheckKeyImport()
+    }
+
+    #if os(iOS)
+    @MainActor
+    func testAddingAnEURAssetCanOpenRevolutKeyImport() {
+        relaunch(extraArguments: ["UITEST_SEED_GOALS", "UITEST_SEED_PUBLIC_CURRENCY_CATALOG"])
+        let goal = app.buttons["goalRow-UI Goal Seed"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        goal.tap()
+        let addAsset = app.buttons["addAssetButton"]
+        XCTAssertTrue(addAsset.waitForExistence(timeout: 5))
+        tapForce(addAsset)
+
+        let fiat = app.buttons["Fiat"].firstMatch
+        XCTAssertTrue(fiat.waitForExistence(timeout: 5))
+        fiat.tap()
+        setAssetCurrency("EUR")
+
+        let connect = app.switches["newAsset.connectRevolut"]
+        XCTAssertTrue(connect.waitForExistence(timeout: 5))
+        connect.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertEqual(connect.value as? String, "1")
+        let save = app.buttons["saveAssetButton"]
+        XCTAssertEqual(save.label, "Save & Connect Revolut")
+        tapForce(save)
+
+        selectRevolutSourceDeviceAndCheckKeyImport()
+        XCTAssertFalse(save.exists)
+        app.buttons["Done"].tap()
+        let asset = app.buttons["assetRow-EUR"]
+        XCTAssertTrue(asset.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "assetRow-EUR").count, 1)
+    }
+    #endif
+
+    private func selectRevolutSourceDeviceAndCheckKeyImport() {
+        let useThisDevice = app.buttons["revolut.connection.useThisDevice"]
         let importKey = app.buttons["revolut.connection.import"]
-        XCTAssertTrue(importKey.waitForExistence(timeout: 5))
+        XCTAssertTrue(useThisDevice.waitForExistence(timeout: 8))
+        XCTAssertFalse(importKey.exists)
+        tapForce(useThisDevice)
+        XCTAssertTrue(importKey.waitForExistence(timeout: 8))
     }
 
     @MainActor

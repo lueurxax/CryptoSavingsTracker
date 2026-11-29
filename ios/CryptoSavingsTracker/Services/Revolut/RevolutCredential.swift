@@ -154,6 +154,7 @@ enum RevolutLocalStore {
     enum Item: String {
         case credential
         case link
+        case sourceDevice
     }
 
     static func load<T: Decodable>(_ type: T.Type, for item: Item) throws -> T? {

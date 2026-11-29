@@ -42,6 +42,12 @@ After Enable Banking acknowledges session deletion, `--compare` asks for the ava
 
 ## Connect from the Apple app
 
-In a goal, expand a manual EUR asset and open **Revolut Balance**. Import the PEM named with your personal Enable Banking application UUID, approve balances-only access, and select the account to read. The key and account link stay in this device's Keychain. The amount is shown in the asset's Revolut sheet, separate from goal allocations and manual transactions.
+When adding a manual EUR asset to a goal, enable **Connect Revolut** and choose **Save & Connect Revolut**. For an existing EUR asset, expand it and open **Revolut Balance**. Choose **Use This iPhone**, **Use This iPad**, or **Use This Mac** on the device you want to update from. Import the UUID-named PEM, grant balance access, and select the account. The normal asset is saved before bank setup, so closing setup leaves it available as a manual asset.
+
+Only the chosen device reads Revolut. The key, bank session and account identifier stay in its device-only Keychain. Other devices signed in to the same iCloud account open the same asset and receive its last EUR amount, read time and source device label from the private CloudKit database. They can refresh from iCloud without a PEM. The last-read timestamp remains visible after bank access expires. To move updates, open the asset on the new device and explicitly replace the source. The previous device can no longer publish to that asset after the switch. The amount stays separate from goal allocations and manual transactions.
 
 An existing `https://localhost:8766/revolut/callback` registration uses the browser. Copy the whole return address into the app's masked field. The native return uses `xax-cryptosavingstracker-revolut://oauth/callback` when that exact URL is registered with Enable Banking. Native return still needs to be exercised with a live consent.
+
+### CloudKit release
+
+The private database uses `RevolutBalanceSnapshot` in `iCloud.xax.CryptoSavingsTracker`. The record ID is `revolut-balance-<lowercase asset UUID>`. The additive schema uses String fields `state`, `sourceID`, `sourceLabel`, `generation` and `currencyCode`, a Timestamp `consentExpiresAt`, and encrypted fields `minorUnits` (Int64) and `observedAt` (Timestamp). It uses record-ID lookup and requires no indexes on these fields. Create and verify the schema in Development before promoting it to Production. Then verify updating on one signed device and reading on a second signed device with the same iCloud account. [CloudKit schema deployment](https://developer.apple.com/documentation/cloudkit/deploying-an-icloud-container-s-schema)

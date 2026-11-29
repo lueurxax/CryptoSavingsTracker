@@ -24,6 +24,7 @@ struct AddAssetView: View {
     private let tatumService = TatumService(client: TatumClient.shared, chainService: ChainService.shared)
     
     let goal: Goal
+    private let onRevolutAssetSaved: ((Asset) -> Void)?
     
     @State private var currency = ""
     @State private var address = ""
@@ -35,12 +36,19 @@ struct AddAssetView: View {
     @State private var showingCurrencyPicker = false
     @State private var currencySearchText = ""
     @State private var assetKind: AssetKind = .crypto
+    @State private var connectRevolutOnSave = false
+    @State private var revolutSetupAssetID: UUID?
     
     // Form validation state
     @State private var hasAttemptedSubmit = false
     @State private var currencyFieldTouched = false
     @State private var addressFieldTouched = false
     @State private var accessErrorMessage: String?
+
+    init(goal: Goal, onRevolutAssetSaved: ((Asset) -> Void)? = nil) {
+        self.goal = goal
+        self.onRevolutAssetSaved = onRevolutAssetSaved
+    }
 
     private var isUITestFlow: Bool {
         #if DEBUG
@@ -64,6 +72,34 @@ struct AddAssetView: View {
             return !currency.isEmpty
         }
         return !currency.isEmpty && (address.isEmpty || predictedChain != nil || chainId != nil)
+    }
+
+    private var canConnectRevolut: Bool {
+        assetKind == .fiat && RevolutAssetLink.supports(currency: currency, isManuallyTracked: true)
+    }
+
+    private var shouldConnectRevolut: Bool {
+        canConnectRevolut && connectRevolutOnSave
+    }
+
+    private var saveTitle: LocalizedStringKey {
+        shouldConnectRevolut ? "Save & Connect Revolut" : "Save"
+    }
+
+    private var saveAccessibilityLabel: Text {
+        guard isValidInput else { return Text("Save disabled: \(validationMessage)") }
+        return shouldConnectRevolut ? Text("Save & Connect Revolut") : Text("Save asset")
+    }
+
+    private var revolutOption: some View {
+        Toggle("Connect Revolut", isOn: $connectRevolutOnSave)
+            .accessibilityIdentifier("newAsset.connectRevolut")
+    }
+
+    private var revolutSetupHint: some View {
+        Text("After saving the asset, you can import your Enable Banking key.")
+            .font(.caption)
+            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
     }
     
     private var filteredCurrencies: [CoinInfo] {
@@ -98,7 +134,9 @@ struct AddAssetView: View {
     
     var body: some View {
         Group {
-            if let accessErrorMessage {
+            if let revolutSetupAssetID {
+                RevolutBalanceSourceView(assetID: revolutSetupAssetID)
+            } else if let accessErrorMessage {
                 ContentUnavailableView(
                     "Read-Only Shared Goal",
                     systemImage: "hand.raised.fill",
@@ -240,6 +278,13 @@ struct AddAssetView: View {
                             trackingStatusGuide
                         }
 
+                        if canConnectRevolut {
+                            VStack(alignment: .leading, spacing: 4) {
+                                revolutOption
+                                revolutSetupHint
+                            }
+                        }
+
                         // MARK: Footer note
                         Text("This asset will be tracked against your goal of \(goal.targetAmount, specifier: "%.2f") \(goal.currency).")
                             .font(.caption)
@@ -264,19 +309,21 @@ struct AddAssetView: View {
                         if isLoading {
                             ProgressView().scaleEffect(0.8)
                         } else {
-                            Text("Save")
+                            Text(saveTitle)
                         }
                     }
                     .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
                     .disabled(!isValidInput || isLoading)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("saveAssetButton")
-                    .accessibilityLabel(isValidInput ? "Save asset" : "Save disabled: \(validationMessage)")
+                    .accessibilityLabel(saveAccessibilityLabel)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
             }
             .frame(minWidth: 500, minHeight: 450)
+            .disabled(isLoading && shouldConnectRevolut)
+            .interactiveDismissDisabled(isLoading && shouldConnectRevolut)
             // NAV-MOD: MOD-01
             .popover(isPresented: $showingCurrencyPicker) {
                 VStack(spacing: 0) {
@@ -525,6 +572,16 @@ struct AddAssetView: View {
                         .listRowBackground(DesignSystemColors.card(colorScheme))
                     }
                     
+                    if canConnectRevolut {
+                        Section {
+                            revolutOption
+                        } footer: {
+                            revolutSetupHint
+                        }
+                        .padding(.horizontal, 4)
+                        .listRowBackground(DesignSystemColors.card(colorScheme))
+                    }
+
                     Section(footer: Text("This asset will be tracked against your goal of \(goal.targetAmount, specifier: "%.2f") \(goal.currency).")) {
                         EmptyView()
                     }
@@ -550,15 +607,17 @@ struct AddAssetView: View {
                                 ProgressView()
                                     .scaleEffect(0.8)
                             } else {
-                                Text("Save")
+                                Text(saveTitle)
                             }
                         }
                         .disabled(!isValidInput || isLoading)
                         .accessibilityIdentifier("saveAssetButton")
-                        .accessibilityLabel(isValidInput ? "Save asset" : "Save disabled: \(validationMessage)")
+                        .accessibilityLabel(saveAccessibilityLabel)
                     }
                 }
             }
+            .disabled(isLoading && shouldConnectRevolut)
+            .interactiveDismissDisabled(isLoading && shouldConnectRevolut)
             // NAV-MOD: MOD-01
             .sheet(isPresented: $showingCurrencyPicker) {
                 SearchableCurrencyPicker(
@@ -591,6 +650,9 @@ struct AddAssetView: View {
                 predictedChain = nil
                 chainId = nil
             }
+        }
+        .onChange(of: canConnectRevolut) { _, canConnect in
+            if !canConnect { connectRevolutOnSave = false }
         }
         .onChange(of: assetKind) { _, newValue in
             if newValue == .fiat {
@@ -694,20 +756,15 @@ struct AddAssetView: View {
         }
     }
     
+    @MainActor
     private func saveAsset() async {
-        await MainActor.run {
-            hasAttemptedSubmit = true
-            isLoading = true
-            errorMessage = nil
-        }
-        
-        // Early validation check
-        guard isFormValid else {
-            await MainActor.run {
-                isLoading = false
-            }
-            return
-        }
+        guard !isLoading, revolutSetupAssetID == nil else { return }
+        hasAttemptedSubmit = true
+        guard isFormValid else { return }
+        let connectRevolut = shouldConnectRevolut
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
 
         let finalAddress: String?
         let finalChainId: String?
@@ -728,39 +785,34 @@ struct AddAssetView: View {
                     chainService: ChainService.shared
                 )
             } catch {
-                await MainActor.run {
-                    errorMessage = error.localizedDescription
-                    isLoading = false
-                }
+                errorMessage = error.localizedDescription
                 return
             }
             if !isValidAddress(addr, for: chainId) {
-                await MainActor.run {
-                    errorMessage = "Invalid address format for selected blockchain network. Please check the address and try again."
-                    isLoading = false
-                }
+                errorMessage = "Invalid address format for selected blockchain network. Please check the address and try again."
                 return
             }
         }
         
         do {
-            _ = try await DIContainer.shared.makeAssetMutationService(modelContext: modelContext).createAsset(
+            let asset = try await DIContainer.shared.makeAssetMutationService(modelContext: modelContext).createAsset(
                 currency: currency.uppercased(),
                 address: finalAddress,
                 chainId: finalChainId,
                 goal: goal
             )
             
-            await MainActor.run {
-                isLoading = false
+            if connectRevolut {
+                if let onRevolutAssetSaved {
+                    onRevolutAssetSaved(asset)
+                } else {
+                    revolutSetupAssetID = asset.id
+                }
+            } else {
+                dismiss()
             }
-            
-            dismiss()
         } catch {
-            await MainActor.run {
-                errorMessage = error.localizedDescription
-                isLoading = false
-            }
+            errorMessage = error.localizedDescription
         }
     }
     

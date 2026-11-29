@@ -323,6 +323,9 @@ private struct ActiveGoalDetailContent: View {
     @Query private var allAssets: [Asset]
     @Query(sort: \Transaction.date, order: .reverse) private var allTransactions: [Transaction]
     @State private var showingAddAsset = false
+    #if os(macOS)
+    @State private var revolutSetupAsset: Asset?
+    #endif
     @State private var cashRoute: CashFlowRoute?
     @State private var paymentAsset: Asset?
     @State private var historyAsset: Asset?
@@ -567,8 +570,15 @@ private struct ActiveGoalDetailContent: View {
         #if os(macOS)
             // NAV-MOD: MOD-01
             .popover(isPresented: $showingAddAsset) {
-                AddAssetView(goal: goal)
-                    .frame(minWidth: 400, minHeight: 300)
+                AddAssetView(goal: goal) { asset in
+                    showingAddAsset = false
+                    revolutSetupAsset = asset
+                }
+                .frame(minWidth: 400, minHeight: 300)
+            }
+            // NAV-MOD: MOD-01
+            .sheet(item: $revolutSetupAsset) { asset in
+                RevolutBalanceSourceView(assetID: asset.id)
             }
         #else
             // NAV-MOD: MOD-01
