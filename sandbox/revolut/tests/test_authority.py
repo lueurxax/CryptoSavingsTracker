@@ -2,6 +2,7 @@
 
 import copy
 import datetime as dt
+import tempfile
 import threading
 import unittest
 from contextlib import contextmanager
@@ -9,7 +10,7 @@ from uuid import UUID, uuid4
 
 try:
     from sandbox.revolut.authority import Authority, DomainError
-    from sandbox.revolut.provider import FakeProvider
+    from sandbox.revolut.provider import FakeProvider, ProviderError
 except ModuleNotFoundError:
     Authority = None
 
@@ -635,6 +636,220 @@ class Contract(unittest.TestCase):
         reopened=self.run_as("mac","month",assetID=ASSET,month="2026-12")
         self.assertEqual(reopened["goalValues"],self.amounts({TRAVEL:25000}))
         self.assertEqual(reopened["contributions"],self.amounts({TRAVEL:1000}))
+
+    def test_regressing_bank_time_cannot_fund_a_save_or_replace_the_last_read(self):
+        self.bind(value=40000)
+        current = self.state()
+        self.now += 60
+        self.bank.set_balances(self.currency, [dict(self.money(65000), basis="ITAV", ownFunds=True,
+                                                   observedAt=current["observedAt"] - 3600)])
+        request = self.save({TRAVEL: 60000})
+        self.err("superseded_read", self.auth.command, "phone", request)
+        calls = self.bank.balance_calls
+        self.err("superseded_read", self.auth.command, "phone", request)
+        self.assertEqual(self.bank.balance_calls, calls)
+        result = self.state("mac")
+        self.assertEqual(result["snapshotRevision"], current["snapshotRevision"])
+        self.assertEqual(result["projection"]["free"], self.money(40000))
+        self.assertEqual([e["kind"] for e in self.journal()], ["activated"])
+
+    def test_disconnect_after_rebinding_closes_only_the_previously_unlinked_session(self):
+        self.bind()
+        old = self.state()["sessionGeneration"]
+        self.auth.command("phone", self.req("unlink", sessionGeneration=old))
+        self.auth.command("phone", self.activation(self.preview()))
+        new = self.state()["sessionGeneration"]
+        self.bank.configure(deleteResult="HTTP_404")
+        disconnect = self.req("disconnect", sessionGeneration=old)
+        self.auth.command("phone", disconnect)
+        self.assertEqual(self.run_as("mac", "cleanup", assetID=ASSET, sessionGeneration=old)["cleanupStatus"],
+                         "pending")
+        self.restart()
+        self.bank.configure(deleteResult="CLOSED_SESSION")
+        self.auth.retry_cleanup()
+        self.auth.command("phone", disconnect)
+        self.assertEqual(self.run_as("mac", "cleanup", assetID=ASSET, sessionGeneration=old)["cleanupStatus"],
+                         "sessionClosed")
+        self.assertEqual(len(self.bank.closed_sessions), 1)
+        self.assertEqual(self.state("mac")["sessionGeneration"], new)
+        self.assertEqual(self.refresh("mac")["asset"]["projection"]["free"], self.money(65000))
+
+    def test_disconnect_or_expiry_preserves_only_the_identity_needed_for_outstanding_assignments(self):
+        assignments = {TRAVEL: 30000, EMERGENCY: 20000}
+        for cause in ("disconnect", "expiry"):
+            with self.subTest(cause=cause):
+                self.setUp()
+                self.bank.configure(consentSeconds=120)
+                self.bind(assignments)
+                if cause == "expiry":
+                    self.now += 120
+                else:
+                    self.auth.command("phone", self.req("disconnect", sessionGeneration=self.state()["sessionGeneration"]))
+                self.assertNotIn("projection", self.state())
+                self.restart()
+                self.bank.configure(rotateUID=True, primaryHash="different-account")
+                different = self.activation(self.preview(), assignments)
+                self.err("identity_mismatch", self.auth.command, "phone", different)
+                self.bank.configure(primaryHash="fixture-owner-account")
+                same = self.activation(self.preview(), assignments)
+                rebound = self.auth.command("phone", same)
+                self.assertEqual(self.auth.command("phone", same), rebound)
+                self.assertEqual(self.state("mac")["projection"]["free"], self.money(15000))
+                self.assertEqual(self.state()["assignments"], self.amounts(assignments))
+
+    def test_an_enrolled_goal_cannot_be_assigned_to_a_second_asset_after_disconnect(self):
+        self.bind({TRAVEL: 30000})
+        self.auth.command("phone", self.save({TRAVEL: 0}))
+        self.auth.command("phone", self.req("disconnect", sessionGeneration=self.state()["sessionGeneration"]))
+        self.bank.configure(primaryHash="second-fixture-account")
+        preview = self.req("preview")
+        preview["assetID"] = OTHER
+        selection = self.auth.command("phone", preview)
+        invalid_opening = self.activation(selection, {TRAVEL: 20000}, asset=OTHER)
+        self.err("goal_enrolled_elsewhere", self.auth.command, "phone", invalid_opening)
+        self.auth.command("phone", self.activation(selection, asset=OTHER))
+        state = self.run_as("mac", "state", assetID=OTHER)["asset"]
+        versions = {k: state[k] for k in ("sessionGeneration", "bindingGeneration", "accessRevision", "splitRevision")}
+        save = self.req("save", **versions, assignments=self.amounts({TRAVEL: 20000}), goals={TRAVEL: self.currency})
+        save["assetID"] = OTHER
+        self.restart()
+        self.err("goal_enrolled_elsewhere", self.auth.command, "phone", save)
+        self.assertEqual(self.run_as("mac", "state", assetID=OTHER)["asset"]["assignments"], {})
+        self.assertEqual(self.state()["assignments"], self.amounts({TRAVEL: 0}))
+        self.assertEqual([event["kind"] for event in self.journal()], ["activated", "split", "activated"])
+
+    def test_interrupted_exchange_closes_issued_session_without_creating_one_on_cleanup(self):
+        for issued in (False, True):
+            with self.subTest(issued=issued):
+                self.setUp()
+                original_exchange = self.bank.exchange
+                def stop_at_exchange(*args):
+                    if issued:
+                        original_exchange(*args)
+                    raise InterruptedError
+                self.bank.exchange = stop_at_exchange
+                request = self.req("preview")
+                with self.assertRaises(InterruptedError):
+                    self.auth.command("phone", request)
+                self.restart()
+                self.now += 601
+                self.auth.retry_cleanup()
+                self.auth.retry_cleanup()
+                self.assertNotIn(request["operationID"], self.run_as("phone", "state")["pendingOperationIDs"])
+                self.err("attempt_expired", self.auth.command, "phone", request)
+                self.assertEqual(len(self.bank.closed_sessions), 1 if issued else 0)
+                self.assertEqual(self.bank.balance_calls, 0)
+                self.assertEqual(self.journal(), [])
+
+    def test_superseding_a_delayed_exchange_cannot_open_a_session_after_cleanup(self):
+        # A paused worker can still reach the provider after the owner abandons its intent.
+        entered, resume = threading.Event(), threading.Event()
+        original_exchange = self.bank.exchange
+        def delayed_exchange(*args):
+            entered.set()
+            if not resume.wait(3):
+                raise TimeoutError
+            return original_exchange(*args)
+        self.bank.exchange = delayed_exchange
+        old = self.req("preview")
+        result = {}
+        def issue_old():
+            try:
+                self.auth.command("phone", old)
+            except DomainError as exc:
+                result["code"] = exc.code
+        worker = threading.Thread(target=issue_old)
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(3))
+            self.bank.exchange = original_exchange
+            self.bank.configure(invalidatePrior=True)
+            new = self.preview()
+        finally:
+            resume.set()
+            worker.join(4)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(result.get("code"), "attempt_expired")
+        self.auth.command("phone", self.activation(new))
+        self.assertEqual(self.state()["projection"]["free"], self.money(65000 if self.currency == "EUR" else 65237))
+
+    def test_retry_taking_over_an_expired_lease_keeps_its_preview_usable(self):
+        request = self.req("preview")
+        worker, resume, original = self.delayed(lambda: self.auth.command("phone", request))
+        try:
+            self.now += 61
+            ready = self.auth.command("phone", request)
+        finally:
+            resume.set()
+            worker.join(4)
+        self.assertIsInstance(original.get("error"), DomainError)
+        calls = self.bank.balance_calls
+        self.restart()
+        self.assertEqual(self.auth.command("phone", request), ready)
+        self.assertEqual(self.bank.balance_calls, calls)
+        self.auth.command("phone", self.activation(ready))
+        self.assertEqual(len(self.bank.closed_sessions), 0)
+
+    def test_failed_exchange_lookup_cannot_erase_a_handle_recovered_by_another_cleanup(self):
+        exchange = self.bank.exchange
+        def stop_after_issue(*args):
+            exchange(*args)
+            raise InterruptedError
+        self.bank.exchange = stop_after_issue
+        with self.assertRaises(InterruptedError):
+            self.preview()
+        self.restart()
+        self.now += 601
+        self.bank.configure(deleteResult="HTTP_404")
+        retire = self.bank.retire_exchange
+        def delayed_failure(state_id):
+            self.bank.retire_exchange = retire
+            self.auth.retry_cleanup()
+            raise ProviderError("provider_timeout")
+        self.bank.retire_exchange = delayed_failure
+        self.auth.retry_cleanup()
+        self.restart()
+        self.bank.configure(deleteResult="CLOSED_SESSION")
+        self.auth.retry_cleanup()
+        self.assertEqual(len(self.bank.closed_sessions), 1)
+        self.assertEqual(self.run_as("phone", "state")["pendingCleanups"], [])
+
+    def test_restart_replays_an_issued_exchange_from_the_encrypted_ledger(self):
+        from sandbox.revolut import identity
+        from sandbox.revolut.storage import Store
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(directory)
+            device = new_id()
+            credential = identity.pair(store, identity.invite(store, "writer"), device)
+            bank = FakeProvider(clock=lambda: self.now, store=store)
+            authority = Authority(store, bank, clock=lambda: self.now)
+            authority.command(device, {"op": "recover"})
+            request = dict(op="preview", operationID=new_id(), epoch=credential["epoch"], assetID=ASSET,
+                           currency=self.currency)
+            exchange = bank.exchange
+
+            def stop_after_exchange(*args):
+                exchange(*args)
+                raise InterruptedError
+
+            bank.exchange = stop_after_exchange
+            with self.assertRaises(InterruptedError):
+                authority.command(device, request)
+            self.now += 61
+            reopened = Store(directory)
+            bank = FakeProvider(clock=lambda: self.now, store=reopened)
+            authority = Authority(reopened, bank, clock=lambda: self.now)
+            authority.retry_cleanup()
+            recovered = authority.command(device, request)
+            self.assertEqual(authority.command(device, request), recovered)
+            self.assertEqual(bank.balance_calls, 1)
+            with reopened.transaction() as state:
+                self.assertEqual(len(state["fakeBank"]["sessions"]), 1)
+            authority.command(device, dict(op="abandon", operationID=new_id(), epoch=credential["epoch"],
+                                            assetID=ASSET, attemptID=recovered["attemptID"]))
+            authority.retry_cleanup()
+            self.assertEqual(len(bank.closed_sessions), 1)
 
 class Sterling(Contract):
     currency = "GBP"

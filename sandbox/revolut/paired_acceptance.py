@@ -34,7 +34,7 @@ def run_case(plan, destination, case, environment, output):
     with configured_run(plan, environment) as path:
         bundle = str(output / (case + ".xcresult"))
         args = ["xcodebuild", "test-without-building", "-xctestrun", path, "-destination", destination,
-                "-parallel-testing-enabled", "NO", "-resultBundlePath", bundle,
+                "-parallel-testing-enabled", "NO", "-collect-test-diagnostics", "never", "-resultBundlePath", bundle,
                 "-only-testing:CryptoSavingsTrackerUITests/RevolutPairedDeviceUITests/" + case]
         with (output / (case + ".log")).open("wb") as log:
             result = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, check=False)
@@ -53,6 +53,7 @@ def main():
     parser.add_argument("--viewer-plan", type=Path, required=True)
     parser.add_argument("--writer-destination", required=True)
     parser.add_argument("--viewer-destination", required=True)
+    parser.add_argument("--port", type=int, default=8765, help="REVOLUT_SANDBOX_PORT used to build both products")
     args = parser.parse_args()
     if args.writer_destination == args.viewer_destination:
         parser.error("Use two different Apple destinations.")
@@ -61,7 +62,7 @@ def main():
     fixture = str(uuid4())
     with tempfile.TemporaryDirectory(prefix="cst-revolut-owner-") as directory:
         store = Store(directory)
-        server, pin = make_server(store, "127.0.0.1", 8765)
+        server, pin = make_server(store, "127.0.0.1", args.port)
         with server:
             worker = threading.Thread(target=server.serve_forever, daemon=True)
             worker.start()

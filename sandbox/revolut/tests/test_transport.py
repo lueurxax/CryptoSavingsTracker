@@ -10,6 +10,9 @@ import threading
 import unittest
 from uuid import uuid4
 
+from cryptography import x509
+from cryptography.x509.oid import ExtendedKeyUsageOID
+
 from sandbox.revolut import identity
 from sandbox.revolut.server import make_server
 from sandbox.revolut.storage import Store
@@ -120,6 +123,62 @@ class HTTPTests(unittest.TestCase):
             with self.subTest(status=expected):
                 self.assertEqual(self.post("/v1/command", {"op": "state"}, token, version)[0], expected)
         self.assertEqual(len(self.pin), 64)
+        cert = x509.load_pem_x509_certificate((self.store.directory / "transport.pem").read_bytes())
+        usage = cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
+        self.assertIn(ExtendedKeyUsageOID.SERVER_AUTH, usage)
+        self.assertTrue(cert.extensions.get_extension_for_class(x509.KeyUsage).value.digital_signature)
+
+    def test_replacement_writer_must_recover_existing_ledger_before_modifying_it(self):
+        original = self.paired("writer")
+        self.post("/v1/command", {"op": "recover", "afterCursor": 0}, original["token"])
+        identity.revoke_device(self.store, original["deviceID"])
+        new = self.paired("writer")
+        command = {"op": "preview", "assetID": new_id(), "country": "CY", "currency": "EUR",
+                   "epoch": new["epoch"], "operationID": new_id()}
+        self.assertEqual(self.post("/v1/command", command, new["token"]), (409, {"error": "recovery_required"}))
+        self.assertTrue(self.post("/v1/command", {"op": "state"}, new["token"])[1]["recoveryRequired"])
+        self.assertEqual(self.post("/v1/command", {"op": "recover", "afterCursor": 0}, new["token"])[0], 200)
+        self.assertFalse(self.post("/v1/command", {"op": "state"}, new["token"])[1]["recoveryRequired"])
+
+    def test_both_devices_read_gbp_drawdown_and_provider_key_failure_keeps_pairing(self):
+        writer, viewer = self.paired("writer"), self.paired("viewer")
+        self.post("/v1/command", {"op": "recover", "afterCursor": 0}, writer["token"])
+        asset, travel, emergency = new_id(), new_id(), new_id()
+        base = {"assetID": asset, "currency": "GBP", "epoch": writer["epoch"]}
+        def write(op, **kwargs):
+            status, reply = self.post("/v1/command", dict(base, op=op, operationID=new_id(), **kwargs), writer["token"])
+            self.assertEqual(status, 200, reply)
+            return reply
+        def state(device):
+            status, reply = self.post("/v1/command", {"op": "state", "assetID": asset}, device["token"])
+            self.assertEqual(status, 200, reply)
+            return reply["asset"]
+        consent = write("preview")
+        choice = next(c for c in consent["choices"] if c["currency"] == "GBP")
+        write("activate", attemptID=consent["attemptID"], choiceID=choice["choiceID"], goals={}, assignments={},
+              importComplete=True, hasCashFlowClaims=False)
+        fresh = state(writer)
+        versions = {k: fresh[k] for k in ("sessionGeneration", "bindingGeneration", "accessRevision", "splitRevision")}
+        assignments = {g: {"currency": "GBP", "minor": n} for g, n in [(travel, "30000"), (emergency, "20000")]}
+        write("save", assignments=assignments, goals={travel: "GBP", emergency: "GBP"}, **versions)
+        self.assertEqual(state(viewer)["projection"]["free"]["minor"], "15237")
+        provider = self.server.authority.provider
+        provider.set_balances("GBP", [{"currency": "GBP", "minor": "45000", "basis": "ITAV", "ownFunds": True}])
+        provider.set_balances("EUR", [{"currency": "EUR", "minor": "90000", "basis": "ITAV", "ownFunds": True}])
+        refresh = {"op": "refresh", "assetID": asset, "sessionGeneration": versions["sessionGeneration"]}
+        self.assertEqual(self.post("/v1/command", refresh, viewer["token"])[0], 200)
+        for device in (writer, viewer):
+            projection = state(device)["projection"]
+            self.assertEqual({g: m["minor"] for g, m in projection["funded"].items()}, {travel: "27000", emergency: "18000"})
+            self.assertEqual(projection["shortfall"]["minor"], "5000")
+        key = self.store.directory / "fixture-provider.key"
+        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        key.unlink()
+        status, failed_read = self.post("/v1/command", refresh, writer["token"])
+        self.assertEqual(status, 200)
+        self.assertEqual(failed_read["readStatus"], "provider_signing_failed")
+        self.assertIsNone(failed_read["asset"].get("projection"))
+        self.assertEqual(self.post("/v1/command", {"op": "state"}, writer["token"])[1]["role"], "writer")
 
 
 if __name__ == "__main__":

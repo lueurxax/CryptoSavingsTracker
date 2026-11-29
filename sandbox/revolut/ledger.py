@@ -91,9 +91,11 @@ def erase_readings(a):
     a["snapshotRevision"] += 1
 
 
-def queue_cleanup(db, generation, asset_id, handle):
-    if handle:
-        db["cleanups"].setdefault(str(generation), {"assetID": asset_id, "handle": handle, "status": "pending"})
+def queue_cleanup(db, generation, asset_id, handle, *, exchange_id=None):
+    if handle or exchange_id:
+        selector = {"handle": handle} if handle else {"exchangeID": exchange_id}
+        db["cleanups"].setdefault(str(generation), {"assetID": asset_id, "status": "pending", **selector})
+
 
 def redact_preparations(db, asset_id):
     for rec in db.get("ops", {}).values():
@@ -110,7 +112,7 @@ def detach(state, db, a, phase, now):
         cleanup["status"] = "awaitingDisconnect"
     elif cleanup and phase != "detached" and cleanup["status"] == "awaitingDisconnect":
         cleanup["status"] = "pending"
-    if a["holds"] and mapping.get("key"):
+    if (a["holds"] or any(a["targets"].values())) and mapping.get("key"):
         a["protectedMatch"] = mapping["key"]
     a["phase"] = phase
     a["sessionOpen"] = phase == "detached" and a["sessionOpen"]
@@ -120,15 +122,21 @@ def detach(state, db, a, phase, now):
     funding_fact(state, a, now)
 
 
+def asset_goals(asset):
+    goals = set(asset.get("goalEnrollment", {})) | set(asset["targets"])
+    for hold in asset["holds"].values():
+        if isinstance(hold, dict) and hold.get("goalID"):
+            try:
+                goals.add(identifier(hold["goalID"]))
+            except DomainError:
+                pass  # An unidentifiable obligation freezes funding at project().
+    return goals
+
+
 def enrolled(db):
     goals = {g for g, meta in db["goals"].items() if meta.get("enrolled")}
     for asset in db["assets"].values():
-        for hold in asset["holds"].values():
-            if isinstance(hold, dict) and hold.get("goalID"):
-                try:
-                    goals.add(identifier(hold["goalID"]))
-                except DomainError:
-                    pass  # An unidentifiable obligation freezes funding at project().
+        goals.update(asset_goals(asset))
     return {"enrolledAssetIDs": sorted(db["assets"]),
             "enrolledGoalIDs": sorted(goals)}
 
@@ -172,7 +180,7 @@ def guard_record(db, a):
     return db["guards"].get(a, {})
 
 
-def check_goals(db, values, metadata, currency):
+def check_goals(db, asset_id, values, metadata, currency):
     if not isinstance(metadata, dict):
         raise DomainError("invalid_goals")
     declarations = {}
@@ -181,7 +189,11 @@ def check_goals(db, values, metadata, currency):
         if g in declarations or value != currency:
             raise DomainError("currency_mismatch")
         declarations[g] = value
-    for g in set(values) | set(declarations):
+    selected = set(values) | set(declarations)
+    for other_id, other in db["assets"].items():
+        if other_id != asset_id and not selected.isdisjoint(asset_goals(other)):
+            raise DomainError("goal_enrolled_elsewhere")
+    for g in selected:
         entry = db["goals"].get(g, {})
         if entry.get("terminal"):
             raise DomainError("ineligible_goal")
@@ -189,7 +201,7 @@ def check_goals(db, values, metadata, currency):
             raise DomainError("currency_mismatch")
         if g not in declarations and not entry.get("enrolled"):
             raise DomainError("ineligible_goal")
-    return set(values) | set(declarations)
+    return selected
 
 
 def enroll(db, asset, goals, currency, now):

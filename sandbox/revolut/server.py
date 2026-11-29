@@ -14,10 +14,11 @@ import time
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from . import identity
 from .authority import Authority, DomainError
+from .fixture_signing import FixtureSigning
 from .provider import FakeProvider
 from .storage import Store, private_material
 
@@ -51,6 +52,11 @@ def tls_identity(directory, host):
                 .not_valid_after(now + timedelta(days=365))
                 .add_extension(x509.SubjectAlternativeName(names), critical=False)
                 .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+                .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False,
+                                             key_encipherment=False, data_encipherment=False,
+                                             key_agreement=False, key_cert_sign=False, crl_sign=False,
+                                             encipher_only=None, decipher_only=None), critical=True)
                 .sign(key, hashes.SHA256()))
         return (cert.public_bytes(serialization.Encoding.PEM)
                 + key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
@@ -169,7 +175,7 @@ def make_server(store, host, port, diagnostics=False):
     server = server_type((host, port), Handler)
     server.store = store
     server.diagnostics = diagnostics
-    server.authority = Authority(store, FakeProvider(store=store))
+    server.authority = Authority(store, FakeProvider(store=store, signing=FixtureSigning(store)))
     server.authority.retry_cleanup()
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     return server, pin

@@ -60,8 +60,7 @@ def pair(store, code, device_id, now=None):
         state["devices"][device_id] = {"tokenHash": digest(token), "role": role, "pairedAt": now}
         del state["pairing"][fingerprint]
         if role == "writer":
-            state["writer"] = device_id
-            state["epoch"] += 1
+            transfer(state, device_id)
         return {"token": token, "deviceID": device_id, "role": role, "epoch": state["epoch"]}
 
 

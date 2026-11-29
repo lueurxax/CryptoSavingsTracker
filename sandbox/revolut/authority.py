@@ -245,6 +245,7 @@ class Authority:
             role = "writer" if s.get("writer") == device else "viewer"
             result = dict(status="state", role=role, epoch=s["epoch"], flagRevision=s.get("flagRevision", 0), enabled=bool(s.get("enabled")),
                           recoveryRequired=s.get("recoveryRequired") == device, cursor=len(db["journal"]), **enrolled(db))
+            result["latestAssetID"] = db.get("latestAsset")
             result["pairedDevices"] = [{"deviceID": d, "role": "writer" if s.get("writer") == d else "viewer"}
                                        for d in sorted(s["devices"])]
             result["pendingCleanups"] = [{"assetID": e["assetID"], "sessionGeneration": int(g)}
@@ -284,11 +285,15 @@ class Authority:
         return {"status": "report", "baseCurrency": base, "byCurrency": totals, "unavailableAssetIDs": sorted(unavailable),
                 "complete": not unavailable and all(currency == base for currency in groups)}
 
-    def _stop_attempt(self, db, att):
+    def _stop_attempt(self, db, att, code="attempt_expired"):
         if att["phase"] not in ("used", "abandoned"):
-            queue_cleanup(db, att["generation"], att["assetID"], att.pop("sessionID", None))
+            # The provider can have exchanged this intent even if the process never received its handle.
+            queue_cleanup(db, att["generation"], att["assetID"], att.pop("sessionID", None), exchange_id=att["id"])
             att.pop("choices", None)
             att["phase"] = "abandoned"
+            record = db["ops"].get(att.get("operationID"))
+            if record and record["status"] == "pending":
+                record.update(status="rejected", code=code)
 
     def _preview(self, device, m, run):
         key, currency = identifier(m.get("assetID")), iso(m.get("currency"))
@@ -299,6 +304,8 @@ class Authority:
             writer(s, device, m)
             db = ledger(s)
             rec = db["ops"][m["operationID"]]
+            if rec.get("run") != run or rec["status"] != "pending":
+                raise DomainError("operation_conflict")
             if rec.get("attemptID"):
                 att = db["attempts"][rec["attemptID"]]
                 if att["phase"] != "exchanging" or self.clock() >= att["expiresAt"]:
@@ -322,7 +329,8 @@ class Authority:
                     self._stop_attempt(db, db["attempts"][old])
                 db["generation"] += 1
                 aid = str(uuid4())
-                att = {"id": aid, "device": device, "epoch": s["epoch"], "assetID": key, "currency": currency,
+                att = {"id": aid, "operationID": m["operationID"], "device": device, "epoch": s["epoch"],
+                       "assetID": key, "currency": currency,
                        "generation": db["generation"], "expectedSession": a["sessionGeneration"] if a else 0,
                        "expectedBinding": a["bindingGeneration"] if a else 0, "flagRevision": s.get("flagRevision", 0),
                        "guardRevision": guard_record(db, key).get("revision", 0), "phase": "exchanging",
@@ -331,9 +339,18 @@ class Authority:
                 db["attempts"][aid] = att
             aid, generation = att["id"], att["generation"]
         # Record the exchange above before entering the idempotent fake provider.
-        institution = self.provider.discover(country)
-        session = self.provider.exchange(aid, country, institution)
         try:
+            self._retire_interrupted_exchanges()
+            institution = self.provider.discover(country)
+            session = self.provider.exchange(aid, country, institution)
+            with self.store.transaction() as s:
+                db = ledger(s)
+                att = db["attempts"][aid]
+                if att["phase"] != "exchanging":
+                    raise DomainError("attempt_expired")
+                if db["ops"][m["operationID"]]["run"] != run:
+                    raise DomainError("operation_conflict")
+                att["sessionID"] = session["sessionID"]
             now = self.clock()
             if not safe_consent(session, country, institution, now):
                 raise DomainError("invalid_consent")
@@ -362,16 +379,19 @@ class Authority:
                 att.update(phase="ready", sessionID=session["sessionID"], consentExpiry=session["expiresAt"],
                            institution=institution, choices=choices)
                 return self._finish(db, m, run, public_preview(att))
-        except (DomainError, ProviderError):
+        except (DomainError, ProviderError) as error:
             with self.store.transaction() as s:
                 db = ledger(s)
-                queue_cleanup(db, generation, key, session["sessionID"])
-                self._stop_attempt(db, db["attempts"][aid])
+                # A retry may own this exact exchange after the old worker's lease elapsed.
+                rec = db["ops"][m["operationID"]]
+                if rec["run"] == run and rec["status"] == "pending":
+                    self._stop_attempt(db, db["attempts"][aid], error.code)
             self._clean(generation, key)
             raise
 
     def _activate_checked(self, device, m, run):
         aid, asset_id = identifier(m.get("attemptID")), identifier(m.get("assetID"))
+        self._retire_interrupted_exchanges()
         with self.store.transaction() as s:
             writer(s, device, m)
             db = ledger(s)
@@ -436,7 +456,7 @@ class Authority:
                 if other["sessionOpen"]:
                     raise DomainError("holding_already_active")
         targets = split(m.get("assignments", tagged(a["targets"], currency) if a else {}), currency)
-        elected = check_goals(db, targets, m.get("goals", {}), currency)
+        elected = check_goals(db, key, targets, m.get("goals", {}), currency)
         guard = guard_record(db, key)
         if (guard.get("terminal") or guard.get("claim") or m.get("hasCashFlowClaims") is True
                 or (a is None and m.get("hasCashFlowClaims") is not False)):
@@ -545,6 +565,9 @@ class Authority:
             a["phase"] = "stale"
             funding_fact(s, a, self.clock())
             return error
+        last = a.get("lastSuccess")
+        if row.get("eligible") and last and row["observedAt"] < last["observedAt"]:
+            return "superseded_read"
         if row.get("eligible") and row.get("reference") is not None and a.get("reference") is not None:
             if row["reference"] < a["reference"]:
                 return "superseded_read"
@@ -590,7 +613,7 @@ class Authority:
             if type(m.get(key)) is not int or m[key] != value:
                 raise DomainError("split_conflict" if key == "splitRevision" else "generation_conflict")
         targets = split(m.get("assignments"), a["currency"])
-        elected = check_goals(db, targets, m.get("goals", {}), a["currency"])
+        elected = check_goals(db, a["assetID"], targets, m.get("goals", {}), a["currency"])
         goal = identifier(m["allocateAllGoalID"]) if "allocateAllGoalID" in m else None
         if goal:
             if goal not in targets or any(targets.get(g, 0) != a["targets"].get(g, 0)
@@ -711,8 +734,11 @@ class Authority:
                     self._stop_attempt(db, db["attempts"][active])
             reply = {"status": "disconnected" if addressed else "superseded", "assetID": key,
                      "sessionGeneration": generation}
-            if str(generation) in db["cleanups"] and db["cleanups"][str(generation)]["assetID"] == key:
-                reply["cleanupStatus"] = db["cleanups"][str(generation)]["status"]
+            cleanup = db["cleanups"].get(str(generation))
+            if cleanup and cleanup["assetID"] == key:
+                if cleanup["status"] == "awaitingDisconnect":
+                    cleanup["status"] = "pending"
+                reply["cleanupStatus"] = cleanup["status"]
             # Disconnect has occurred even when deletion fails or its acknowledgement is lost.
             self._finish(db, m, run, reply)
         self._clean(generation, key)
@@ -726,20 +752,40 @@ class Authority:
             status = entry["status"]
             if status != "pending":
                 return status
-            handle = entry["handle"]
+            stored_handle, exchange_id = entry.get("handle"), entry.get("exchangeID")
+        handle = stored_handle
         try:
-            result = self.provider.delete(handle)
+            if not handle:
+                handle = self.provider.retire_exchange(exchange_id)
+            result = self.provider.delete(handle) if handle else "SESSION_DOES_NOT_EXIST"
         except ProviderError:
             result = None
         status = {"CLOSED_SESSION": "sessionClosed", "SESSION_DOES_NOT_EXIST": "sessionClosed",
                   "BANK_REVOKED": "bankRevoked", "REVOKED_SESSION": "bankRevoked"}.get(result, "pending")
         with self.store.transaction() as s:
             entry = ledger(s)["cleanups"].get(str(generation))
-            if entry and entry["assetID"] == asset_id and entry.get("handle") == handle:
+            if (entry and entry["assetID"] == asset_id and entry["status"] == "pending"
+                    and entry.get("handle") == stored_handle and entry.get("exchangeID") == exchange_id):
                 entry["status"] = status
                 if status != "pending":
                     entry.pop("handle", None)
-        return status
+                    entry.pop("exchangeID", None)
+                elif handle:
+                    entry["handle"] = handle
+                    entry.pop("exchangeID", None)
+            return entry["status"] if entry else "noCleanup"
+
+    def _retire_interrupted_exchanges(self):
+        # A delayed first exchange may expire an already-approved newer session at the simulator.
+        # Fence unknown exchange outcomes before creating or activating another consent.
+        with self.store.transaction() as s:
+            pending = [(int(g), e["assetID"]) for g, e in ledger(s)["cleanups"].items()
+                       if e["status"] == "pending" and e.get("exchangeID")]
+        for generation, asset_id in pending:
+            if self._clean(generation, asset_id) == "pending":
+                with self.store.transaction() as s:
+                    if ledger(s)["cleanups"][str(generation)].get("exchangeID"):
+                        raise DomainError("provider_cleanup_pending")
 
     def _cleanup_command(self, device, m):
         key, generation = identifier(m.get("assetID")), m.get("sessionGeneration")
@@ -755,6 +801,13 @@ class Authority:
         with self.store.transaction() as s:
             db = ledger(s)
             self._expire(s, db)
+            # Earlier ledgers could abandon an interrupted exchange without retaining its cleanup or outcome.
+            for record in db["ops"].values():
+                attempt = db["attempts"].get(record.get("attemptID"))
+                if attempt and attempt["phase"] == "abandoned":
+                    queue_cleanup(db, attempt["generation"], attempt["assetID"], None, exchange_id=attempt["id"])
+                    if record["status"] == "pending":
+                        record.update(status="rejected", code="attempt_expired")
             pending = [(int(g), e["assetID"]) for g, e in db["cleanups"].items() if e["status"] == "pending"]
         for generation, asset_id in pending:
             self._clean(generation, asset_id)

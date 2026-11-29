@@ -38,7 +38,7 @@ Use `balance GBP 45000 --basis CLBD` or `omit-balance GBP` to exercise unknown c
 
 To hand over the writer role, use **Transfer writer role** on the current writer. If the writer is lost, the owner can run `devices`, then `recover-writer <paired-device-uuid>` in the local console. Use **Recover requests and journal** on the replacement device. Use `revoke-device <uuid>` to retire an installation. For service-wide rollback use `feature off`. The owner ledger preserves receipts, assignments and holds through disable and restart. After `feature on`, obtain a fresh observation before using funded amounts.
 
-Keep the encryption key and ledger together. The service uses a pinned TLS certificate and stores device authentication hashes, protected balances and receipts in the encrypted owner directory. The Apple client stores its device credential and encryption key in local Keychain. The Release app excludes this integration at compile time. The live provider verification and bank consent gates remain open.
+Keep the encryption key and ledger together. The service uses a pinned TLS certificate and stores device authentication hashes, protected balances and receipts in the encrypted owner directory. Its separate local RSA key signs assertions for the simulated provider; that provider pins its verifier on first use. A missing signer makes a read fail while preserving device pairing. The Apple client stores its device credential and encryption key in local Keychain. The Release app excludes this integration at compile time. The live provider verification and bank consent gates remain open.
 
 ## Verification
 

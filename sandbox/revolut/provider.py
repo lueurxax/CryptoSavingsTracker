@@ -6,6 +6,8 @@ import time
 from contextlib import contextmanager
 from uuid import uuid4
 
+from .fixture_signing import FixtureSigningError
+
 
 class ProviderError(Exception):
     def __init__(self, code, retry_at=None):
@@ -24,9 +26,10 @@ def default_account():
 class FakeProvider:
     """Service-side dependency. Scenario changes are available only to the local owner console."""
 
-    def __init__(self, clock=time.time, store=None):
+    def __init__(self, clock=time.time, store=None, signing=None):
         self.clock = clock
         self.store = store
+        self.signing = signing
         self.local = {}
         self.lock = threading.RLock()
         self.next_read_hook = None
@@ -80,7 +83,15 @@ class FakeProvider:
             return {"balanceCalls": bank["balanceCalls"], "closedCount": len(bank["closed"]),
                     "lastInteractiveHeaders": list(bank["lastInteractiveHeaders"])}
 
+    def _authenticate(self, action):
+        if self.signing is not None:
+            try:
+                self.signing.authenticate(action)
+            except FixtureSigningError:
+                raise ProviderError("provider_signing_failed") from None
+
     def discover(self, country):
+        self._authenticate("discover")
         with self._bank() as bank:
             settings = bank["config"]
             if country != settings["market"] or not settings["ais"]:
@@ -89,9 +100,13 @@ class FakeProvider:
 
     def exchange(self, state_id, country, institution):
         """A simulated, idempotent one-time callback exchange for a previously recorded state."""
+        self._authenticate("exchange")
         with self._bank() as bank:
             if state_id in bank["exchanges"]:
-                return copy.deepcopy(bank["sessions"][bank["exchanges"][state_id]])
+                handle = bank["exchanges"][state_id]
+                if handle is None:
+                    raise ProviderError("attempt_expired")
+                return copy.deepcopy(bank["sessions"][handle])
             cfg = bank["config"]
             if cfg.get("exchangeError"):
                 raise ProviderError(cfg["exchangeError"])
@@ -118,7 +133,14 @@ class FakeProvider:
             bank["exchanges"][state_id] = sid
             return copy.deepcopy(session)
 
+    def retire_exchange(self, state_id):
+        """Return the exact issued handle, or atomically bar an exchange that never issued one."""
+        self._authenticate("retire_exchange")
+        with self._bank() as bank:
+            return bank["exchanges"].setdefault(state_id, None)
+
     def status(self, session_id):
+        self._authenticate("status")
         with self._bank() as bank:
             session = bank["sessions"].get(session_id)
             if session is None:
@@ -130,6 +152,7 @@ class FakeProvider:
             return copy.deepcopy(session)
 
     def read(self, session_id, uid, headers=None, *, scheduled=False):
+        self._authenticate("balances")
         self.status(session_id)
         error, retry_at = None, None
         with self._bank() as bank:
@@ -161,6 +184,7 @@ class FakeProvider:
         return rows
 
     def delete(self, session_id):
+        self._authenticate("delete")
         with self._bank() as bank:
             session = bank["sessions"].get(session_id)
             if session is None:
