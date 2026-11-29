@@ -6,6 +6,73 @@ import Testing
 
 @MainActor
 struct LocalBridgeImportApplyServiceTests {
+    @Test("A failed workspace save leaves no new signed package and retry exports the edited goal")
+    func exportRequiresSavingTheEditedWorkspace() throws {
+        let runtime = try makePhase2BridgeRuntimeController()
+        let context = runtime.activeMainContext
+        let goal = Goal(name: "Reserve", currency: "EUR", targetAmount: 100, deadline: .distantFuture)
+        goal.protectsMonthlyMinimum = true
+        context.insert(goal)
+        try context.save()
+
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? files.removeItem(at: root) }
+        let workspaces = LocalBridgeTransientWorkspaceStore(appSupportURL: root)
+        let artifacts = LocalBridgeArtifactStore(appSupportURL: root)
+        let exporter = LocalBridgeSnapshotExportService(persistenceController: runtime, capabilityManifest: .current())
+        let original = try exporter.exportSnapshot(from: context)
+        let workspace = try workspaces.save(original)
+        let signer = Phase2BridgeSigningService()
+        let device = signer.makeTrustedDevice(displayName: "Bridge Mac")
+        let validator = LocalBridgeImportValidationService(
+            snapshotExportService: exporter, capabilityManifest: .current(), signingService: signer
+        )
+        let controller = LocalBridgeSyncController(
+            trustStore: Phase2BridgeTrustStore(devices: [device]),
+            identityStore: WorkspaceExportIdentity(device: device),
+            snapshotExportService: exporter, importValidationService: validator,
+            importApplyService: LocalBridgeImportApplyService(
+                persistenceController: runtime, snapshotExportService: exporter, validationService: validator,
+                receiptStore: InMemoryBridgeImportReceiptStore()
+            ),
+            artifactStore: artifacts, workspaceStore: workspaces
+        )
+
+        try controller.exportTransientWorkspaceDraft(original)
+        let firstPackage = try #require(controller.latestSignedPackageArtifact)
+        let packageDirectory = firstPackage.fileURL.deletingLastPathComponent()
+        let existingFiles = try files.contentsOfDirectory(atPath: packageDirectory.path).sorted()
+        goal.targetAmount = 220
+        let edited = try exporter.exportSnapshot(from: context)
+
+        // Make the workspace unwritable while the package directory remains available.
+        let directory = workspace.fileURL.deletingLastPathComponent()
+        let previousDirectory = root.appendingPathComponent("saved-workspace")
+        try files.moveItem(at: directory, to: previousDirectory)
+        try Data().write(to: directory)
+        #expect(throws: (any Error).self) { try controller.exportTransientWorkspaceDraft(edited) }
+        #expect(controller.latestSignedPackageArtifact == nil)
+        #expect(controller.sessionState.workspaceState != .exported)
+        #expect(controller.operatorMessage?.hasPrefix("Failed to save transient workspace:") == true)
+        #expect(controller.transientWorkspaceSnapshot?.goals.first?.targetAmount == 100)
+        #expect(try files.contentsOfDirectory(atPath: packageDirectory.path).sorted() == existingFiles)
+
+        try files.removeItem(at: directory)
+        try files.moveItem(at: previousDirectory, to: directory)
+        #expect(try workspaces.load().snapshot.goals.first?.targetAmount == 100)
+        try controller.exportTransientWorkspaceDraft(edited)
+        let retried = try #require(controller.latestSignedPackageArtifact)
+        let received = try artifacts.importPackage(from: retried.fileURL).package
+        #expect(retried.packageID != firstPackage.packageID)
+        #expect(controller.sessionState.workspaceState == .exported)
+        #expect(try workspaces.load().snapshot.goals.first?.targetAmount == 220)
+        #expect(received.snapshotEnvelope.manifest.snapshotSchemaVersion == 3)
+        #expect(received.snapshotEnvelope.goals.first?.targetAmount == 220)
+        #expect(try validator.review(package: received, trustedDevice: device, currentSnapshot: edited)
+            .importReviewSummary?.signatureStatus == .valid)
+    }
+
     @Test("Controller can load a signed package, surface review, and record approval")
     func controllerLoadsPackageAndApprovesReview() throws {
         let (controller, packageURL, packageID, _) = try makeControllerImportFixture(fileName: "bridge-import.json")
@@ -1998,6 +2065,14 @@ private final class InMemoryBridgeImportReceiptStore: BridgeImportReceiptStoring
     func save(_ receipt: BridgeImportReceipt) throws {
         receipts[receipt.packageID] = receipt
     }
+}
+
+private struct WorkspaceExportIdentity: BridgeIdentityProviding {
+    let device: TrustedBridgeDevice
+
+    func localBridgeIdentity(displayName: String) throws -> TrustedBridgeDevice { device }
+    func makeBootstrapToken(displayName: String) throws -> BridgeBootstrapToken { throw URLError(.unsupportedURL) }
+    func trustedDevice(from token: BridgeBootstrapToken) throws -> TrustedBridgeDevice { throw URLError(.unsupportedURL) }
 }
 
 private final class TestBridgeSigningService: BridgePackageSigning {

@@ -5,6 +5,104 @@ import Testing
 
 @MainActor
 struct ProtectedPlanningStartRevisionTests {
+    enum HistoryCorrection: CaseIterable {
+        case alreadyFundedInDecember
+        case revisedJanuaryTimestamp
+    }
+
+    @Test(arguments: [false, true], HistoryCorrection.allCases)
+    func startRejectsChangedContributionHistoryAndRetriesWithCurrentFacts(
+        automatic: Bool, correction: HistoryCorrection
+    ) async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let month = "2031-01"
+        let monthStart = try PlanningMonthContract.startDate(for: month)
+        let creditedAt = monthStart.addingTimeInterval(3_600)
+        let correctedDate = monthStart.addingTimeInterval(7_200)
+        let startedAt = monthStart.addingTimeInterval(10_800)
+        let goal = Goal(name: "Reserve", currency: "EUR", targetAmount: 100,
+                        deadline: monthStart.addingTimeInterval(5 * 86_400), startDate: monthStart)
+        goal.protectsMonthlyMinimum = true
+        let asset = Asset(currency: "EUR")
+        let plan = MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: 100,
+                               remainingAmount: 70, monthsRemaining: 1, currency: "EUR")
+        let head = MonthlyExecutionRecord(monthLabel: month, goalIds: [goal.id])
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(Transaction(amount: 30, asset: asset, date: monthStart.addingTimeInterval(-7 * 86_400)))
+        context.insert(AssetAllocation(asset: asset, goal: goal, amount: 30))
+        context.insert(AllocationHistory(asset: asset, goal: goal, amount: 0,
+                                         timestamp: monthStart.addingTimeInterval(-4 * 86_400)))
+        context.insert(AllocationHistory(asset: asset, goal: goal, amount: 30, timestamp: creditedAt))
+        context.insert(plan)
+        context.insert(head)
+        let revision = ProtectedPlanningContext(month: month, budget: 100, currency: "EUR", paymentDay: 5,
+                                               goalIDs: [goal.id], protectedGoalIDs: [goal.id]).revised()
+        try revision.store(on: [plan], record: head)
+        try context.save()
+
+        let rates = MockExchangeRateService()
+        let tracking = ExecutionTrackingService(modelContext: context, exchangeRateService: rates, now: { startedAt })
+        tracking.protectedPlanValidator = { label, plans, goals in
+            try await ProtectedPlanStartValidation.validate(
+                monthLabel: label, plans: plans, goals: goals, modelContext: context, at: startedAt
+            )
+            #expect(plans.first?.effectiveAmount == 100)
+            #expect(plans.first?.protectedMonthContribution == 30)
+            let writer = ModelContext(container)
+            switch correction {
+            case .alreadyFundedInDecember:
+                let storedAsset = try #require(writer.fetch(FetchDescriptor<Asset>()).first)
+                let storedGoal = try #require(writer.fetch(FetchDescriptor<Goal>()).first)
+                writer.insert(AllocationHistory(asset: storedAsset, goal: storedGoal, amount: 30,
+                                                timestamp: monthStart.addingTimeInterval(-86_400)))
+            case .revisedJanuaryTimestamp:
+                let histories = try writer.fetch(FetchDescriptor<AllocationHistory>())
+                let history = try #require(histories.first { $0.timestamp == creditedAt })
+                history.timestamp = correctedDate
+            }
+            try writer.save()
+        }
+
+        func start(_ service: ExecutionTrackingService) async throws {
+            if automatic {
+                let settings = MonthlyPlanningSettings()
+                let wasEnabled = settings.autoStartEnabled
+                settings.autoStartEnabled = true
+                defer { settings.autoStartEnabled = wasEnabled }
+                let scheduler = AutomationScheduler(settings: settings, modelContext: service.modelContext,
+                                                    executionTrackingService: service, now: { startedAt })
+                try await scheduler.checkAndExecuteAutomation()
+            } else {
+                let plans = try service.modelContext.fetch(FetchDescriptor<MonthlyPlan>())
+                let goals = try service.modelContext.fetch(GoalListQuery.activeDescriptor())
+                _ = try await service.startValidatedTracking(for: month, from: plans, goals: goals)
+            }
+        }
+
+        await #expect(throws: ExecutionTrackingService.ExecutionError.self) { try await start(tracking) }
+        let fresh = ModelContext(container)
+        let savedHead = try #require(fresh.fetch(FetchDescriptor<MonthlyExecutionRecord>()).first)
+        try #require(savedHead.status == .draft)
+        #expect(try fresh.fetchCount(FetchDescriptor<ExecutionSnapshot>()) == 0)
+        #expect(plan.protectedMonthlyMinimum == nil)
+        #expect(plan.protectedMonthContribution == nil)
+        tracking.protectedPlanValidator = nil
+        try await start(tracking)
+        #expect(head.status == .executing)
+        let frozen = try #require(head.snapshot?.snapshot(for: goal.id))
+        switch correction {
+        case .alreadyFundedInDecember:
+            #expect(frozen.preStartContributions?.isEmpty == true)
+            #expect(frozen.plannedAmount == 70)
+        case .revisedJanuaryTimestamp:
+            #expect(frozen.preStartContributions?.map(\.timestamp) == [correctedDate])
+            #expect(frozen.preStartContributions?.map(\.amountInGoalCurrency) == [30])
+            #expect(frozen.plannedAmount == 100)
+        }
+    }
+
     @Test(arguments: [false, true])
     func startRejectsAHistoricalBalanceChangeAfterCalculation(automatic: Bool) async throws {
         let container = try TestContainer.create()

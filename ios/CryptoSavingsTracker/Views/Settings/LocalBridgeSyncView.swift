@@ -747,12 +747,11 @@ struct LocalBridgeSyncView: View {
                         snapshot: snapshot,
                         artifact: artifact,
                         onSave: { updated in
-                            controller.saveTransientWorkspaceDraft(updated)
+                            try controller.saveTransientWorkspaceDraft(updated)
                             bridgeNotice = controller.operatorMessage
                         },
                         onExport: { updated in
-                            controller.saveTransientWorkspaceDraft(updated)
-                            controller.exportSignedPackageFromTransientWorkspace()
+                            try controller.exportTransientWorkspaceDraft(updated)
                             bridgeNotice = controller.operatorMessage
                         },
                         onDiscard: {

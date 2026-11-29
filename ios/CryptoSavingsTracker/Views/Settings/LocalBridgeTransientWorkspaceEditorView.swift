@@ -2,8 +2,8 @@ import SwiftUI
 
 struct LocalBridgeTransientWorkspaceEditorView: View {
     let artifact: LocalBridgeTransientWorkspaceArtifact
-    let onSave: (SnapshotEnvelope) -> Void
-    let onExport: (SnapshotEnvelope) -> Void
+    let onSave: (SnapshotEnvelope) throws -> Void
+    let onExport: (SnapshotEnvelope) throws -> Void
     let onDiscard: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -14,8 +14,8 @@ struct LocalBridgeTransientWorkspaceEditorView: View {
     init(
         snapshot: SnapshotEnvelope,
         artifact: LocalBridgeTransientWorkspaceArtifact,
-        onSave: @escaping (SnapshotEnvelope) -> Void,
-        onExport: @escaping (SnapshotEnvelope) -> Void,
+        onSave: @escaping (SnapshotEnvelope) throws -> Void,
+        onExport: @escaping (SnapshotEnvelope) throws -> Void,
         onDiscard: @escaping () -> Void
     ) {
         self.artifact = artifact
@@ -84,7 +84,7 @@ struct LocalBridgeTransientWorkspaceEditorView: View {
 
         Button("Save Workspace") {
             do {
-                onSave(try decodeDraft())
+                try onSave(decodeDraft())
                 validationMessage = nil
             } catch {
                 validationMessage = error.localizedDescription
@@ -95,7 +95,7 @@ struct LocalBridgeTransientWorkspaceEditorView: View {
         Button("Export Signed Package") {
             do {
                 let snapshot = try decodeDraft()
-                onExport(snapshot)
+                try onExport(snapshot)
                 validationMessage = nil
             } catch {
                 validationMessage = error.localizedDescription

@@ -24,7 +24,7 @@ final class ExecutionProgressCalculator {
         }
     }
 
-    struct DerivedEvent {
+    struct DerivedEvent: Equatable {
         let timestamp: Date
         let source: ContributionSource
         let assetId: UUID
@@ -78,14 +78,12 @@ final class ExecutionProgressCalculator {
         return try await contributionTotalsInGoalCurrency(for: events)
     }
 
-    func contributionsBeforeStart(
+    func eventsBeforeStart(
         for goals: [Goal], monthLabel: String, startedAt: Date
-    ) async throws -> [UUID: [CompletedExecutionContributionSnapshot]] {
+    ) throws -> [DerivedEvent] {
         // The existing execution window includes transactions at startedAt.
         let end = Date(timeIntervalSinceReferenceDate: startedAt.timeIntervalSinceReferenceDate.nextDown)
-        let events = try planningMonthEvents(for: goals, monthLabel: monthLabel, end: end)
-        let (_, contributions) = try await contributionSnapshots(for: events)
-        return Dictionary(grouping: contributions, by: \.goalId)
+        return try planningMonthEvents(for: goals, monthLabel: monthLabel, end: end)
     }
 
     private func planningMonthEvents(
@@ -117,7 +115,7 @@ final class ExecutionProgressCalculator {
             entry.allocationDeltas.map { (entry.kind, $0) }
         }, by: { $0.1.assetID })
         let groupedBalances = Dictionary(grouping: entries.flatMap(\.balanceDeltas), by: \.assetID)
-        let allHistories = (try? modelContext.fetch(FetchDescriptor<AllocationHistory>())) ?? []
+        let allHistories = try modelContext.fetch(FetchDescriptor<AllocationHistory>())
 
         // Index histories by asset id for faster access.
         var historiesByAssetId: [UUID: [AllocationHistory]] = [:]
@@ -145,9 +143,11 @@ final class ExecutionProgressCalculator {
             guard hasTrackedAllocation || historiesByAssetId[asset.id] != nil || !cashAllocations.isEmpty else { continue }
             let epsilon = contributionEpsilon(for: asset.currency)
 
-            let histories = historiesByAssetId[asset.id] ?? []
+            // Give simultaneous revisions and floating-point sums the same order in every context.
+            let histories = (historiesByAssetId[asset.id] ?? []).sorted { $0.id.uuidString < $1.id.uuidString }
             let eligibleTransactions = (asset.transactions ?? [])
                 .filter(\.isEligibleForExecutionContribution)
+                .sorted { $0.id.uuidString < $1.id.uuidString }
 
             // Compute balance at start by reversing from the best-known balance at `end`.
             // This keeps the calculator usable even when we don't have a full pre-start transaction ledger
@@ -156,7 +156,8 @@ final class ExecutionProgressCalculator {
                 .reduce(0) { $0 + double($1.amount) }
             let bookedAfterEnd = eligibleTransactions.filter { $0.date > end }
                 .reduce(0) { $0 + $1.amount }
-            let endBalance = max(0, asset.currentAmount - cashBalanceAfterEnd - bookedAfterEnd)
+            let currentBalance = asset.manualBalance(using: eligibleTransactions, cashFlow: cashFlow) + asset.cachedOnChainBalance
+            let endBalance = max(0, currentBalance - cashBalanceAfterEnd - bookedAfterEnd)
             let deltaDuringWindow = eligibleTransactions
                 .filter { $0.date >= startedAt && $0.date <= end }
                 .reduce(0.0) { $0 + $1.amount }
@@ -289,7 +290,12 @@ final class ExecutionProgressCalculator {
 
         }
 
-        return derived.sorted(by: { $0.timestamp < $1.timestamp })
+        return derived.sorted { lhs, rhs in
+            if lhs.timestamp != rhs.timestamp { return lhs.timestamp < rhs.timestamp }
+            if lhs.assetId != rhs.assetId { return lhs.assetId.uuidString < rhs.assetId.uuidString }
+            if lhs.goalId != rhs.goalId { return lhs.goalId.uuidString < rhs.goalId.uuidString }
+            return lhs.source.rawValue < rhs.source.rawValue
+        }
     }
 
     func contributionTotalsInGoalCurrency(for record: MonthlyExecutionRecord, end: Date) async throws -> [UUID: Double] {
@@ -402,7 +408,7 @@ final class ExecutionProgressCalculator {
             }
         }
 
-        let totalTargets = targetsByGoalId.values.reduce(0, +)
+        let totalTargets = targetsByGoalId.values.sorted().reduce(0, +)
         guard totalTargets > 0 else {
             return [:]
         }

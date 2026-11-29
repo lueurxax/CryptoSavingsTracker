@@ -85,32 +85,18 @@ struct AppleExecutionIntegrityFinalReviewTests {
         )
     }
 
-    @Test("Future-month day-one payment is included while an elapsed current-month payment is skipped")
+    @Test("The August payment remains available through its payment day in UTC")
     func dayOnePaymentDistinguishesFutureAndCurrentMonth() throws {
-        let julyNow = try #require(
-            ISO8601DateFormatter().date(from: "2026-07-27T12:00:00Z")
-        )
-        let augustNow = try #require(
-            ISO8601DateFormatter().date(from: "2026-08-01T12:00:00Z")
-        )
-
-        let futurePayment = try PlanningMonthContract.nextPaymentDate(
-            in: "2026-08",
-            paymentDay: 1,
-            now: julyNow
-        )
-        #expect(
-            PlanningMonthContract.storageLabel(for: futurePayment) == "2026-08"
-        )
-
-        let elapsedCurrentPayment = try PlanningMonthContract.nextPaymentDate(
-            in: "2026-08",
-            paymentDay: 1,
-            now: augustNow
-        )
-        #expect(
-            PlanningMonthContract.storageLabel(for: elapsedCurrentPayment) == "2026-09"
-        )
+        let formatter = ISO8601DateFormatter()
+        for (reference, expectedMonth) in [
+            ("2026-07-27T12:00:00Z", "2026-08"),
+            ("2026-08-01T23:59:59Z", "2026-08"),
+            ("2026-08-02T00:00:00Z", "2026-09")
+        ] {
+            let now = try #require(formatter.date(from: reference))
+            let payment = try PlanningMonthContract.nextPaymentDate(in: "2026-08", paymentDay: 1, now: now)
+            #expect(PlanningMonthContract.storageLabel(for: payment) == expectedMonth)
+        }
     }
 
     @Test("Current planning service counts UTC payment periods inclusively at a local month boundary")

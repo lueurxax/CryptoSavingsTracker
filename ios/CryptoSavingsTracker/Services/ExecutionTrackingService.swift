@@ -211,9 +211,9 @@ final class ExecutionTrackingService {
             throw ExecutionProgressCalculator.CalculationError.cashFlowUnavailable
         }
         let calculator = ExecutionProgressCalculator(modelContext: modelContext, exchangeRateService: exchangeRateService)
-        let preStartContributions = try await calculator.contributionsBeforeStart(
-            for: goals, monthLabel: monthLabel, startedAt: startedAt
-        )
+        let events = try calculator.eventsBeforeStart(for: goals, monthLabel: monthLabel, startedAt: startedAt)
+        let (_, contributions) = try await calculator.contributionSnapshots(for: events)
+        let preStartContributions = Dictionary(grouping: contributions, by: \.goalId)
         let originalPlans = plans.map(ProtectedStartPlanState.init)
         if let protectedPlanValidator {
             try await protectedPlanValidator(monthLabel, plans, goals)
@@ -226,8 +226,11 @@ final class ExecutionTrackingService {
             // A fresh context catches edits that the calculation's models may still have cached.
             let reader = ModelContext(modelContext.container)
             let activeGoals = try reader.fetch(GoalListQuery.activeDescriptor())
+            let persistedCalculator = ExecutionProgressCalculator(modelContext: reader, exchangeRateService: exchangeRateService)
             guard financialInputs == PlanningGoalSourceFingerprint(goals: activeGoals),
-                  financialInputs == PlanningGoalSourceFingerprint(goals: goals) else {
+                  financialInputs == PlanningGoalSourceFingerprint(goals: goals),
+                  try persistedCalculator.eventsBeforeStart(for: activeGoals, monthLabel: monthLabel, startedAt: startedAt) == events,
+                  try calculator.eventsBeforeStart(for: goals, monthLabel: monthLabel, startedAt: startedAt) == events else {
                 throw ExecutionError.executionInputsChanged
             }
             for plan in plans where plan.monthLabel == monthLabel {
