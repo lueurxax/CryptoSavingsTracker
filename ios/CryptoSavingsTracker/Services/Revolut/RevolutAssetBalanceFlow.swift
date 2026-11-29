@@ -231,7 +231,8 @@ final class RevolutAssetBalanceFlow {
 
     func discardDraftKey() throws {
         guard let draftKeyID else { return }
-        if try store.load(RevolutCredential.self, for: .credential)?.importID == draftKeyID {
+        if try store.load(RevolutCredential.self, for: .credential)?.importID == draftKeyID,
+           Self.canChangeCredential(in: store), try !store.exists(.link), try !store.exists(.pendingSession) {
             try store.removeUnusedCredential()
             credentialOwner = nil
             hasLocalCredential = false
@@ -436,6 +437,16 @@ final class RevolutAssetBalanceFlow {
             }
             if generation == observationGeneration { observation = balance }
         }
+    }
+
+    /// Cancel only the connection acquired by this editor, even if another window has since reconnected this asset.
+    func discardClaim(_ draft: RevolutAssetLink) async -> Bool {
+        func stillOwnsDraft() -> Bool {
+            guard let link else { return false }
+            return link.assetID == draft.assetID && link.sessionID == draft.sessionID && link.cloudGeneration == draft.cloudGeneration
+        }
+        if stillOwnsDraft() { await disconnect() }
+        return !stillOwnsDraft()
     }
 
     func disconnect(onlyOnDevice: Bool = false) async {

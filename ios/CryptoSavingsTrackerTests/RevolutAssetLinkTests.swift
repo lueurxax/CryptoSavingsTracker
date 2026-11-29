@@ -414,6 +414,25 @@ struct RevolutBalanceFlowRecoveryTests {
         #expect(flow.link?.initialAssignments == nil)
     }
 
+    @Test("Retrying Cancel preserves a replacement session or generation", arguments: [false, true])
+    func cancellingDraftAfterAnotherEditorReconnected(changeGeneration: Bool) async throws {
+        let old = makeFlow()
+        try await connect(old)
+        let draft = try #require(old.localAssetLink)
+        var replacement = RevolutAssetLink(assetID: assetID, appID: draft.appID,
+                                          sessionID: changeGeneration ? draft.sessionID : UUID(),
+                                          expiresAt: draft.expiresAt, account: draft.account,
+                                          cloudGeneration: changeGeneration ? UUID() : draft.cloudGeneration)
+        replacement.cloudOwner = draft.cloudOwner
+        try TestKeychain.save(replacement, for: .link)
+        #expect(await old.discardClaim(draft))
+        #expect(await old.discardClaim(draft))
+        let stored = try #require(try TestKeychain.load(RevolutAssetLink.self, for: .link))
+        #expect(stored.cloudGeneration == replacement.cloudGeneration)
+        #expect(stored.sessionID == replacement.sessionID)
+        #expect(!bank.requests.contains { $0.httpMethod == "DELETE" })
+    }
+
     @Test("Create and Edit use the selected EUR account for ordinary goal allocations", arguments: [false, true])
     func linkedAssetFundsGoals(editExisting: Bool) async throws {
         let now = Date()

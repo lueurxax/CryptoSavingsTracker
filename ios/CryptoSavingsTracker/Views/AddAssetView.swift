@@ -29,7 +29,7 @@ struct AddAssetView: View {
     @State private var selectedAccount: RevolutAccount?
     @State private var useRevolut: Bool
     @State private var authenticating = false
-    @State private var claimStartedHere = false
+    @State private var draftClaim: RevolutAssetLink?
     
     @State private var currency = ""
     @State private var address = ""
@@ -114,7 +114,7 @@ struct AddAssetView: View {
     }
 
     private var protectBankDraft: Bool {
-        bankOperationInProgress || revolut.pending != nil || revolut.consent != nil || claimStartedHere || revolut.hasDraftKey
+        bankOperationInProgress || revolut.pending != nil || revolut.consent != nil || draftClaim != nil || revolut.hasDraftKey
     }
 
     private func changeSource(_ enabled: Bool) {
@@ -760,14 +760,11 @@ extension AddAssetView {
     }
 
     private func cancelBankDraft() async -> Bool {
-        if claimStartedHere, revolut.localAssetLink != nil {
-            await revolut.disconnect()
-            guard revolut.localAssetLink == nil else {
-                errorMessage = revolut.problem
-                return false
-            }
+        if let draftClaim, !(await revolut.discardClaim(draftClaim)) {
+            errorMessage = revolut.problem
+            return false
         }
-        claimStartedHere = false
+        draftClaim = nil
         guard await revolut.abandon() else { return false }
         do {
             try revolut.discardDraftKey()
@@ -890,10 +887,12 @@ extension AddAssetView {
                     } else {
                         assignments = nil
                     }
-                    claimStartedHere = true
+                    let sessionID = revolut.consent?.id
                     await revolut.select(account, initialAssignments: assignments)
+                    if let link = revolut.localAssetLink, link.sessionID == sessionID { draftClaim = link }
                 }
-                guard existingAsset?.isRevolutBacked == true && !claimStartedHere || revolut.canReadBank else {
+                let unchanged = existingAsset?.isRevolutBacked == true && selectedAccount == nil && draftClaim == nil
+                guard unchanged || revolut.canReadBank else {
                     errorMessage = revolut.problem ?? "Confirm the Revolut account before saving."
                     return
                 }
@@ -923,11 +922,11 @@ extension AddAssetView {
                 _ = try await service.createAsset(currency: currency.uppercased(), address: finalAddress, chainId: finalChainId,
                                                   goal: goal, id: revolut.assetID, revolutBacked: useRevolut)
             }
-            claimStartedHere = false
+            draftClaim = nil
             dismiss()
         } catch {
             errorMessage = error.localizedDescription
-            if claimStartedHere { _ = await cancelBankDraft() }
+            if draftClaim != nil { _ = await cancelBankDraft() }
         }
     }
     
