@@ -272,38 +272,32 @@ struct CommitDock: View {
     private var styledCollapsedButton: some View {
         #if os(iOS)
         if #available(iOS 26.0, *), usesFloatingGlass {
-            collapsedButton(labelColor: DesignSystemColors.onPrimary)
+            collapsedButton
                 .font(DesignSystemTypography.action)
-                .buttonStyle(.glassProminent)
-                .tint(DesignSystemColors.amber)
+                .buttonStyle(.glass(.regular.tint(DesignSystemColors.amber.opacity(0.42))))
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .platformTouchTarget()
         } else {
-            collapsedButton().buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+            collapsedButton.buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
         }
         #else
-        collapsedButton().buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
+        collapsedButton.buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
         #endif
     }
 
-    private func collapsedButton(labelColor: Color? = nil) -> some View {
+    private var collapsedButton: some View {
         Button {
             showConfirmation = true
             CommitDockAnalytics.log(.fabTap)
         } label: {
-            let label = HStack(spacing: 8) {
+            HStack(spacing: 8) {
                 Image(systemName: "play.circle.fill")
                 ViewThatFits(in: .horizontal) {
                     Text(startLabelCompact)
                     Text(startLabelTight)
                     Text("Start")
                 }
-            }
-            if let labelColor {
-                label.foregroundStyle(labelColor)
-            } else {
-                label
             }
         }
     }
