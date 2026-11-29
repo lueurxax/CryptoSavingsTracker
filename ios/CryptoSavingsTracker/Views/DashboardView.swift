@@ -201,7 +201,7 @@ enum DashboardPortfolioTotalCalculator {
         let targetCurrency = displayCurrency.uppercased()
         var convertedTotal = 0.0
 
-        for entry in entries {
+        for entry in entries where entry.amount != 0 {
             let sourceCurrency = entry.currency.uppercased()
             if sourceCurrency == targetCurrency {
                 convertedTotal += entry.amount

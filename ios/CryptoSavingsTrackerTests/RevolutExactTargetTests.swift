@@ -5,6 +5,32 @@ import XCTest
 
 @MainActor
 final class RevolutExactTargetTests: XCTestCase {
+    func testConfirmedZeroOrdinaryGoalDoesNotRequireFXForAKnownNativePortfolio() async throws {
+        let asset = UUID()
+        let scope = RevolutPresentationScope(assetIDs: [asset], goalIDs: [], catalogUnavailable: false)
+        let rates = MockExchangeRateService()
+        rates.shouldFail = true
+        for (native, foreign) in [("GBP", "EUR"), ("EUR", "GBP")] {
+            let entries = [DashboardPortfolioEntry(amount: 0, currency: native),
+                           DashboardPortfolioEntry(amount: 0, currency: foreign)]
+            let ordinary = try await DashboardPortfolioTotalCalculator.total(
+                entries: entries, displayCurrency: native, exchangeRateService: rates)
+            XCTAssertEqual(scope.portfolio(ordinary: ordinary, currency: native,
+                                           holdings: [asset: (native, 65_237)]), Decimal(string: "652.37"))
+            let unknown = GoalCurrentTotalResult(total: 0, error: UserFacingError(title: "Unknown", message: "No observation"))
+            for foreignEntry in [DashboardPortfolioEntry(amount: 1, currency: foreign),
+                                 DashboardPortfolioEntry(calculationResult: unknown, currency: foreign)] {
+                do {
+                    _ = try await DashboardPortfolioTotalCalculator.total(
+                        entries: [foreignEntry], displayCurrency: native, exchangeRateService: rates)
+                    XCTFail("An unknown or nonzero foreign amount requires further evidence.")
+                } catch {
+                    XCTAssertTrue(error is DashboardPortfolioTotalError || error is ExchangeRateError)
+                }
+            }
+        }
+    }
+
     func testConfirmedPenceRemainDistinctOnDashboardAndInVoiceOver() async throws {
         let schema = PersistenceStackFactory.schema
         let container = try ModelContainer(for: schema, configurations: [
