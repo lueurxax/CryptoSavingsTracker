@@ -167,9 +167,9 @@ struct UnifiedGoalRowView: View {
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        title
+                        title.fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 0)
-                        statusBadgeView(badge)
+                        statusBadgeView(badge, singleLine: true)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         title
@@ -199,9 +199,9 @@ struct UnifiedGoalRowView: View {
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        deadline
+                        deadline.fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 0)
-                        amount
+                        amount.fixedSize(horizontal: true, vertical: false)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         deadline
@@ -270,20 +270,31 @@ struct UnifiedGoalRowView: View {
         }
     }
 
-    private func statusBadgeView(_ badge: (text: String, tone: GoalRowStatusTone, icon: String)) -> some View {
+    private func statusBadgeView(
+        _ badge: (text: String, tone: GoalRowStatusTone, icon: String),
+        singleLine: Bool = false
+    ) -> some View {
         let color = statusColor(badge.tone)
-        return ViewThatFits(in: .horizontal) {
-            Label(badge.text, systemImage: badge.icon)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-            Text(badge.text)
-                .fixedSize(horizontal: false, vertical: true)
+        let intrinsicLabel = Label(badge.text, systemImage: badge.icon)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+
+        return Group {
+            if singleLine {
+                intrinsicLabel
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    intrinsicLabel
+                    Text(badge.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(color)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(color.opacity(scheme == .dark ? 0.18 : 0.10), in: Capsule())
+        .font(.caption.weight(.medium))
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(scheme == .dark ? 0.18 : 0.10), in: Capsule())
     }
 
     private func statusColor(_ tone: GoalRowStatusTone) -> Color {
