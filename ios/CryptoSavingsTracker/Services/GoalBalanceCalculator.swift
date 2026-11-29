@@ -60,6 +60,11 @@ struct GoalBalanceCalculator {
         let bankObservedAt: Date?
     }
 
+    static func valuationAllocations(for goal: Goal) -> [(asset: Asset, amount: Double)] {
+        // A newly linked bank asset can have a zero assignment to the goal that opened Add Asset.
+        goal.allocationBreakdown.filter { !$0.asset.isRevolutBacked || $0.amount != 0 }
+    }
+
     /// Calculate the current total balance allocated to `goal`, converting each asset's
     /// balance into the goal's currency. Also reports whether any balance refresh or
     /// currency conversion failed along the way.
@@ -70,8 +75,7 @@ struct GoalBalanceCalculator {
     func calculateCurrentTotal(for goal: Goal) async -> GoalBalanceCalculation {
         let goalID = goal.id
         let goalCurrency = goal.currency
-        // New bank assets can start with a zero assignment to the goal that opened Add Asset.
-        let allocations = goal.allocationBreakdown.filter { !$0.asset.isRevolutBacked || $0.amount != 0 }
+        let allocations = Self.valuationAllocations(for: goal)
         for asset in allocations.map(\.asset) where asset.isRevolutBacked {
             await RevolutAssetBalances.shared.reload(assetID: asset.id)
         }

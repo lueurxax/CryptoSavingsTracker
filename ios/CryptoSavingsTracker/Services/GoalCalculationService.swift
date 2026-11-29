@@ -108,7 +108,7 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
     ) -> Bool {
         guard evidence.goalID == goal.id else { return false }
         let assetsByAllocationID = Dictionary(
-            goal.allocationBreakdown.map { allocation in
+            GoalBalanceCalculator.valuationAllocations(for: goal).map { allocation in
                 (GoalBalanceCalculator.evidenceAllocationID(for: allocation.asset.id, in: goal), allocation.asset)
             },
             uniquingKeysWith: { first, _ in first }

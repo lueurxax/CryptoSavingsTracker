@@ -6,6 +6,29 @@ import Testing
 @Suite("Apple financial input races", .serialized)
 @MainActor
 struct AppleFinancialInputRaceTests {
+    @Test("A zero Revolut allocation does not invalidate current goal balance evidence")
+    func zeroRevolutAllocationIsOmittedFromValuationEvidence() async throws {
+        let context = ModelContext(try TestContainer.create())
+        let goal = Goal(name: "Zero bank allocation", currency: "USD", targetAmount: 100, deadline: Date())
+        let asset = Asset(currency: "USD")
+        asset.balanceSource = "revolut"
+        let allocation = AssetAllocation(asset: asset, goal: goal, amount: 0)
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(allocation)
+        try context.save()
+
+        let service = GoalCalculationService(
+            exchangeRateService: MockExchangeRateService(), tatumService: DIContainer.shared.tatumService
+        )
+        let result = await service.getCurrentTotalResult(for: goal)
+        let evidence = try #require(result.financialInputEvidence)
+        #expect(result.isComplete)
+        #expect(goal.allocationBreakdown.count == 1)
+        #expect(evidence.assetBalances.isEmpty)
+        #expect(service.financialInputEvidenceIsCurrent(evidence, for: goal))
+    }
+
     @Test(
         "Completion rejects financial inputs changed while FX is suspended",
         arguments: AppleCompletionInputDrift.allCases
