@@ -12,7 +12,7 @@ struct DashboardCashSpendingCard: View {
     var body: some View {
         let ledger = CashFlowLedger.projected(in: context)
         let data = CashSpendingData(assets: assets, ledger: ledger)
-        if !revisions.isEmpty || assets.contains(where: { $0.isManualFiatCash || $0.isCrypto }) {
+        if !revisions.isEmpty || assets.contains(where: { $0.isOrdinaryCashFlowFiat || $0.isCrypto }) {
             VStack(alignment: .leading, spacing: 12) {
                 CashFlowValue(
                     title: "Cash available to spend",
@@ -242,7 +242,7 @@ struct CashSpendingData {
     let assets: [Asset]
     let ledger: CashFlowLedgerState
 
-    var manualFiatAssets: [Asset] { assets.filter(\.isManualFiatCash) }
+    var manualFiatAssets: [Asset] { assets.filter(\.isOrdinaryCashFlowFiat) }
     var cryptoAssets: [Asset] { assets.filter(\.isCrypto) }
 
     var spendingCurrency: String? {

@@ -84,7 +84,7 @@ final class LocalBridgeIdentityStore: BridgePackageSigning {
 
     func makeBootstrapToken(displayName: String) throws -> BridgeBootstrapToken {
         let device = try localBridgeIdentity(displayName: displayName)
-        return BridgeBootstrapToken(
+        var token = BridgeBootstrapToken(
             pairingID: UUID(),
             deviceName: device.displayName,
             expiresAt: Date().addingTimeInterval(10 * 60),
@@ -95,6 +95,10 @@ final class LocalBridgeIdentityStore: BridgePackageSigning {
             signingAlgorithm: device.signingAlgorithm ?? algorithm,
             fingerprint: device.fingerprint
         )
+        #if REVOLUT_SANDBOX
+        token.sandboxModelVersion = BridgeCapabilityManifest.current().appModelSchemaVersion
+        #endif
+        return token
     }
 
     func trustedDevice(from bootstrapToken: BridgeBootstrapToken) throws -> TrustedBridgeDevice {
@@ -102,7 +106,12 @@ final class LocalBridgeIdentityStore: BridgePackageSigning {
             throw BridgeBootstrapTokenError.invalidPayload
         }
 
-        return TrustedBridgeDevice(
+        #if REVOLUT_SANDBOX
+        guard bootstrapToken.sandboxModelVersion == BridgeCapabilityManifest.current().appModelSchemaVersion else {
+            throw RevolutBoundary.Error.incompatibleBridge
+        }
+        #endif
+        var device = TrustedBridgeDevice(
             id: UUID(),
             displayName: bootstrapToken.deviceName,
             fingerprint: bootstrapToken.fingerprint,
@@ -113,6 +122,10 @@ final class LocalBridgeIdentityStore: BridgePackageSigning {
             lastSuccessfulSyncAt: nil,
             trustState: .active
         )
+        #if REVOLUT_SANDBOX
+        device.sandboxModelVersion = bootstrapToken.sandboxModelVersion
+        #endif
+        return device
     }
 
     func identity(for signingKeyID: String) throws -> BridgeSigningIdentitySnapshot {

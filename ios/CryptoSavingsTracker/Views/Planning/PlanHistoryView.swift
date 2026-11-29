@@ -196,45 +196,13 @@ struct PlanHistoryView: View {
 
             if let snapshot {
                 ForEach(snapshot.goals) { result in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(result.goal.goalName).font(.subheadline.weight(.semibold))
-
-                        if result.goal.isSkipped {
-                            Text(result.goal.flexStateDescription)
-                                .font(.subheadline)
-                                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
-                        } else {
-                            if let contributed = result.contributed {
-                                Text(PlanHistoryPresentation.monthSummary(
-                                    actualTotal: contributed,
-                                    requiredTotal: result.goal.plannedAmount,
-                                    currency: result.currency
-                                ))
-                                .designSystemAmount(.subheadline)
-                            } else {
-                                if !result.currency.isEmpty {
-                                    let planned = CurrencyFormatter.format(
-                                        amount: result.goal.plannedAmount,
-                                        currency: result.currency,
-                                        maximumFractionDigits: 2
-                                    )
-                                    Text("Planned \(planned)")
-                                        .designSystemAmount(.subheadline)
-                                }
-                                Text("Saved contributions are unavailable.")
-                                    .font(.subheadline)
-                                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
-                            }
-                            if let progress = result.progress {
-                                DesignSystemLinearProgress(
-                                    progress: progress,
-                                    isComplete: progress == 1,
-                                    accessibilityLabel: Text("\(result.goal.goalName) plan progress")
-                                )
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .contain)
+                    #if REVOLUT_SANDBOX
+                    if let reference = snapshot.bankReferences[result.goal.goalId] {
+                        RevolutOwnerMonthGoal(reference: reference, goalName: result.goal.goalName, ordinaryContribution: result.contributed)
+                    } else { ordinaryGoalResult(result) }
+                    #else
+                    ordinaryGoalResult(result)
+                    #endif
                 }
             } else {
                 Text("Saved goal progress is unavailable.")
@@ -243,6 +211,48 @@ struct PlanHistoryView: View {
             }
         }
         .designSystemCard(.groupedFields)
+    }
+
+    private func ordinaryGoalResult(_ result: PlanHistoryMonth.GoalResult) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(result.goal.goalName).font(.subheadline.weight(.semibold))
+
+            if result.goal.isSkipped {
+                Text(result.goal.flexStateDescription)
+                    .font(.subheadline)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            } else {
+                if let contributed = result.contributed {
+                    Text(PlanHistoryPresentation.monthSummary(
+                        actualTotal: contributed,
+                        requiredTotal: result.goal.plannedAmount,
+                        currency: result.currency
+                    ))
+                    .designSystemAmount(.subheadline)
+                } else {
+                    if !result.currency.isEmpty {
+                        let planned = CurrencyFormatter.format(
+                            amount: result.goal.plannedAmount,
+                            currency: result.currency,
+                            maximumFractionDigits: 2
+                        )
+                        Text("Planned \(planned)")
+                            .designSystemAmount(.subheadline)
+                    }
+                    Text("Saved contributions are unavailable.")
+                        .font(.subheadline)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                }
+                if let progress = result.progress {
+                    DesignSystemLinearProgress(
+                        progress: progress,
+                        isComplete: progress == 1,
+                        accessibilityLabel: Text("\(result.goal.goalName) plan progress")
+                    )
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func timeline(_ entries: [PlanHistoryMonth.Entry]) -> some View {

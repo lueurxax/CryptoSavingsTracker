@@ -22,6 +22,14 @@ struct AssetSharingView: View {
     @State private var saveError: String?
     @State private var legacyReviewCoordinator = LegacyFinishedAllocationReviewCoordinator()
 
+    #if REVOLUT_SANDBOX
+    @ObservedObject private var revolut = RevolutSandboxClient.shared
+    @State private var revolutDraft = RevolutAllocationDraft()
+    @State private var showingBalanceSource = false
+    @Environment(\.locale) private var locale
+    var initialRevolutAllocateAll: UUID?
+    #endif
+
     init(asset: Asset, currentGoalId: UUID? = nil) {
         self.asset = asset
         self.currentGoalId = currentGoalId
@@ -215,15 +223,18 @@ struct AssetSharingView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    assetInfoCard
-                    instructionsCard
-                    goalsAllocationSection
-                    quickActionsSection
-                    if isOverAllocated {
-                        overAllocationWarning
+                    #if REVOLUT_SANDBOX
+                    if asset.isManualFiatCash && RevolutWireMoney.supports(asset.currency) {
+                        Button("Balance source") { showingBalanceSource = true }
+                            .accessibilityIdentifier("asset.balanceSource")
                     }
-                    pendingReviewSection
-                    reservedAsSpentSection
+                    if revolut.isEnrolled(asset) {
+                        RevolutAllocationFields(asset: asset, goals: orderedGoals, initialAllocateAll: initialRevolutAllocateAll,
+                                                 draft: $revolutDraft, error: $saveError)
+                    } else { ordinaryEditor }
+                    #else
+                    ordinaryEditor
+                    #endif
                 }
                 .padding(.vertical)
             }
@@ -242,12 +253,16 @@ struct AssetSharingView: View {
                     Button("Save") {
                         saveAllocations()
                     }
-                    .disabled(isOverAllocated || isSaving)
+                    .disabled(saveDisabled)
                     .accessibilityIdentifier("saveAllocationsButton")
                     .fontWeight(.semibold)
                 }
             }
         }
+        #if REVOLUT_SANDBOX
+        .sheet(isPresented: $showingBalanceSource) { RevolutBalanceSourceView(asset: asset) }
+        .task { await revolut.start(in: modelContext); await revolut.synchronize(assetID: asset.id) }
+        #endif
         .alert("Could not save allocations", isPresented: Binding(
             get: { saveError != nil },
             set: { if !$0 { saveError = nil } }
@@ -278,6 +293,28 @@ struct AssetSharingView: View {
         }
     }
     
+    @ViewBuilder private var ordinaryEditor: some View {
+        assetInfoCard
+        instructionsCard
+        goalsAllocationSection
+        quickActionsSection
+        if isOverAllocated {
+            overAllocationWarning
+        }
+        pendingReviewSection
+        reservedAsSpentSection
+    }
+
+    private var saveDisabled: Bool {
+        #if REVOLUT_SANDBOX
+        if revolut.isEnrolled(asset) {
+            return !revolut.canWrite || isSaving || !revolutDraft.changed || revolut.state(for: asset)?.projection == nil ||
+                revolut.pending(asset.id) != nil
+        }
+        #endif
+        return isOverAllocated || isSaving
+    }
+
     private func loadExistingAllocations() {
         // Load existing allocations for this asset
         for allocation in (asset.allocations ?? []) {
@@ -588,6 +625,22 @@ struct AssetSharingView: View {
     
     private func saveAllocations() {
         guard !isSaving else { return }
+        #if REVOLUT_SANDBOX
+        if revolut.isEnrolled(asset) {
+            guard let baseline = revolutDraft.baseline else { return }
+            isSaving = true
+            Task { @MainActor in
+                defer { isSaving = false }
+                do {
+                    let result = try await revolut.save(asset: asset, baseline: baseline,
+                        assignments: revolutDraft.amounts(asset.currency, locale: locale), goals: activeGoals,
+                        allocateAll: revolutDraft.allocateAllGoal)
+                    if result.status == "committed" { dismiss() }
+                } catch { saveError = error.localizedDescription }
+            }
+            return
+        }
+        #endif
         guard invalidFinishedEntries.isEmpty else {
             saveError = "A finished allocation no longer matches its completion record. "
                 + "Nothing was changed. Restore the data before saving."

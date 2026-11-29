@@ -32,7 +32,7 @@ struct GoalLifecycleService {
     func cancelGoal(_ goal: Goal, at timestamp: Date = Date()) async throws {
         guard goal.lifecycleStatus == .active else { return }
 
-        try persistLifecycleMutation(for: goal, removesAllocations: true) {
+        try persistLifecycleMutation(for: goal, terminalState: .cancelled, removesAllocations: true) {
             goal.markCancelled(at: timestamp)
         }
 
@@ -62,7 +62,7 @@ struct GoalLifecycleService {
     /// Finish a goal: goal is preserved for history and excluded from current execution tracking.
     /// Allocations remain, so funds are treated as "spent"/not reusable.
     func finishGoal(_ goal: Goal, at timestamp: Date = Date()) async throws {
-        try persistLifecycleMutation(for: goal, removesAllocations: false) {
+        try persistLifecycleMutation(for: goal, terminalState: .finished, removesAllocations: false) {
             goal.markFinished(at: timestamp)
         }
 
@@ -72,7 +72,7 @@ struct GoalLifecycleService {
 
     /// Delete a goal (soft delete): remove it from current tracking and free its allocations so funds are not locked.
     func deleteGoal(_ goal: Goal, at timestamp: Date = Date()) async throws {
-        try persistLifecycleMutation(for: goal, removesAllocations: true) {
+        try persistLifecycleMutation(for: goal, terminalState: .deleted, removesAllocations: true) {
             goal.softDelete(at: timestamp)
         }
 
@@ -82,9 +82,13 @@ struct GoalLifecycleService {
 
     private func persistLifecycleMutation(
         for goal: Goal,
+        terminalState: GoalLifecycleStatus,
         removesAllocations: Bool,
         mutation: () -> Void
     ) throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.check(in: modelContext, assetIDs: [], goalIDs: [goal.id])
+        #endif
         guard !CashFlowLedger.projected(in: modelContext).goalHasUnsettledCashFlow(goal.id) else {
             throw GoalCompletionSettlementError.unsettledCashFlow
         }
@@ -133,6 +137,16 @@ struct GoalLifecycleService {
             plans: executingPlans
         )
 
+        #if REVOLUT_SANDBOX
+        let action: String
+        switch terminalState {
+        case .finished: action = "finish"
+        case .cancelled: action = "cancel"
+        case .deleted: action = "delete"
+        case .active: throw RevolutBoundary.Error.unsupported
+        }
+        try RevolutBoundary.authorize(action, in: modelContext, goalIDs: [goal.id])
+        #endif
         do {
             if removesAllocations {
                 allocationService.stageRemovalOfAllAllocations(for: goal)

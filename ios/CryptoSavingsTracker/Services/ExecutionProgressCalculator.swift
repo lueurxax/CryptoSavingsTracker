@@ -83,6 +83,11 @@ final class ExecutionProgressCalculator {
         derived.reserveCapacity(64)
 
         for asset in assets {
+            #if REVOLUT_SANDBOX
+            // Bank reads and mirrored targets are valuations and earmarks. Only
+            // signed edit receipts can contribute to a bank-funded month.
+            if asset.revolutEnrollmentCurrency != nil { continue }
+            #endif
             // Only process assets relevant to this execution (allocated to tracked goals OR has relevant history).
             let hasTrackedAllocation = (asset.allocations ?? []).contains(where: { allocation in
                 guard let goalId = allocation.goal?.id else { return false }

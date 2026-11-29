@@ -215,13 +215,18 @@ struct BridgeCapabilityManifest: Codable, Equatable, Sendable {
 
     static func current(bundle: Bundle = .main) -> Self {
         let build = (bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "unknown"
+        #if REVOLUT_SANDBOX
+        let modelVersion = "revolut-sandbox-private-v1"
+        #else
+        let modelVersion = "cloudkit-model-v2"
+        #endif
         return Self(
             bridgeProtocolVersion: 1,
             minimumSupportedCanonicalEncodingVersion: "bridge-snapshot-v2",
             maximumSupportedCanonicalEncodingVersion: "bridge-snapshot-v2",
             minimumSupportedSnapshotSchemaVersion: 1,
             maximumSupportedSnapshotSchemaVersion: 2,
-            appModelSchemaVersion: "cloudkit-model-v2",
+            appModelSchemaVersion: modelVersion,
             appBuild: build
         )
     }
@@ -237,6 +242,10 @@ struct BridgeBootstrapToken: Codable, Equatable, Sendable {
     let publicKeyRepresentation: String
     let signingAlgorithm: String
     let fingerprint: String
+
+    #if REVOLUT_SANDBOX
+    var sandboxModelVersion: String?
+    #endif
 
     var isExpired: Bool {
         expiresAt <= Date()
@@ -344,6 +353,10 @@ struct TrustedBridgeDevice: Identifiable, Codable, Equatable, Sendable {
     var lastValidationOutcome: BridgeValidationOutcome? = nil
     var lastValidationAt: Date? = nil
     var trustState: BridgeTrustState
+
+    #if REVOLUT_SANDBOX
+    var sandboxModelVersion: String?
+    #endif
 
     var shortFingerprint: String {
         fingerprint.count > 12 ? String(fingerprint.prefix(12)) + "…" : fingerprint

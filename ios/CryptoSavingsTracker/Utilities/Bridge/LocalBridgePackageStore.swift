@@ -37,6 +37,9 @@ final class LocalBridgePackageStore {
 
     @discardableResult
     func writeSnapshot(_ snapshot: SnapshotEnvelope) throws -> URL {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.validateBridge(snapshot)
+        #endif
         let fileURL = outboundDirectoryURL.appendingPathComponent("\(snapshot.manifest.snapshotID.uuidString).bridge-snapshot.json")
         try snapshot.canonicalEncodingData().write(to: fileURL, options: .atomic)
         return fileURL
@@ -44,6 +47,9 @@ final class LocalBridgePackageStore {
 
     @discardableResult
     func writePackage(_ package: SignedImportPackage) throws -> URL {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.validateBridge(package.snapshotEnvelope)
+        #endif
         let fileURL = inboundDirectoryURL.appendingPathComponent("\(package.packageID).bridge-import.json")
         try package.canonicalEncodingData().write(to: fileURL, options: .atomic)
         return fileURL

@@ -249,6 +249,15 @@ final class LocalBridgeSyncController: ObservableObject {
     }
 
     func syncNow() {
+        #if REVOLUT_SANDBOX
+        guard trustedDevices.contains(where: { $0.trustState == .active }),
+              trustedDevices.filter({ $0.trustState == .active }).allSatisfy({ $0.sandboxModelVersion == capabilityManifest.appModelSchemaVersion })
+        else {
+            latestExportArtifact = nil
+            operatorMessage = RevolutBoundary.Error.incompatibleBridge.localizedDescription
+            return
+        }
+        #endif
         guard hasActiveTrustedDevices else {
             pendingAction = .pairMac
             sessionState = BridgeSessionState(

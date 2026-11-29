@@ -67,7 +67,10 @@ struct GoalBalanceCalculator {
     func calculateCurrentTotal(for goal: Goal) async -> GoalBalanceCalculation {
         let goalID = goal.id
         let goalCurrency = goal.currency
-        let snapshots: [AllocationSnapshot] = goal.allocationBreakdown.map { allocation in
+        let snapshots: [AllocationSnapshot] = goal.allocationBreakdown.compactMap { allocation in
+            #if REVOLUT_SANDBOX
+            if allocation.asset.revolutEnrollmentCurrency != nil { return nil }
+            #endif
             let asset = allocation.asset
             let existingID = goal.allocations?.first { $0.asset?.id == asset.id }?.id
             return AllocationSnapshot(
@@ -106,9 +109,17 @@ struct GoalBalanceCalculator {
             assetBalances: contributions.map(\.balanceEvidence),
             exchangeRates: contributions.compactMap(\.exchangeRateEvidence)
         )
+        var total = contributions.reduce(0) { $0 + $1.total }
+        var unavailable = contributions.contains { $0.hasConversionError }
+        #if REVOLUT_SANDBOX
+        if goal.revolutEnrollmentCurrency != nil {
+            if let funded = RevolutBoundary.share(for: goal) { total += Double(funded) / 100 }
+            else { unavailable = true }
+        }
+        #endif
         return GoalBalanceCalculation(
-            total: contributions.reduce(0) { $0 + $1.total },
-            hasConversionError: contributions.contains { $0.hasConversionError },
+            total: total,
+            hasConversionError: unavailable,
             financialInputEvidence: evidence
         )
     }

@@ -131,11 +131,26 @@ struct PersistenceRuntimeEnvironment: Equatable, Sendable {
         let isXCTestRun = processInfo.environment["XCTestConfigurationFilePath"] != nil
         let isUITestRun = args.contains(where: { $0.hasPrefix("UITEST") })
         let isPreviewRun = processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+        #if REVOLUT_SANDBOX
+        // The UI acceptance workspace must persist through relaunches of both paired clients.
+        let isPilotUITest = args.contains("UITEST_SEED_REVOLUT")
+        let isTestRun = (isXCTestRun || isUITestRun || isPreviewRun) && !isPilotUITest
+        #else
         let isTestRun = isXCTestRun || isUITestRun || isPreviewRun
+        #endif
 
-        let appSupport = isTestRun
+        let systemSupport = isTestRun
             ? nil
             : fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        #if REVOLUT_SANDBOX
+        let fixtureID = processInfo.environment["CST_REVOLUT_RUN_ID"].flatMap(UUID.init(uuidString:))
+        let fixtureDirectory = fixtureID.map { "CST-Revolut-Acceptance-" + $0.uuidString } ?? "CST-Revolut-Acceptance"
+        let appSupport = systemSupport?.appendingPathComponent(
+            isPilotUITest ? fixtureDirectory : "CST-Revolut-Sandbox", isDirectory: true
+        )
+        #else
+        let appSupport = systemSupport
+        #endif
         let currentBuild = (bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "unknown"
 
         return Self(isTestRun: isTestRun, appSupportURL: appSupport, currentBuild: currentBuild)
@@ -173,7 +188,7 @@ struct PersistenceStackFactory {
     }
 
     static var schema: Schema {
-        Schema([
+        var models: [any PersistentModel.Type] = [
             Goal.self,
             Asset.self,
             Transaction.self,
@@ -185,7 +200,11 @@ struct PersistenceStackFactory {
             CompletionEvent.self,
             ExecutionSnapshot.self,
             CashFlowRevisionRecord.self
-        ])
+        ]
+        #if REVOLUT_SANDBOX
+        models.append(RevolutEnrollmentMarker.self)
+        #endif
+        return Schema(models)
     }
 
     var backupRootURL: URL? {
@@ -333,14 +352,7 @@ struct PersistenceStackFactory {
 
         backupStoreFilesIfNeededForCurrentBuild(descriptor: activeDescriptor)
 
-        let modelConfiguration = ModelConfiguration(
-            activeDescriptor.storeName,
-            schema: Self.schema,
-            isStoredInMemoryOnly: environment.isTestRun,
-            allowsSave: true,
-            groupContainer: .none,
-            cloudKitDatabase: cloudKitSetting
-        )
+        let modelConfiguration = configuration(for: activeDescriptor, cloud: cloudKitSetting)
 
         do {
             return try ModelContainer(for: Self.schema, configurations: [modelConfiguration])
@@ -357,23 +369,36 @@ struct PersistenceStackFactory {
         ensureApplicationSupportDirectoryExists()
 
         let cloudKitSetting = makeCloudKitSetting(enabled: cloudKitEnabled)
-        let modelConfiguration = ModelConfiguration(
-            descriptor.storeName,
-            schema: Self.schema,
-            isStoredInMemoryOnly: environment.isTestRun,
-            allowsSave: true,
-            groupContainer: .none,
-            cloudKitDatabase: cloudKitSetting
-        )
+        let modelConfiguration = configuration(for: descriptor, cloud: cloudKitSetting)
 
         return try ModelContainer(for: Self.schema, configurations: [modelConfiguration])
+    }
+
+    private func configuration(
+        for descriptor: PersistenceStoreDescriptor, cloud: ModelConfiguration.CloudKitDatabase
+    ) -> ModelConfiguration {
+        #if REVOLUT_SANDBOX
+        if let url = descriptor.storeURL, !environment.isTestRun {
+            return ModelConfiguration(descriptor.storeName, schema: Self.schema, url: url,
+                                      allowsSave: true, cloudKitDatabase: cloud)
+        }
+        #endif
+        return ModelConfiguration(descriptor.storeName, schema: Self.schema,
+                                  isStoredInMemoryOnly: environment.isTestRun, allowsSave: true,
+                                  groupContainer: .none, cloudKitDatabase: cloud)
     }
 
     private func makeCloudKitSetting(enabled: Bool) -> ModelConfiguration.CloudKitDatabase {
         guard enabled, !environment.isTestRun else {
             return .none
         }
+        #if REVOLUT_SANDBOX
+        guard Bundle.main.object(forInfoDictionaryKey: "RevolutSandboxCloudSync") as? String == "YES"
+        else { return .none }
+        return .private("iCloud.xax.CryptoSavingsTracker.RevolutSandbox")
+        #else
         return .automatic
+        #endif
     }
 
     func removeStoreFiles(descriptor: PersistenceStoreDescriptor) {

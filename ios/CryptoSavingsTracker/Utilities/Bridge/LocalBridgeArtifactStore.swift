@@ -52,6 +52,9 @@ final class LocalBridgeArtifactStore {
     }
 
     func persist(snapshot: SnapshotEnvelope) throws -> LocalBridgeSnapshotArtifact {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.validateBridge(snapshot)
+        #endif
         try ensureDirectoryExists(exportsDirectoryURL)
 
         let fileURL = exportsDirectoryURL.appendingPathComponent(snapshotFileName(for: snapshot) + ".json")
@@ -69,6 +72,9 @@ final class LocalBridgeArtifactStore {
 
         let data = try Data(contentsOf: externalURL)
         let package = try decodePackage(from: data)
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.validateBridge(package.snapshotEnvelope)
+        #endif
 
         try ensureDirectoryExists(importsDirectoryURL)
 
@@ -81,6 +87,9 @@ final class LocalBridgeArtifactStore {
         importPackage package: SignedImportPackage,
         sourceDeviceName: String?
     ) throws -> LocalBridgeImportPackageArtifact {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.validateBridge(package.snapshotEnvelope)
+        #endif
         try ensureDirectoryExists(importsDirectoryURL)
 
         let fileURL = importsDirectoryURL.appendingPathComponent(importPackageFileName(for: package) + ".json")
@@ -92,6 +101,9 @@ final class LocalBridgeArtifactStore {
         latestArtifact(in: exportsDirectoryURL) { url in
             let data = try Data(contentsOf: url)
             let snapshot = try decodeSnapshot(from: data)
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.validateBridge(snapshot)
+        #endif
             return try snapshotArtifact(for: snapshot, at: url)
         }
     }
@@ -100,6 +112,9 @@ final class LocalBridgeArtifactStore {
         latestArtifact(in: importsDirectoryURL) { url in
             let data = try Data(contentsOf: url)
             let package = try decodePackage(from: data)
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.validateBridge(package.snapshotEnvelope)
+        #endif
             return (try importArtifact(for: package, at: url), package)
         }
     }

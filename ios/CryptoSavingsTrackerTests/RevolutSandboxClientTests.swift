@@ -1,0 +1,104 @@
+#if REVOLUT_SANDBOX
+import Foundation
+import XCTest
+@testable import CryptoSavingsTracker
+
+@MainActor
+final class RevolutSandboxClientTests: XCTestCase {
+    private let iso = "GBP"
+
+    func testHumanMoneyPreservesPenceAndRejectsNonzeroFractionBeyondPence() throws {
+        let ru = Locale(identifier: "ru_RU")
+        XCTAssertEqual(try RevolutWireMoney.fromEntry("652,3700", currency: iso, locale: ru), .init(65_237, iso))
+        XCTAssertThrowsError(try RevolutWireMoney.fromEntry("652,371", currency: iso, locale: ru))
+        XCTAssertThrowsError(try RevolutWireMoney.fromEntry("1e3", currency: iso, locale: ru))
+        XCTAssertThrowsError(try RevolutWireMoney.fromEntry("-1", currency: iso, locale: ru))
+        XCTAssertThrowsError(try RevolutWireMoney.fromEntry("92233720368547758.08", currency: iso, locale: ru))
+        XCTAssertEqual(try RevolutWireMoney.fromLegacy(1.005, currency: iso), .init(101, iso))
+        XCTAssertThrowsError(try RevolutWireMoney.fromEntry("1", currency: "USD", locale: ru))
+    }
+
+    func testOnlyPinnedBuildEndpointCanReceiveCredentials() throws {
+        let pin = String(repeating: "a", count: 64)
+        XCTAssertNoThrow(try RevolutEndpoint(address: "https://127.0.0.1:8765", fingerprint: pin))
+        for address in ["http://localhost:8765", "https://localhost:8766", "https://revolut.com:8765",
+                        "https://localhost:8765/callback", "https://name@localhost:8765", "https://localhost:8765?q=x"] {
+            XCTAssertThrowsError(try RevolutEndpoint(address: address, fingerprint: pin))
+        }
+        XCTAssertThrowsError(try RevolutEndpoint(address: "https://127.0.0.1:8765", fingerprint: "unknown"))
+    }
+
+    func testDisplayDistinguishesVerifiedZeroStaleMismatchedAndExpired() throws {
+        let state = try observation(balance: 0)
+        try state.validate()
+        XCTAssertEqual(state.display(revision: 6, currency: iso, canRead: true, now: 200).projection?.balance.units, 0)
+        for value in [state.display(revision: 7, currency: iso, canRead: true, now: 200),
+                      state.display(revision: 6, currency: iso, canRead: false, now: 200)] {
+            XCTAssertNil(value.projection)
+            XCTAssertEqual(value.staleBalance?.units, 0)
+            XCTAssertEqual(value.observedAt, 100)
+        }
+        let expired = state.display(revision: 6, currency: iso, canRead: true, now: 300)
+        XCTAssertNil(expired.projection); XCTAssertNil(expired.staleBalance); XCTAssertNil(expired.observedAt)
+        XCTAssertNil(state.display(revision: 6, currency: "EUR", canRead: true, now: 200).staleBalance)
+    }
+
+    func testMissingFundedShareCannotBecomeAConfirmedZero() throws {
+        let id = UUID().revolutKey
+        var state = try observation(balance: 1_000, assignments: [id: .init(1_000, iso)])
+        try state.validate()
+        state.projection = .init(balance: .init(1_000, iso), free: .init(0, iso), shortfall: .init(0, iso), funded: [:])
+        XCTAssertThrowsError(try state.validate())
+        state.projection = .init(balance: .init(1_000, iso), free: .init(0, iso), shortfall: .init(0, iso),
+                                 funded: [id: .init(1_000, "EUR")])
+        XCTAssertThrowsError(try state.validate())
+    }
+
+    func testAllocateAllCarriesExactDisplayedNativeAmountAndOriginalSplitRevision() throws {
+        let goal = UUID()
+        let snapshot = try observation(balance: 65_237, free: 15_237, assignments: [goal.revolutKey: .init(30_000, iso)])
+        var draft = RevolutAllocationDraft()
+        draft.load(snapshot); try draft.addFree(to: goal, from: snapshot)
+        XCTAssertEqual(draft.baseline?.splitRevision, 6)
+        XCTAssertEqual(draft.allocateAllGoal, goal)
+        XCTAssertEqual(try draft.amounts(iso, locale: Locale(identifier: "en_GB"))[goal.revolutKey], .init(45_237, iso))
+        XCTAssertThrowsError(try draft.addFree(to: goal, from: snapshot))
+    }
+
+    func testRestartDecryptsOneImmutablePendingRequestAndCursorBoundToDevice() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("replica")
+        let endpoint = try RevolutEndpoint(address: "https://localhost:8765", fingerprint: String(repeating: "c", count: 64))
+        let credential = RevolutCredential(token: "fixture", deviceID: "device-1", endpoint: endpoint, cacheKey: Data(repeating: 5, count: 32))
+        var cache = RevolutReplica()
+        let asset = UUID(), opID = UUID(), goal = UUID()
+        var cmd = RevolutCommand(op: "save", assetID: asset, currency: iso, epoch: 8, operationID: opID)
+        cmd.assignments = [goal.revolutKey: .init(65_237, iso)]
+        let wire = try cache.enqueue(cmd).payload
+        cache.confirmedCursor = 12; cache.receipts["receipt"] = 12
+        try RevolutSecureStorage.write(cache, for: credential, to: path)
+        let cipher = try Data(contentsOf: path)
+        XCTAssertNil(cipher.range(of: Data("65237".utf8)))
+        var reopened = try RevolutSecureStorage.read(for: credential, from: path)
+        XCTAssertEqual(try reopened.enqueue(cmd).payload, wire)
+        XCTAssertEqual(reopened.queue.count, 1)
+        XCTAssertEqual(reopened.receipts["receipt"], reopened.confirmedCursor)
+        cmd.assignments = [goal.revolutKey: .init(65_236, iso)]
+        XCTAssertThrowsError(try reopened.enqueue(cmd))
+        let other = RevolutCredential(token: "fixture", deviceID: "device-2", endpoint: endpoint, cacheKey: credential.cacheKey)
+        XCTAssertThrowsError(try RevolutSecureStorage.read(for: other, from: path))
+        var damaged = cipher; damaged[damaged.startIndex] ^= 1; try damaged.write(to: path)
+        XCTAssertThrowsError(try RevolutSecureStorage.read(for: credential, from: path))
+    }
+
+    private func observation(balance: Int64, free: Int64 = 0, assignments: [String: RevolutWireMoney] = [:]) throws -> RevolutWireAsset {
+        let money: (Int64) -> RevolutWireMoney = { .init($0, "GBP") }
+        return RevolutWireAsset(assetID: UUID(), currency: iso, phase: "active", sessionGeneration: 2,
+            bindingGeneration: 3, accessRevision: 4, splitRevision: 6, snapshotRevision: 9,
+            assignments: assignments, reserves: [:], projection: .init(balance: money(balance), free: money(free),
+                shortfall: money(0), funded: assignments), observedAt: 100, expiresAt: 300)
+    }
+}
+#endif

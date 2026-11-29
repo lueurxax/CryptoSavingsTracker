@@ -53,7 +53,7 @@ struct CashFlowLedgerState {
     }
 
     func canUseReserveForReplacement(into asset: Asset) -> Bool {
-        asset.isManualFiatCash
+        asset.isOrdinaryCashFlowFiat
             && asset.currency.uppercased() == (settings?.currency ?? CashFlowPlanSettings.legacyCurrency)
     }
 
@@ -264,6 +264,17 @@ struct CashFlowLedger {
                           >= after.protected(for: asset.id, goalID: $0)
                   }) else { throw CashFlowLedgerError.insufficientFunds }
         }
+        #if REVOLUT_SANDBOX
+        // A reversal can omit one leg from its replacement. Admit the complete
+        // original and new operations, including assets referenced only by a transaction.
+        let changed = previous + [revision]
+        let txIDs = Set(changed.flatMap { $0.referencedTransactionIDs + [$0.linkedMovementID, $0.linkedReceiptID,
+            $0.legacyDuplicateDebitID, $0.feeTransactionID].compactMap { $0 } })
+        let txAssets = try context.fetch(FetchDescriptor<Transaction>()).filter { txIDs.contains($0.id) }.compactMap { $0.asset?.id }
+        let assetIDs = Set(changed.flatMap(\.affectedAssetIDs)).union(txAssets)
+        let goalIDs = Set(changed.flatMap(\.affectedGoalIDs))
+        try RevolutBoundary.authorize("cashFlow", in: context, assetIDs: assetIDs, goalIDs: goalIDs)
+        #endif
         let row = try CashFlowRevisionRecord(recorded)
         context.insert(row)
         do { try context.save() }

@@ -164,6 +164,12 @@ final class FamilyShareNamespaceRegistry {
     }
 
     func seed(_ seededState: FamilyShareSeededNamespaceState) throws {
+        #if REVOLUT_SANDBOX
+        let seededState = FamilyShareSeededNamespaceState(
+            ownerDisplayName: seededState.ownerDisplayName, ownerState: seededState.ownerState,
+            inviteeState: seededState.inviteeState, projectionPayload: seededState.projectionPayload.map(RevolutBoundary.familyPayload)
+        )
+        #endif
         let namespaceID = seededState.ownerState.namespaceID
         let store = try store(for: namespaceID)
         let context = store.mainContext

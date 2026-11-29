@@ -38,6 +38,15 @@ final class Asset {
 
     var isManualFiatCash: Bool { Self.isFiatCurrency(currency) && isManuallyTracked }
 
+    /// Cash-flow mutations and spending forecasts use manually controlled cash.
+    var isOrdinaryCashFlowFiat: Bool {
+        #if REVOLUT_SANDBOX
+        return isManualFiatCash && revolutEnrollmentCurrency == nil
+        #else
+        return isManualFiatCash
+        #endif
+    }
+
     var isManuallyTracked: Bool { (address ?? "").isEmpty && (chainId ?? "").isEmpty }
 
     var storedManualBalance: Double {

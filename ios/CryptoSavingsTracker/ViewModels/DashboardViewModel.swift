@@ -106,6 +106,13 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
     }
     
     private func loadBalanceHistory(for goal: Goal, modelContext: ModelContext) async {
+        #if REVOLUT_SANDBOX
+        if goal.revolutEnrollmentCurrency != nil {
+            balanceHistory = []
+            balanceHistoryState = .loaded
+            return
+        }
+        #endif
         let calendar = Calendar.current
         let endDate = Date()
         let startDate = calendar.date(byAdding: .month, value: -3, to: endDate) ?? endDate

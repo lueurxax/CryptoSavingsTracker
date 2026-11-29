@@ -411,6 +411,20 @@ struct CryptoSavingsTrackerApp: App {
                     rootContent
                 }
             }
+            #if REVOLUT_SANDBOX
+            .task {
+                let context = persistenceController.activeMainContext
+                if ProcessInfo.processInfo.arguments.contains("UITEST_SEED_REVOLUT") {
+                    OnboardingManager.shared.completeOnboarding()
+                    do {
+                        try RevolutSandboxSeed.install(in: context)
+                    } catch {
+                        AppLog.error("Sandbox fixture could not be installed", category: .ui)
+                    }
+                }
+                await RevolutSandboxClient.shared.start(in: context)
+            }
+            #endif
             #else
             AppAppearanceHost {
                 rootContent
@@ -441,6 +455,9 @@ struct CryptoSavingsTrackerApp: App {
 
     @MainActor
     private func handleScenePhaseChange(_ phase: ScenePhase) {
+        #if REVOLUT_SANDBOX
+        RevolutSandboxClient.shared.sceneActive(phase == .active)
+        #endif
         guard bootstrapPlan.launchContext.runsProductionFeatures else { return }
         DIContainer.shared.familyShareAcceptanceCoordinator.handleScenePhaseChange(phase)
         guard phase == .active, automationTask == nil else { return }

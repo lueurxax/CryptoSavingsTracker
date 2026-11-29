@@ -31,24 +31,36 @@ extension Goal {
     }
 
     func softDelete(at timestamp: Date = Date()) {
+        #if REVOLUT_SANDBOX
+        guard revolutEnrollmentCurrency == nil else { return }
+        #endif
         lifecycleStatus = .deleted
         lifecycleStatusChangedAt = timestamp
         lastModifiedDate = timestamp
     }
 
     func markCancelled(at timestamp: Date = Date()) {
+        #if REVOLUT_SANDBOX
+        guard revolutEnrollmentCurrency == nil else { return }
+        #endif
         lifecycleStatus = .cancelled
         lifecycleStatusChangedAt = timestamp
         lastModifiedDate = timestamp
     }
 
     func markFinished(at timestamp: Date = Date()) {
+        #if REVOLUT_SANDBOX
+        guard revolutEnrollmentCurrency == nil else { return }
+        #endif
         lifecycleStatus = .finished
         lifecycleStatusChangedAt = timestamp
         lastModifiedDate = timestamp
     }
 
     func restoreToActive(at timestamp: Date = Date()) {
+        #if REVOLUT_SANDBOX
+        guard revolutEnrollmentCurrency == nil else { return }
+        #endif
         lifecycleStatus = .active
         lifecycleStatusChangedAt = timestamp
         lastModifiedDate = timestamp

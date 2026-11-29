@@ -168,9 +168,12 @@ final class DefaultFamilyShareCloudKitStore: FamilyShareCloudSyncing {
 
         let database = container.privateCloudDatabase
         try await ensureZoneExists(for: payload.namespaceID, in: database)
+        let existingGoalIDs = try await existingGoalRecordIDs(namespaceID: payload.namespaceID, in: database)
+        #if REVOLUT_SANDBOX
+        let payload = RevolutBoundary.familyPayload(payload)
+        #endif
         let rootRecord = rootRecord(for: payload)
         let goalRecords = payload.goals.map { goalRecord(for: $0, rootRecordID: rootRecord.recordID) }
-        let existingGoalIDs = try await existingGoalRecordIDs(namespaceID: payload.namespaceID, in: database)
         let desiredGoalIDs = Set(goalRecords.map(\.recordID))
         let recordIDsToDelete = Array(existingGoalIDs.subtracting(desiredGoalIDs))
 

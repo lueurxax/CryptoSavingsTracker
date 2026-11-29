@@ -378,20 +378,36 @@ private struct ActiveGoalDetailContent: View {
         }
     }
 
+    @ViewBuilder
+    private var ordinaryProgressRows: some View {
+        summaryRow(label: "Current", value: currencyAmount(goalViewModel.currentTotal))
+        summaryRow(label: "Progress", value: "\(Int((goalViewModel.progress * 100).rounded()))%")
+            .accessibilityIdentifier("goalSummaryProgress")
+    }
+
     private var goalSummarySection: some View {
         Section("Goal Summary") {
             summaryRow(label: "Target", value: currencyAmount(goal.targetAmount))
-            summaryRow(label: "Current", value: currencyAmount(goalViewModel.currentTotal))
-            summaryRow(
-                label: "Progress",
-                value: "\(Int((goalViewModel.progress * 100).rounded()))%"
-            )
-            .accessibilityIdentifier("goalSummaryProgress")
+            #if REVOLUT_SANDBOX
+            if goal.revolutEnrollmentCurrency != nil {
+                RevolutOwnerGoalValue(goal: goal)
+            } else {
+                ordinaryProgressRows
+            }
+            #else
+            ordinaryProgressRows
+            #endif
             summaryRow(
                 label: "Deadline",
                 value: "\(goal.deadline.formatted(date: .abbreviated, time: .omitted)) (\(goal.daysRemaining) days remaining)"
             )
+            #if REVOLUT_SANDBOX
+            if goal.revolutEnrollmentCurrency == nil {
+                summaryRow(label: "Suggested deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
+            }
+            #else
             summaryRow(label: "Suggested deposit", value: currencyAmount(goalViewModel.suggestedDeposit))
+            #endif
 
             VStack(alignment: .leading, spacing: 4) {
                 Button { Task { await refreshBalances() } } label: {

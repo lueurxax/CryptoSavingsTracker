@@ -96,6 +96,9 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
     }
 
     func prepareNewCompletion(for goal: Goal) throws -> GoalCompletionSettlementPlan {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.assertLocalMutationAllowed(assets: goal.allocatedAssets, goals: [goal])
+        #endif
         if goal.completionSnapshotData != nil {
             throw GoalCompletionSettlementError.alreadySettled(goal.id)
         }
@@ -106,6 +109,9 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
     }
 
     func prepareLegacyReview(for goal: Goal) throws -> GoalCompletionSettlementPlan {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.assertLocalMutationAllowed(assets: goal.allocatedAssets, goals: [goal])
+        #endif
         if goal.completionSnapshotData != nil {
             throw GoalCompletionSettlementError.alreadySettled(goal.id)
         }
@@ -182,6 +188,11 @@ struct GoalCompletionSettlementService: GoalCompletionSettlementServicing {
             results[index] = snapshot
         }
 
+        #if REVOLUT_SANDBOX
+        let goalIDs = Set(commands.map { $0.plan.goalID })
+        let assetIDs = Set(goalsByID.values.filter { goalIDs.contains($0.id) }.flatMap { $0.allocatedAssets.map(\.id) })
+        try RevolutBoundary.authorize("settle", in: modelContext, assetIDs: assetIDs, goalIDs: goalIDs)
+        #endif
         guard !pending.isEmpty else {
             return results.compactMap { $0 }
         }

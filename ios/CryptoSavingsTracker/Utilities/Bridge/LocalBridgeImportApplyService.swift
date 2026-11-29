@@ -177,6 +177,15 @@ final class LocalBridgeImportApplyService {
         reviewStatus: BridgeImportReviewStatus,
         in container: ModelContainer
     ) throws -> BridgeImportApplyResult {
+        #if REVOLUT_SANDBOX
+        guard trustedDevice?.sandboxModelVersion == BridgeCapabilityManifest.current().appModelSchemaVersion,
+              package.snapshotEnvelope.manifest.appModelSchemaVersion == BridgeCapabilityManifest.current().appModelSchemaVersion,
+              package.snapshotEnvelope.goals.allSatisfy({ $0.completionSnapshotData == nil }) else {
+            throw RevolutBoundary.Error.incompatibleBridge
+        }
+        let excluded = try RevolutBoundary.disclosureExclusions(in: container.mainContext)
+        guard excluded.assetIDs.isEmpty, excluded.goalIDs.isEmpty else { throw RevolutBoundary.Error.unsupported }
+        #endif
         guard let trustedDevice else {
             throw LocalBridgeImportApplyError.trustedDeviceRequired
         }

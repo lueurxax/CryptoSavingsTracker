@@ -240,6 +240,10 @@ final class ExecutionTrackingService {
             + [existing].compactMap { $0 as (any PersistentModel)? }
             + [oldSnapshot].compactMap { $0 as (any PersistentModel)? }
 
+        #if REVOLUT_SANDBOX
+        let bankMembership = try RevolutBoundary.trackMonth(in: modelContext, record: record, goalIDs: Set(goalIDs))
+        var trackedBankReferences = [RevolutEnrollmentMarker]()
+        #endif
         let savedRecord = try PersistenceOperationTransaction.perform(
             in: modelContext,
             saveChanges: saveChanges,
@@ -249,6 +253,9 @@ final class ExecutionTrackingService {
                 if let recordState {
                     recordState.restore()
                 }
+                #if REVOLUT_SANDBOX
+                PersistenceOperationTransaction.discardInserted(trackedBankReferences, from: self.modelContext)
+                #endif
                 if insertedRecord {
                     PersistenceOperationTransaction.discardInserted(
                         [record],
@@ -266,6 +273,10 @@ final class ExecutionTrackingService {
                 insertedRecord = true
             }
 
+            #if REVOLUT_SANDBOX
+            trackedBankReferences = try RevolutBoundary.stageMonthReferences(bankMembership, month: record.monthLabel,
+                                                                              in: self.modelContext, tracking: true)
+            #endif
             record.trackedGoalIds = try JSONEncoder().encode(goalIDs)
             record.snapshot = executionSnapshot
             if record.status == .draft {
@@ -315,6 +326,9 @@ final class ExecutionTrackingService {
         var baselineEntries: [(asset: Asset, goal: Goal, amount: Double)] = []
         baselineEntries.reserveCapacity(allAssets.count)
         for asset in allAssets {
+            #if REVOLUT_SANDBOX
+            if asset.revolutEnrollmentCurrency != nil { continue }
+            #endif
             for allocation in (asset.allocations ?? []) {
                 guard let goal = allocation.goal, goalIds.contains(goal.id) else { continue }
                 baselineEntries.append(
@@ -377,6 +391,10 @@ final class ExecutionTrackingService {
         let completedAt = now()
         let canonicalGoalIDs = try canonicalActiveGoalIDs(from: record.goalIds)
         let canonicalGoalIDSet = Set(canonicalGoalIDs)
+        #if REVOLUT_SANDBOX
+        let bankMonth = try await RevolutBoundary.closeMonth(in: modelContext, record: record, goalIDs: canonicalGoalIDSet)
+        var bankReferences = [RevolutEnrollmentMarker]()
+        #endif
         let financialInputFingerprint = try completionFinancialInputFingerprint(
             for: record
         )
@@ -439,6 +457,9 @@ final class ExecutionTrackingService {
                 recordState.restore()
                 planStates.forEach { $0.restore() }
                 executionSnapshotState?.restore()
+                #if REVOLUT_SANDBOX
+                PersistenceOperationTransaction.discardInserted(bankReferences, from: self.modelContext)
+                #endif
                 if let insertedEvent {
                     PersistenceOperationTransaction.discardInserted(
                         [insertedEvent],
@@ -451,6 +472,9 @@ final class ExecutionTrackingService {
                 )
             }
         ) {
+            #if REVOLUT_SANDBOX
+            bankReferences = try RevolutBoundary.stageMonthReferences(bankMonth, month: record.monthLabel, in: self.modelContext)
+            #endif
             record.trackedGoalIds = try JSONEncoder().encode(canonicalGoalIDs)
             try record.snapshot?.replaceGoalSnapshots(
                 with: canonicalGoalSnapshots
@@ -530,6 +554,9 @@ final class ExecutionTrackingService {
         guard record.status == .executing else {
             throw ExecutionError.invalidState
         }
+        #if REVOLUT_SANDBOX
+        _ = try RevolutBoundary.trackMonth(in: modelContext, record: record, goalIDs: Set(record.goalIds), active: false)
+        #endif
         let plans = try fetchPlans(
             for: record.monthLabel,
             goalIDs: Set(record.goalIds)
@@ -565,11 +592,20 @@ final class ExecutionTrackingService {
     /// - For closed months: uses the immutable completion snapshot.
     func getContributionTotals(for record: MonthlyExecutionRecord) async throws -> [UUID: Double] {
         if record.status == .closed, let completed = record.completedExecution {
+            #if REVOLUT_SANDBOX
+            return try await RevolutBoundary.addBankContributions(to: completed.contributedTotalsByGoalId, for: record, in: modelContext)
+            #else
             return completed.contributedTotalsByGoalId
+            #endif
         }
         guard record.status == .executing else { return [:] }
         let calculator = ExecutionProgressCalculator(modelContext: modelContext, exchangeRateService: exchangeRateService)
-        return try await calculator.contributionTotalsInGoalCurrency(for: record, end: now())
+        let ordinary = try await calculator.contributionTotalsInGoalCurrency(for: record, end: now())
+        #if REVOLUT_SANDBOX
+        return try await RevolutBoundary.addBankContributions(to: ordinary, for: record, in: modelContext)
+        #else
+        return ordinary
+        #endif
     }
 
     /// Calculate overall progress percentage for a record.

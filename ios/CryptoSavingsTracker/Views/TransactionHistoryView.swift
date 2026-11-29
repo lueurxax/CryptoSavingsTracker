@@ -83,6 +83,21 @@ struct TransactionHistoryView: View {
         return transactions
     }
     
+    @ViewBuilder
+    private var headerBalance: some View {
+        #if REVOLUT_SANDBOX
+        if asset.revolutEnrollmentCurrency != nil {
+            TimelineView(.periodic(from: .now, by: 1)) { tick in
+                Text(RevolutBoundary.projection(for: asset, now: tick.date).map {
+                    RevolutWireMoney($0.balance, $0.currency).label
+                } ?? "Balance unknown")
+            }
+        } else { Text(!trackedBalanceIsKnown ? "Balance unknown" : formatAmount(totalBalance)) }
+        #else
+        Text(!trackedBalanceIsKnown ? "Balance unknown" : formatAmount(totalBalance))
+        #endif
+    }
+
     private var totalBalance: Double { asset.isCrypto ? asset.currentAmount : asset.manualBalance }
     private var trackedBalanceIsKnown: Bool {
         guard let chain = asset.chainId, !chain.isEmpty, let address = asset.address, !address.isEmpty else {
@@ -166,7 +181,7 @@ struct TransactionHistoryView: View {
                     .foregroundColor(.secondary)
                 
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(!trackedBalanceIsKnown ? "Balance unknown" : formatAmount(totalBalance))
+                    headerBalance
                         .font(.title)
                         .fontWeight(.bold)
                     

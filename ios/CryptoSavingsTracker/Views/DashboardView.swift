@@ -325,6 +325,9 @@ private struct DashboardSummarySnapshot {
 
 struct DashboardView: View {
     @Query(sort: \Goal.deadline) private var goals: [Goal]
+    #if REVOLUT_SANDBOX
+    @Query private var bankMarkers: [RevolutEnrollmentMarker]
+    #endif
     @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @Environment(\.scenePhase) private var scenePhase
@@ -336,7 +339,11 @@ struct DashboardView: View {
     @State private var calendarDayStart = Calendar.current.startOfDay(for: Date())
 
     private var activeGoals: [Goal] {
-        goals
+        #if REVOLUT_SANDBOX
+        let privateGoals = Set(bankMarkers.compactMap(\.goalID))
+        let goals = self.goals.filter { !privateGoals.contains($0.id) }
+        #endif
+        return goals
             .filter { $0.lifecycleStatus == .active }
             .sorted { lhs, rhs in
                 if lhs.deadline == rhs.deadline {
@@ -398,6 +405,12 @@ struct DashboardView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
+                #if REVOLUT_SANDBOX
+                if !bankMarkers.isEmpty {
+                    RevolutOwnerPortfolio(displayCurrency: displayCurrency)
+                        .designSystemCard(.groupedFields)
+                }
+                #endif
                 dashboardContent(goals: activeGoals)
             }
             .frame(maxWidth: 1_120)

@@ -123,11 +123,17 @@ class GoalRepository: GoalRepositoryProtocol {
     }
     
     func save(_ goal: Goal) async throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("edit", in: modelContext, goalIDs: [goal.id])
+        #endif
         modelContext.insert(goal)
         try modelContext.save()
     }
     
     func delete(_ goal: Goal) async throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("delete", in: modelContext, goalIDs: [goal.id])
+        #endif
         // Cancel notifications before deletion
         await NotificationManager.shared.cancelNotifications(for: goal)
         
@@ -140,6 +146,9 @@ class GoalRepository: GoalRepositoryProtocol {
     }
     
     func deleteGoals(withIds ids: [UUID]) async throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("delete", in: modelContext, goalIDs: Set(ids))
+        #endif
         for id in ids {
             if let goal = try await fetchGoal(by: id) {
                 await NotificationManager.shared.cancelNotifications(for: goal)
@@ -207,16 +216,25 @@ class AssetRepository: AssetRepositoryProtocol {
     }
     
     func save(_ asset: Asset) async throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("edit", in: modelContext, assetIDs: [asset.id])
+        #endif
         modelContext.insert(asset)
         try modelContext.save()
     }
     
     func delete(_ asset: Asset) async throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("delete", in: modelContext, assetIDs: [asset.id])
+        #endif
         modelContext.delete(asset)
         try modelContext.save()
     }
     
     func updateBalance(for assetId: UUID, newBalance: Double) async throws {
+        #if REVOLUT_SANDBOX
+        try RevolutBoundary.authorize("manualBalance", in: modelContext, assetIDs: [assetId])
+        #endif
         guard (try await fetchAsset(by: assetId)) != nil else {
             throw RepositoryError.assetNotFound
         }
@@ -288,11 +306,19 @@ class TransactionRepository: TransactionRepositoryProtocol {
     }
     
     func save(_ transaction: Transaction) async throws {
+        #if REVOLUT_SANDBOX
+        guard let asset = transaction.asset else { throw RevolutBoundary.Error.invalidImport }
+        try RevolutBoundary.authorize("manualBalance", in: modelContext, assetIDs: [asset.id])
+        #endif
         modelContext.insert(transaction)
         try modelContext.save()
     }
     
     func delete(_ transaction: Transaction) async throws {
+        #if REVOLUT_SANDBOX
+        guard let asset = transaction.asset else { throw RevolutBoundary.Error.invalidImport }
+        try RevolutBoundary.authorize("manualBalance", in: modelContext, assetIDs: [asset.id])
+        #endif
         modelContext.delete(transaction)
         try modelContext.save()
     }
