@@ -91,6 +91,7 @@ jobs:
       - name: Run iOS ${{ matrix.suite }} UI tests
         env:
           TEST_FILTERS: ${{ matrix.filters }}
+          RESULT_BUNDLE_PATH: ${{ runner.temp }}/planning-ui-${{ matrix.suite }}.xcresult
         run: |
           read -r -a test_filters <<< "$TEST_FILTERS"
           xcodebuild \
@@ -98,4 +99,12 @@ jobs:
             -scheme CryptoSavingsTrackerUITests \
             -destination "$IOS_TEST_DESTINATION" \
             -parallel-testing-enabled NO \
+            -resultBundlePath "$RESULT_BUNDLE_PATH" \
             "${test_filters[@]}" test
+      - name: Upload failed contribution UI test results
+        if: failure() && matrix.suite == 'contributions'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-contributions-failure-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/planning-ui-contributions.xcresult
+          if-no-files-found: warn

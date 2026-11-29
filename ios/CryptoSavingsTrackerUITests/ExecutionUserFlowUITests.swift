@@ -536,7 +536,17 @@ final class ExecutionUserFlowUITests: XCTestCase {
 
         let startTrackingLabel = NSPredicate(format: "label BEGINSWITH %@", "Start Tracking")
         let startAlert = app.alerts.matching(startTrackingLabel).firstMatch
-        XCTAssertTrue(startAlert.waitForExistence(timeout: 4))
+        let confirmationAppeared = startAlert.waitForExistence(timeout: 4)
+        if !confirmationAppeared {
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "Start Tracking timeout - screen after tap"
+            add(screenshot)
+
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "Start Tracking timeout - accessibility after tap"
+            add(hierarchy)
+        }
+        XCTAssertTrue(confirmationAppeared, "Start Tracking confirmation did not appear after tapping the planning dock.")
         let confirmButton = startAlert.buttons.matching(startTrackingLabel).firstMatch
         XCTAssertTrue(confirmButton.exists)
         tapForce(confirmButton)
