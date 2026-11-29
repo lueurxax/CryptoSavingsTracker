@@ -283,9 +283,12 @@ final class RevolutAssetBalanceFlow {
             guard epoch == accountEpoch, RevolutDeviceOperations.authorizing === self,
                   try store.load(RevolutAssetLink.self, for: .link) == nil,
                   try pendingReceipt() == nil else { throw FlowError.existingLink }
-            if let cloud { try await verifyChosenSource(using: cloud) }
             self.pending = nil
-            defer { RevolutDeviceOperations.authorizing = nil }
+            defer {
+                if RevolutDeviceOperations.authorizing === self { RevolutDeviceOperations.authorizing = nil }
+                if consent == nil { authorizedAppID = nil }
+            }
+            if let cloud { try await verifyChosenSource(using: cloud) }
             let credential = try authorizationCredential()
             let verified: RevolutConsent
             do {
@@ -593,16 +596,18 @@ final class RevolutAssetBalanceFlow {
     }
 
     func cloudAccountChanged() {
-        if RevolutDeviceOperations.authorizing === self { RevolutDeviceOperations.authorizing = nil }
         accountEpoch += 1
         hideBalances()
-        usingThisDevice = false
-        expectedOwner = nil
         currentOwner = nil
-        expectedSource = nil
         cloudRevision = nil
         hasCredential = false
-        pending = nil
+        // The notification does not identify a new owner. Check the original owner
+        // and source again before exchanging a callback from the open browser.
+        if pending != nil { return }
+        if RevolutDeviceOperations.authorizing === self { RevolutDeviceOperations.authorizing = nil }
+        usingThisDevice = false
+        expectedOwner = nil
+        expectedSource = nil
         if consent != nil {
             consent = nil
             hasInterruptedConsent = true
@@ -623,6 +628,14 @@ final class RevolutAssetBalanceFlow {
             let generation = observationGeneration
             let state = try await cloud.state(assetID: assetID)
             guard generation == observationGeneration else { throw CancellationError() }
+            if pending != nil, state.owner != expectedOwner || state.revision != expectedSource {
+                if RevolutDeviceOperations.authorizing === self { RevolutDeviceOperations.authorizing = nil }
+                pending = nil
+                authorizedAppID = nil
+                usingThisDevice = false
+                throw state.owner != expectedOwner
+                    ? RevolutCloudBalanceError.accountChanged : RevolutCloudBalanceError.sourceChanged
+            }
             cloudBalance = state.balance
             cloudRevision = state.revision
             currentOwner = state.owner

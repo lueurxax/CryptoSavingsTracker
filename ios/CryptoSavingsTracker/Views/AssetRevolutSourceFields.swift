@@ -4,6 +4,28 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// One draft for the lifetime of the asset editor, including the trip to the bank.
+@MainActor
+@Observable
+final class AssetBalanceSourceDraft: Identifiable {
+    nonisolated let id: UUID
+    let asset: Asset?
+    let flow: RevolutAssetBalanceFlow
+    var useRevolut: Bool
+    var selectedAccount: RevolutAccount?
+    var authenticating = false
+    var isSaving = false
+    var claim: RevolutAssetLink?
+
+    init(asset: Asset? = nil) {
+        let assetID = asset?.id ?? UUID()
+        self.id = assetID
+        self.asset = asset
+        self.flow = RevolutAssetBalanceFlow(assetID: assetID)
+        self.useRevolut = asset?.isRevolutBacked ?? false
+    }
+}
+
 /// The banking controls are part of the asset editor. Selecting an account remains a draft until Save.
 struct AssetRevolutSourceFields: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -254,7 +276,7 @@ extension AssetRevolutSourceFields {
 
     private func prepareConnection() async {
         flow.load()
-        guard flow.isLoaded else { return }
+        guard flow.isLoaded, !authenticating, flow.pending == nil else { return }
         await flow.reloadCloud()
         chooseIfUnclaimed()
     }

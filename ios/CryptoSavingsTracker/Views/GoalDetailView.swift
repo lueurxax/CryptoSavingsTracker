@@ -323,6 +323,7 @@ private struct ActiveGoalDetailContent: View {
     @Query private var allAssets: [Asset]
     @Query(sort: \Transaction.date, order: .reverse) private var allTransactions: [Transaction]
     @State private var showingAddAsset = false
+    @State private var editingAsset: AssetBalanceSourceDraft?
     @State private var cashRoute: CashFlowRoute?
     @State private var paymentAsset: Asset?
     @State private var historyAsset: Asset?
@@ -450,6 +451,7 @@ private struct ActiveGoalDetailContent: View {
                                     }
                                 }
                             },
+                            onEdit: { editingAsset = AssetBalanceSourceDraft(asset: asset) },
                             onDelete: {
                                 performAssetMutation(.deleteSingle(asset))
                             }
@@ -574,6 +576,10 @@ extension ActiveGoalDetailContent {
                 #if os(iOS)
                     .presentationDetents([.large])
                 #endif
+            }
+            // NAV-MOD: MOD-01
+            .sheet(item: $editingAsset) { draft in
+                AddAssetView(goal: goal, bankDraft: draft)
             }
             .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
                 Task { await loadBalances() }

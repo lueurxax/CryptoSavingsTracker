@@ -66,6 +66,7 @@ struct AssetRowView: View {
     let cashFlow: CashFlowLedgerState
     let isExpanded: Bool
     let onToggleExpanded: () -> Void
+    let onEdit: () -> Void
     var onDelete: (() -> Void)? = nil
     
     @State private var isLoadingBalance = false
@@ -79,7 +80,6 @@ struct AssetRowView: View {
     @State private var showingAddTransaction = false
     @State private var showingAllocationView = false
     @State private var prefillRemaining = false
-    @State private var showingEditAsset = false
     @State private var bankRefreshError: String?
     @State private var exchangeRates: [String: Double] = [:]
     @State private var mutationRetryState = PersistenceMutationRetryPresentationState<MutationAction>()
@@ -150,13 +150,14 @@ struct AssetRowView: View {
 
     init(
         asset: Asset, goal: Goal? = nil, cashFlow: CashFlowLedgerState, isExpanded: Bool,
-        onToggleExpanded: @escaping () -> Void, onDelete: (() -> Void)? = nil
+        onToggleExpanded: @escaping () -> Void, onEdit: @escaping () -> Void, onDelete: (() -> Void)? = nil
     ) {
         self.asset = asset
         self.goal = goal
         self.cashFlow = cashFlow
         self.isExpanded = isExpanded
         self.onToggleExpanded = onToggleExpanded
+        self.onEdit = onEdit
         self.onDelete = onDelete
         let assetId = asset.id
         self._allTransactions = Query(filter: #Predicate<Transaction> { transaction in
@@ -346,10 +347,6 @@ struct AssetRowView: View {
         .sheet(isPresented: $showingAllocationView) {
             AssetSharingView(asset: asset, currentGoalId: goal?.id, prefillRemaining: prefillRemaining)
         }
-        // NAV-MOD: MOD-01
-        .sheet(isPresented: $showingEditAsset) {
-            if let goal { AddAssetView(goal: goal, existingAsset: asset) }
-        }
         .alert(
             "Change Not Saved",
             isPresented: Binding(
@@ -404,7 +401,7 @@ extension AssetRowView {
                 .accessibilityIdentifier("manageAllocationButton")
 
                 if goal != nil, RevolutAssetLink.supports(currency: asset.currency, isManuallyTracked: asset.isManuallyTracked) {
-                    Button { showingEditAsset = true } label: {
+                    Button(action: onEdit) {
                         Label("Edit Asset", systemImage: "pencil")
                     }
                     .designSystemSecondaryButton()
