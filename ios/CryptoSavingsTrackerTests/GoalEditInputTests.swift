@@ -17,7 +17,7 @@ struct GoalEditInputTests {
     }
 
     private func makeContainer() throws -> ModelContainer {
-        let schema = PersistenceController.schema
+        let schema = PersistenceStackFactory.schema
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         return try ModelContainer(for: schema, configurations: [config])
     }
