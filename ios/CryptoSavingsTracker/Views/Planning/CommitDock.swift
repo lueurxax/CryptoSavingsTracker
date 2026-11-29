@@ -272,10 +272,11 @@ struct CommitDock: View {
     private var styledCollapsedButton: some View {
         #if os(iOS)
         if #available(iOS 26.0, *), usesFloatingGlass {
-            let tint = DesignSystemColors.amberGlassTint.opacity(colorScheme == .dark ? 0.64 : 0.58)
+            let tint = DesignSystemColors.amberGlassTint(colorScheme)
+                .opacity(colorScheme == .dark ? 0.84 : 0.54)
             collapsedButton(labelColor: DesignSystemColors.onPrimary)
                 .font(DesignSystemTypography.action)
-                .buttonStyle(.glass(.regular.tint(tint)))
+                .buttonStyle(.glass(.clear.tint(tint)))
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)
                 .overlay {

@@ -5,8 +5,11 @@ enum DesignSystemColors {
     static let amber = rgb(0xF5A623)
     static let amberHighlight = rgb(0xFFD884)
     static let amberPressed = rgb(0xC7821A)
-    static let amberGlassTint = rgb(0xFF9000)
     static let onPrimary = rgb(0x1A0F00)
+
+    static func amberGlassTint(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? rgb(0xFFD426) : rgb(0xFF9000)
+    }
 
     static func canvas(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? rgb(0x0A0F1F) : rgb(0xFAFBFD)
