@@ -2,6 +2,7 @@
 
 import copy
 import datetime as dt
+import json
 import tempfile
 import threading
 import unittest
@@ -11,6 +12,8 @@ from uuid import UUID, uuid4
 try:
     from sandbox.revolut.authority import Authority, DomainError
     from sandbox.revolut.provider import FakeProvider, ProviderError
+    from sandbox.revolut import opening
+    from sandbox.revolut.ledger import ledger
 except ModuleNotFoundError:
     Authority = None
 
@@ -71,11 +74,21 @@ class Contract(unittest.TestCase):
     def preview(self, **fields):
         return self.auth.command("phone", self.req("preview", **fields))
 
+    def opening_source(self, asset, currency, targets):
+        with self.store.transaction() as state:
+            db = ledger(state)
+            entry = opening.read(db, asset)
+            if entry.get("openingRevision") is None:
+                opening.install(db, {"assetID": asset, "currency": currency, "assignments": targets,
+                                     "cashFlowClaimIDs": []}, 0)
+            return opening.read(db, asset)["openingRevision"]
+
     def activation(self, preview, values=None, asset=ASSET):
+        revision = self.opening_source(asset, self.currency, self.amounts(values or {}))
         choice = next(i for i in preview["choices"] if i["currency"] == self.currency)
         msg = self.req("activate", attemptID=preview["attemptID"], choiceID=choice["choiceID"],
                        goals={g: self.currency for g in (values or {})},
-                       assignments=self.amounts(values or {}), importComplete=True, hasCashFlowClaims=False)
+                       assignments=self.amounts(values or {}), openingRevision=revision, hasCashFlowClaims=False)
         msg["assetID"] = asset
         return msg
 
@@ -114,6 +127,59 @@ class Contract(unittest.TestCase):
 
     def journal(self):
         return self.run_as("phone", "recover")["journal"]
+
+    def test_recovery_pages_have_a_fixed_head_and_writer_must_cover_it_in_order(self):
+        self.bind()
+        for amount in [100, 200, 300, 400]:
+            self.auth.command("phone", self.save({TRAVEL: amount}))
+        with self.store.transaction() as s:
+            s.update(writer="mac", epoch=2, recoveryRequired="mac")
+        def page(after, **fields):
+            return self.run_as("mac", "recover", afterCursor=after, pageSize=2, receiptsOnly=True, **fields)
+        page(3)
+        self.assertTrue(self.run_as("mac", "state")["recoveryRequired"])
+        first = page(0)
+        self.assertEqual((first["cursor"], first["throughCursor"], first["hasMore"]), (2, 5, True))
+        self.assertEqual([set(row) for row in first["journal"]], [{"cursor", "receiptID"}] * 2)
+        self.assertEqual(page(0, throughCursor=5), first)
+        self.restart()
+        self.assertTrue(page(2, throughCursor=5)["hasMore"])
+        self.assertTrue(self.run_as("mac", "state")["recoveryRequired"])
+        last = page(4, throughCursor=5)
+        self.assertEqual((last["cursor"], last["hasMore"]), (5, False))
+        self.assertFalse(self.run_as("mac", "state")["recoveryRequired"])
+        self.auth.command("mac", self.save({TRAVEL: 500}))
+        self.assertEqual(page(4, throughCursor=5), last)
+        self.assertEqual(page(5)["cursor"], 6)
+        for invalid in [0, -1, 129, True]:
+            self.err("invalid_cursor", self.run_as, "mac", "recover", pageSize=invalid)
+
+    def test_detailed_and_receipt_recovery_stay_below_the_native_response_limit(self):
+        self.bind()
+        targets = self.amounts({new_id(): 12345 for _ in range(1300)})
+        with self.store.transaction() as s:
+            events = s["revolut"]["journal"]
+            for cursor in range(2, 80):
+                events.append(dict(events[0], cursor=cursor, receiptID=new_id(), assignments=targets))
+        full = self.run_as("mac", "recover", pageSize=128)
+        compact = self.run_as("mac", "recover", pageSize=128, receiptsOnly=True)
+        self.assertTrue(full["hasMore"])
+        self.assertFalse(compact["hasMore"])
+        self.assertEqual(compact["cursor"], 79)
+        self.assertLess(len(json.dumps(full).encode()), 4 * 1024 * 1024)
+
+    def test_start_undo_restart_at_the_same_financial_cursor_are_three_distinct_transitions(self):
+        self.bind({TRAVEL: 300})
+        def command(goals):
+            return self.req("trackMonth", month="2026-12", timeZone="UTC", goalIDs=goals)
+        first, undo, again = command([TRAVEL]), command([]), command([TRAVEL])
+        for request in [first, undo, again]:
+            accepted = self.auth.command("phone", request)
+            self.restart()
+            self.assertEqual(self.auth.command("phone", request), accepted)
+        db = self.store.data["revolut"]
+        self.assertEqual(len(db["journal"]), 1)
+        self.assertEqual([r["goalIDs"] for r in db["tracked"][ASSET+"/2026-12"]], [[TRAVEL], [], [TRAVEL]])
 
     def test_link_manual_rebase_and_typed_projection_on_two_clients(self):
         self.reading(65000)
@@ -325,6 +391,7 @@ class Contract(unittest.TestCase):
     def test_month_close_uses_native_funded_delta_and_immutable_period_end(self):
         self.now = dt.datetime(2026,12,31,23,58,tzinfo=dt.timezone.utc).timestamp()
         self.bind({TRAVEL:30000, EMERGENCY:20000}, value=40000)
+        self.auth.command("phone", self.req("trackMonth", month="2026-12", timeZone="UTC", goalIDs=[TRAVEL]))
         self.auth.command("phone", self.save({TRAVEL:25000, EMERGENCY:15000}))
         self.now += 180
         self.reading(80000)
@@ -342,6 +409,7 @@ class Contract(unittest.TestCase):
     def test_january_read_cannot_value_december_or_turn_unknown_into_zero(self):
         self.now = dt.datetime(2026,12,28,12,tzinfo=dt.timezone.utc).timestamp()
         self.bind({TRAVEL:30000})
+        self.auth.command("phone", self.req("trackMonth", month="2026-12", timeZone="UTC", goalIDs=[TRAVEL]))
         self.now = dt.datetime(2027,1,1,0,1,tzinfo=dt.timezone.utc).timestamp()
         self.reading(80000)
         self.refresh()
@@ -551,7 +619,8 @@ class Contract(unittest.TestCase):
         link_a = self.activation(a)
         chosen = next(c for c in b["choices"] if c["currency"]==m["currency"])
         link_b = dict(m,op="activate",operationID=new_id(),attemptID=b["attemptID"],choiceID=chosen["choiceID"],
-                      importComplete=True,hasCashFlowClaims=False,goals={},assignments={})
+                      openingRevision=self.opening_source(OTHER, m["currency"], {}),
+                      hasCashFlowClaims=False,goals={},assignments={})
         self.auth.command("phone",link_a)
         self.err("holding_already_active",self.auth.command,"phone",link_b)
         self.bank.set_balances(self.currency,[])
@@ -653,6 +722,90 @@ class Contract(unittest.TestCase):
         self.assertEqual(result["projection"]["free"], self.money(40000))
         self.assertEqual([e["kind"] for e in self.journal()], ["activated"])
 
+    def test_renewal_keeps_the_order_of_evidence_privately_bound_to_the_same_holding(self):
+        for age, ref, expected in [(3600, 11, "superseded_read"), (3600, 13, "superseded_read"),
+                                    (0, 11, "superseded_read"), (0, 12, "funding_unknown")]:
+            with self.subTest(age=age, ref=ref):
+                self.setUp()
+                self.bind(value=40000)
+                self.reading(40000, ref=12)
+                self.refresh()
+                original = self.state()
+                self.bank.configure(rotateUID=True)
+                self.bank.set_balances(self.currency, [dict(self.money(65000), basis="ITAV", ownFunds=True,
+                                                           observedAt=self.now-age, reference=ref)])
+                renew = self.req("renew", sessionGeneration=original["sessionGeneration"])
+                proposed = self.auth.command("phone", renew)
+                self.restart()
+                self.err(expected, self.auth.command, "phone", self.activation(proposed))
+                self.assertNotIn("projection", self.state("mac"))
+                with self.assertRaises(DomainError):
+                    self.auth.command("phone", self.save({TRAVEL:60000}))
+                self.assertEqual(self.state()["assignments"], {})
+                self.now += 1
+                self.reading(41000, ref=13)
+                fresh = self.auth.command("phone", dict(renew, operationID=new_id()))
+                self.auth.command("phone", self.activation(fresh))
+                self.assertEqual(self.state("mac")["projection"]["free"], self.money(41000))
+
+    def test_first_enrollment_time_is_service_history_and_an_undated_hold_has_no_invented_time(self):
+        self.bind({TRAVEL: 20000})
+        first = self.now
+        self.now += 10
+        self.auth.command("phone", self.save({TRAVEL: 10000, EMERGENCY: 10000}))
+        with self.store.transaction() as s:
+            asset = s["revolut"]["assets"][ASSET]
+            asset["holds"][new_id()] = {"status": "protected", "goalID": THIRD, "amount": self.money(100)}
+        state = self.run_as("mac", "state")
+        self.assertIn(THIRD, state["enrolledGoalIDs"])
+        self.assertEqual(state.get("goalFirstEnrollmentAt"), {TRAVEL: first, EMERGENCY: self.now})
+        with self.store.transaction() as s:
+            db = s["revolut"]
+            db["goals"][TRAVEL].pop("enrolledAt")
+            db["assets"][ASSET]["goalEnrollment"].pop(TRAVEL)
+        self.now += 1
+        self.auth.command("phone", self.save({TRAVEL: 9000, EMERGENCY: 10000}))
+        self.assertNotIn(TRAVEL, self.run_as("mac", "state")["goalFirstEnrollmentAt"])
+
+    def test_ordering_footprint_is_private_and_discarded_with_the_last_obligation(self):
+        for protected in [False, True]:
+            with self.subTest(protected=protected):
+                self.setUp()
+                targets = {TRAVEL: 1000} if protected else {}
+                self.bind(targets, value=40000)
+                self.reading(40000, ref=12)
+                self.refresh()
+                self.auth.command("phone", self.req("disconnect", sessionGeneration=self.state()["sessionGeneration"]))
+                asset = self.store.data["revolut"]["assets"][ASSET]
+                self.assertFalse(set(asset).intersection({"referenceAmount", "observation", "lastSuccess", "mapping"}))
+                self.assertNotIn("ordering", self.state("mac"))
+                if protected:
+                    self.assertEqual(set(asset["ordering"]), {"holding", "at", "reference", "tag"})
+                    self.assertEqual(asset["protectedMatch"], asset["ordering"]["holding"])
+                    self.assertEqual(len(asset["ordering"]["tag"]), 64)
+                else:
+                    self.assertNotIn("ordering", asset)
+                    self.assertNotIn("protectedMatch", asset)
+
+    def test_late_close_cannot_select_december_goals_from_a_january_request(self):
+        for tracked in [None, [], [TRAVEL]]:
+            with self.subTest(tracked=tracked):
+                self.setUp()
+                self.now = dt.datetime(2026,12,31,23,55,tzinfo=dt.timezone.utc).timestamp()
+                self.bind({TRAVEL:30000, EMERGENCY:20000})
+                if tracked is not None:
+                    self.auth.command("phone", self.req("trackMonth", month="2026-12", timeZone="UTC", goalIDs=tracked))
+                self.now += 360
+                close = self.req("closeMonth", month="2026-12", timeZone="UTC", goalIDs=[EMERGENCY], throughCursor=1)
+                reply = self.auth.command("phone", close)
+                reopened = self.run_as("mac", "month", assetID=ASSET, month="2026-12")
+                if tracked is None:
+                    self.assertEqual(reply["status"], "pending")
+                    self.assertEqual(reopened["status"], "pending")
+                else:
+                    self.assertEqual(reply["goalValues"], self.amounts({TRAVEL:30000}) if tracked else {})
+                    self.assertEqual(reopened, reply)
+
     def test_disconnect_after_rebinding_closes_only_the_previously_unlinked_session(self):
         self.bind()
         old = self.state()["sessionGeneration"]
@@ -705,6 +858,7 @@ class Contract(unittest.TestCase):
         preview = self.req("preview")
         preview["assetID"] = OTHER
         selection = self.auth.command("phone", preview)
+        self.opening_source(OTHER, self.currency, {})
         invalid_opening = self.activation(selection, {TRAVEL: 20000}, asset=OTHER)
         self.err("goal_enrolled_elsewhere", self.auth.command, "phone", invalid_opening)
         self.auth.command("phone", self.activation(selection, asset=OTHER))

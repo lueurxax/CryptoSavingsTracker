@@ -10,9 +10,15 @@ extension RevolutBoundary {
                            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
     }
 
-    static func monthMembers(in context: ModelContext, goalIDs: Set<UUID>) throws -> [UUID: Set<UUID>] {
+    static func monthMembers(in context: ModelContext, goalIDs: Set<UUID>, period: RevolutClosedPeriod? = nil) throws -> [UUID: Set<UUID>] {
+        let rows = try markers(in: context)
+        let scope = RevolutPresentationScope.current(rows)
+        let goalIDs = goalIDs.filter { id in
+            guard let period, let first = scope.firstEnrollment[id.revolutKey] else { return true }
+            return !period.closedBeforeEnrollment(first)
+        }
         var members = [UUID: Set<UUID>]()
-        for row in try markers(in: context) {
+        for row in rows {
             if let goalID = row.goalID, goalIDs.contains(goalID) {
                 members[row.assetID, default: []].insert(goalID)
             }
@@ -32,10 +38,8 @@ extension RevolutBoundary {
         var references = [ClosedMonthReference]()
         for (assetID, ids) in try monthMembers(in: context, goalIDs: goalIDs) {
             let selected: Set<UUID> = active ? ids : []
-            let operation = operationID(["track", record.id.uuidString, record.monthLabel, assetID.uuidString, zone,
-                                         String(RevolutSandboxClient.shared.confirmedCursor)] + selected.map(\.uuidString).sorted())
             try RevolutSandboxClient.shared.trackMonth(assetID: assetID, month: record.monthLabel, timeZone: zone,
-                                                       goalIDs: selected, operationID: operation)
+                                                       goalIDs: selected)
             let matching = rows.filter { $0.assetID == assetID }
             guard let currency = matching.first?.currency else { throw Error.incompleteHistory }
             references.append(ClosedMonthReference(assetID: assetID, goalIDs: ids, currency: currency,
@@ -45,7 +49,7 @@ extension RevolutBoundary {
     }
 
     static func addBankContributions(to ordinary: [UUID: Double], for record: MonthlyExecutionRecord,
-                                     in context: ModelContext) async throws -> [UUID: Double] {
+                                     in context: ModelContext, confirmedFirstEnrollment: [String: TimeInterval]? = nil) async throws -> [UUID: Double] {
         var totals = ordinary
         let rows = try markers(in: context)
         let zone = rows.first { $0.monthLabel == record.monthLabel || $0.trackingMonth == record.monthLabel }?.timeZoneID
@@ -55,10 +59,17 @@ extension RevolutBoundary {
         if closed {
             let closedRows = rows.filter { $0.monthLabel == record.monthLabel }
             members = Dictionary(grouping: closedRows, by: \.assetID).mapValues { Set($0.compactMap(\.goalID)) }
-            let scope = RevolutPresentationScope.current(rows)
+            var scope = RevolutPresentationScope.current(rows)
+            if let confirmedFirstEnrollment { scope.firstEnrollment = confirmedFirstEnrollment }
             let frozen = record.completedExecution?.goalSnapshots ?? record.snapshot?.goalSnapshots ?? []
-            let expected = scope.goalIDs.intersection(record.goalIds).union(frozen.compactMap {
-                scope.mayIncludeBank(goalID: $0.goalId, currency: $0.currency) ? $0.goalId : nil
+            guard let completedAt = record.completedExecution?.completedAt ?? record.completedAt
+            else { throw Error.incompleteHistory }
+            let period = RevolutClosedPeriod(month: record.monthLabel, completedAt: completedAt, markers: rows)
+            let expected = Set(frozen.compactMap {
+                scope.mayIncludeBank(goalID: $0.goalId, currency: $0.currency, in: period) ? $0.goalId : nil
+            }).union(scope.goalIDs.intersection(record.goalIds).filter { id in
+                guard let first = scope.firstEnrollment[id.revolutKey] else { return true }
+                return !period.closedBeforeEnrollment(first)
             })
             guard expected.isSubset(of: Set(members.values.flatMap { $0 })) else { throw Error.incompleteHistory }
         } else {
@@ -100,7 +111,8 @@ extension RevolutBoundary {
         let client = RevolutSandboxClient.shared
         let zone = rows.first { $0.monthLabel == record.monthLabel || $0.trackingMonth == record.monthLabel }?.timeZoneID ?? TimeZone.current.identifier
         var references: [ClosedMonthReference] = []
-        for (assetID, ids) in try monthMembers(in: context, goalIDs: goalIDs) {
+        let period = RevolutClosedPeriod(month: record.monthLabel, completedAt: record.completedAt ?? .now, markers: rows)
+        for (assetID, ids) in try monthMembers(in: context, goalIDs: goalIDs, period: period) {
             let relevant = rows.filter { $0.assetID == assetID }
             guard let currency = relevant.first?.currency else { throw Error.incompleteHistory }
             let cursor = client.confirmedCursor
@@ -111,7 +123,13 @@ extension RevolutBoundary {
             guard receipt.status == "closed", receipt.currency == currency, receipt.assetID == assetID,
                   receipt.month == record.monthLabel, let received = receipt.cursor, received <= client.confirmedCursor
             else { throw Error.incompleteHistory }
-            references.append(ClosedMonthReference(assetID: assetID, goalIDs: ids, currency: currency,
+            guard let tracked = receipt.contributions else { throw Error.incompleteHistory }
+            let frozenIDs = try Set(tracked.map { key, amount -> UUID in
+                guard let id = UUID(uuidString: key), id.revolutKey == key else { throw Error.incompleteHistory }
+                _ = try amount.require(currency, signed: true)
+                return id
+            })
+            references.append(ClosedMonthReference(assetID: assetID, goalIDs: ids.intersection(frozenIDs), currency: currency,
                                                    splitRevision: relevant.map(\.splitRevision).max() ?? 0, zone: zone))
         }
         return references

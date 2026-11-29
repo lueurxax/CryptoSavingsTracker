@@ -51,7 +51,9 @@ struct AllocationService {
     func updateAllocations(for asset: Asset, newAllocations: [(goal: Goal, amount: Double)]) throws {
         #if REVOLUT_SANDBOX
         let goalIDs = Set((asset.allocations ?? []).compactMap { $0.goal?.id } + newAllocations.map { $0.goal.id })
-        try RevolutBoundary.authorize("allocation", in: modelContext, assetIDs: [asset.id], goalIDs: goalIDs)
+        try RevolutBoundary.check(in: modelContext, assetIDs: [asset.id], goalIDs: goalIDs)
+        try RevolutSandboxClient.shared.authorizeLifecycle(action: "allocation", assetIDs: [asset.id], goalIDs: goalIDs,
+            openingEdit: RevolutOpeningEdit.replacement(for: asset, goals: newAllocations))
         #endif
         try validateAllocations(newAllocations, for: asset)
         let deletionCandidates = allocationsRemovedByUpdate(

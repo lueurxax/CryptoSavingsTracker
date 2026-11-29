@@ -322,17 +322,19 @@ struct TransactionHistoryView: View {
     }
     
     private func deleteTransaction(_ transaction: Transaction) {
-        var retryState = mutationRetryState
-        _ = retryState.perform(.delete(transaction)) {
-            try executeMutation(.delete(transaction))
+        Task { @MainActor in
+            var retryState = mutationRetryState
+            _ = await retryState.performAdmitted(.delete(transaction)) {
+                try executeMutation(.delete(transaction))
+            }
+            mutationRetryState = retryState
         }
-        mutationRetryState = retryState
     }
 
     private func retryFailedMutation() {
         Task { @MainActor in
             var retryState = mutationRetryState
-            _ = await retryState.retryAfterDismissal { action in
+            _ = await retryState.retryAdmittedAfterDismissal { action in
                 try executeMutation(action)
             }
             mutationRetryState = retryState

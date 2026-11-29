@@ -140,6 +140,7 @@ nonisolated struct RevolutWireState: Codable, Sendable {
     let pairedDevices: [RevolutWireDevice]
     let pendingCleanups: [RevolutWireCleanup]?
     let enrolledAssetIDs, enrolledGoalIDs: [UUID]
+    var goalFirstEnrollmentAt: [String: TimeInterval]? = nil
     let latestAssetID: UUID?
     let asset: RevolutWireAsset?
 }
@@ -177,6 +178,18 @@ nonisolated struct RevolutWireMonth: Decodable, Sendable {
     let contributions: [String: RevolutWireMoney]?
 }
 
+nonisolated struct RevolutJournalPage: Decodable, Sendable {
+    struct Entry: Decodable, Sendable {
+        let cursor: Int
+        let receiptID: UUID
+    }
+
+    let status: String
+    let epoch, cursor, throughCursor: Int
+    let hasMore: Bool
+    let journal: [Entry]
+}
+
 nonisolated struct RevolutCommand: Codable, Sendable {
     var op: String
     var assetID: UUID?
@@ -188,15 +201,30 @@ nonisolated struct RevolutCommand: Codable, Sendable {
     var assignments: [String: RevolutWireMoney]?
     var goals: [String: String]?
     var allocateAllGoalID: UUID?
-    var importComplete, hasCashFlowClaims: Bool?
+    var hasCashFlowClaims: Bool?
+    var openingRevision: Int?
+    var openingEdit: RevolutOpeningEdit?
     var action, targetDeviceID, month, timeZone: String?
     var assetIDs, goalIDs: [UUID]?
     var throughCursor, afterCursor: Int?
+    var pageSize: Int?
+    var receiptsOnly: Bool?
+    // Local admission intent. Its handler uses authenticated state and frozen-month reads.
+    var closedPeriodUndo: RevolutClosedPeriodUndo?
+
+    static func trackMonth(assetID: UUID, month: String, timeZone: String, goals: Set<UUID>,
+                           epoch: Int, operationID: UUID = UUID()) -> Self {
+        var command = Self(op: "trackMonth", assetID: assetID, epoch: epoch, operationID: operationID)
+        command.month = month
+        command.timeZone = timeZone
+        command.goalIDs = goals.sorted { $0.revolutKey < $1.revolutKey }
+        return command
+    }
 }
 
 nonisolated enum RevolutClientError: LocalizedError {
     case invalidEndpoint, invalidPin, invalidAmount, invalidResponse, unavailable, unpaired, restricted, outdated
-    case pending, invalidImport, storage, code(String)
+    case pending, invalidImport, openingPending, storage, code(String)
 
     var errorDescription: String? {
         switch self {
@@ -209,6 +237,7 @@ nonisolated enum RevolutClientError: LocalizedError {
         case .restricted: "This action requires the current writer and an active sandbox connection."
         case .outdated: "This split changed. Reload the confirmed assignments before saving a new draft."
         case .pending: "A request is pending. Recover its result before starting another edit."
+        case .openingPending: "Opening import pending. Restore the complete owner source, including its allocations and cash-flow records, then retry."
         case .invalidImport: "The opening split contains an ineligible goal, duplicate or incomplete record."
         case .storage: "The device could not securely save the request. Reopen the sandbox when storage is available."
         case .code(let code): "The owner service returned \(code.replacingOccurrences(of: "_", with: " "))."

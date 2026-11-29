@@ -100,7 +100,11 @@ struct RevolutSandboxSettingsView: View {
             }
             Section("Sample portfolio") {
                 Button("Load sample EUR and GBP goals") {
-                    run { try RevolutSandboxSeed.install(in: context); await client.synchronize() }
+                    run {
+                        try RevolutSandboxSeed.install(in: context)
+                        if client.canWrite { try await client.restoreSampleOpenings(in: context) }
+                        await client.synchronize()
+                    }
                 }
             }
             if let alert { Text(alert).foregroundStyle(.red).accessibilityIdentifier("revolut.error") }
@@ -137,12 +141,16 @@ private nonisolated struct RevolutCSVTransfer: Transferable {
 }
 
 enum RevolutSandboxSeed {
+    static func id(_ n: Int, currency: String) -> UUID {
+        let offset = currency == "GBP" ? 100 : 0
+        return UUID(uuidString: "2b4c5c9d-a70c-40db-befb-" + String(format: "%012d", offset + n))!
+    }
+
     static func install(in context: ModelContext) throws {
         let existingAssets = Set(try context.fetch(FetchDescriptor<Asset>()).map(\.id))
         let existingGoals = Set(try context.fetch(FetchDescriptor<Goal>()).map(\.id))
-        for (offset, iso) in ["EUR", "GBP"].enumerated() {
-            let prefix = "2b4c5c9d-a70c-40db-befb-"
-            func id(_ n: Int) -> UUID { UUID(uuidString: prefix + String(format: "%012d", offset * 100 + n))! }
+        for iso in ["EUR", "GBP"] {
+            func id(_ n: Int) -> UUID { Self.id(n, currency: iso) }
             if existingAssets.contains(id(1)) { continue }
             guard !existingGoals.contains(id(2)), !existingGoals.contains(id(3)) else { throw RevolutClientError.invalidImport }
             let asset = Asset(currency: iso); asset.id = id(1)
@@ -155,6 +163,56 @@ enum RevolutSandboxSeed {
                 context.insert(goal)
                 context.insert(AssetAllocation(asset: asset, goal: goal, amount: iso == "EUR" ? amount : 0))
             }
+        }
+        if context.hasChanges { try context.save() }
+    }
+
+    /// Rehydrate only absent rows from the owner's independently registered synthetic source.
+    /// Validate every existing row before inserting anything in a private save context.
+    static func restore(_ source: RevolutOpeningInventory, currency: String, in displayContext: ModelContext) throws {
+        let context = ModelContext(displayContext.container)
+        context.autosaveEnabled = false
+        let assetID = id(1, currency: currency)
+        guard !displayContext.hasChanges, source.source == "sample", let expected = source.assignments,
+              try source.verify(assetID: assetID, currency: currency, assignments: expected) > 0,
+              let asset = try context.fetch(FetchDescriptor<Asset>()).first(where: { $0.id == assetID }),
+              asset.currency == currency, asset.isManualFiatCash, asset.revolutEnrollmentCurrency == nil
+        else { throw RevolutClientError.openingPending }
+        let ledger = CashFlowLedger(context: context)
+        guard ledger.supportsRevisions else { throw RevolutClientError.openingPending }
+        let claims = try ledger.read()
+        let goals = try context.fetch(FetchDescriptor<Goal>())
+        let names = [id(2, currency: currency): "Travel", id(3, currency: currency): "Emergency"]
+        let rows = asset.allocations ?? []
+        var seen = Set<UUID>()
+        for row in rows {
+            guard let goal = row.goal, seen.insert(goal.id).inserted, goal.currency == currency,
+                  goal.lifecycleStatus == .active, !claims.references(goalID: goal.id),
+                  try RevolutWireMoney.fromLegacy(row.amountValue, currency: currency).require(currency)
+                    == (try expected[goal.id.revolutKey]?.require(currency) ?? 0)
+            else { throw RevolutClientError.openingPending }
+        }
+        guard !claims.references(assetID: assetID) else { throw RevolutClientError.openingPending }
+        for (rawID, amount) in expected {
+            guard let goalID = UUID(uuidString: rawID), !claims.references(goalID: goalID) else {
+                throw RevolutClientError.openingPending
+            }
+            if seen.contains(goalID) { continue }
+            let matches = goals.filter { $0.id == goalID }
+            let goal: Goal
+            if matches.count == 1, let existing = matches.first, existing.currency == currency,
+               existing.lifecycleStatus == .active, existing.completionSnapshotData == nil, existing.revolutEnrollmentCurrency == nil {
+                goal = existing
+            } else if matches.isEmpty, let name = names[goalID] {
+                goal = Goal(name: name + " · " + currency, currency: currency, targetAmount: 1000,
+                            deadline: Calendar.current.date(byAdding: .year, value: 1, to: Date())!)
+                goal.id = goalID
+                context.insert(goal)
+            } else { throw RevolutClientError.openingPending }
+            let units = try amount.require(currency)
+            let value = NSDecimalNumber(decimal: Decimal(units) / 100).doubleValue
+            guard try RevolutWireMoney.fromLegacy(value, currency: currency) == amount else { throw RevolutClientError.invalidAmount }
+            context.insert(AssetAllocation(asset: asset, goal: goal, amount: value))
         }
         if context.hasChanges { try context.save() }
     }

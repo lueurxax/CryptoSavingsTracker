@@ -269,7 +269,7 @@ struct AddTransactionView: View {
     }
     
     private func saveTransaction() async {
-        let result = AddTransactionSaveCoordinator.save(
+        let result = await AddTransactionSaveCoordinator.save(
             asset: asset,
             amountText: amount,
             date: transactionDate,
@@ -321,7 +321,7 @@ enum AddTransactionSaveCoordinator {
         comment: String,
         autoAllocateGoalId: UUID?,
         service: TransactionMutationServiceProtocol
-    ) -> SaveResult {
+    ) async -> SaveResult {
         guard let depositAmount = parsedAmount(
             amountText,
             currency: asset.currency,
@@ -346,13 +346,15 @@ enum AddTransactionSaveCoordinator {
         #endif
 
         do {
-            _ = try service.createTransaction(
-                for: asset,
-                amount: depositAmount,
-                date: date,
-                comment: comment.isEmpty ? nil : comment,
-                autoAllocateGoalId: autoAllocateGoalId
-            )
+            try await PersistenceOperationTransaction.withMutationAdmission {
+                _ = try service.createTransaction(
+                    for: asset,
+                    amount: depositAmount,
+                    date: date,
+                    comment: comment.isEmpty ? nil : comment,
+                    autoAllocateGoalId: autoAllocateGoalId
+                )
+            }
             return SaveResult(shouldDismiss: true, error: nil)
         } catch {
             return SaveResult(

@@ -8,6 +8,7 @@ import ssl
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from cryptography import x509
@@ -104,6 +105,21 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(status, 200, result)
         return result
 
+    def test_tls_handshake_runs_with_a_deadline_in_the_request_worker(self):
+        observations = []
+        context = self.server.tls_context
+        wrap = context.wrap_socket
+        def record(connection, **options):
+            observations.append((threading.current_thread(), connection.gettimeout()))
+            return wrap(connection, **options)
+        with patch.object(context, "wrap_socket", side_effect=record):
+            self.paired("writer")
+        self.assertEqual(len(observations), 1)
+        worker, timeout = observations[0]
+        self.assertIsNot(worker, self.thread)
+        self.assertGreater(timeout, 0)
+        self.assertLessEqual(timeout, 5)
+
     def test_two_authenticated_clients_handoff_replay_and_revocation(self):
         writer, viewer = self.paired("writer"), self.paired("viewer")
         msg = {"op": "handoff", "targetDeviceID": viewer["deviceID"], "operationID": new_id(), "epoch": writer["epoch"]}
@@ -143,7 +159,10 @@ class HTTPTests(unittest.TestCase):
     def test_both_devices_read_gbp_drawdown_and_provider_key_failure_keeps_pairing(self):
         writer, viewer = self.paired("writer"), self.paired("viewer")
         self.post("/v1/command", {"op": "recover", "afterCursor": 0}, writer["token"])
-        asset, travel, emergency = new_id(), new_id(), new_id()
+        status, reserved = self.post("/v1/command", {"op": "reserveOpening", "currency": "GBP",
+            "epoch": writer["epoch"], "operationID": new_id()}, writer["token"])
+        self.assertEqual(status, 200, reserved)
+        asset, travel, emergency = reserved["assetID"], new_id(), new_id()
         base = {"assetID": asset, "currency": "GBP", "epoch": writer["epoch"]}
         def write(op, **kwargs):
             status, reply = self.post("/v1/command", dict(base, op=op, operationID=new_id(), **kwargs), writer["token"])
@@ -156,7 +175,7 @@ class HTTPTests(unittest.TestCase):
         consent = write("preview")
         choice = next(c for c in consent["choices"] if c["currency"] == "GBP")
         write("activate", attemptID=consent["attemptID"], choiceID=choice["choiceID"], goals={}, assignments={},
-              importComplete=True, hasCashFlowClaims=False)
+              openingRevision=1, hasCashFlowClaims=False)
         fresh = state(writer)
         versions = {k: fresh[k] for k in ("sessionGeneration", "bindingGeneration", "accessRevision", "splitRevision")}
         assignments = {g: {"currency": "GBP", "minor": n} for g, n in [(travel, "30000"), (emergency, "20000")]}

@@ -595,7 +595,7 @@ struct AssetRowView: View {
     private func retryFailedMutation() {
         Task { @MainActor in
             var retryState = mutationRetryState
-            _ = await retryState.retryAfterDismissal { action in
+            _ = await retryState.retryAdmittedAfterDismissal { action in
                 try executeMutation(action)
             }
             mutationRetryState = retryState
@@ -603,11 +603,11 @@ struct AssetRowView: View {
     }
 
     private func performMutation(_ action: MutationAction) {
-        var retryState = mutationRetryState
-        _ = retryState.perform(action) {
-            try executeMutation(action)
+        Task { @MainActor in
+            var retryState = mutationRetryState
+            _ = await retryState.performAdmitted(action) { try executeMutation(action) }
+            mutationRetryState = retryState
         }
-        mutationRetryState = retryState
     }
 
     private func executeMutation(_ action: MutationAction) throws {

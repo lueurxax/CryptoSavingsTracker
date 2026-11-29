@@ -65,6 +65,52 @@ final class RevolutSandboxClientTests: XCTestCase {
         XCTAssertThrowsError(try draft.addFree(to: goal, from: snapshot))
     }
 
+    func testMonthTrackingAllocatesOneIDPerTransitionAndRecoversAnInterruptedIntent() throws {
+        let asset = UUID(), goal = UUID()
+        var cache = RevolutReplica()
+        cache.confirmedCursor = 34
+        func command(_ active: Bool) -> RevolutCommand {
+            .trackMonth(assetID: asset, month: "2026-12", timeZone: "UTC", goals: active ? [goal] : [], epoch: 7)
+        }
+        var ids = Set<UUID>()
+        for active in [true, false, true] {
+            let submitted = try cache.enqueueAdmission(command(active))
+            cache = try JSONDecoder().decode(RevolutReplica.self, from: JSONEncoder().encode(cache))
+            let recovered = try cache.enqueueAdmission(command(active))
+            XCTAssertEqual(recovered.operationID, submitted.operationID)
+            XCTAssertEqual(recovered.payload, submitted.payload)
+            XCTAssertNil(try cache.precedingMonthTransition(for: command(active)))
+            XCTAssertEqual(try cache.precedingMonthTransition(for: command(!active))?.operationID, submitted.operationID)
+            XCTAssertThrowsError(try cache.enqueueAdmission(command(!active)))
+            XCTAssertTrue(ids.insert(submitted.operationID).inserted)
+            cache.queue.removeAll { $0.operationID == submitted.operationID }
+        }
+        XCTAssertEqual(cache.confirmedCursor, 34)
+    }
+
+    func testJournalAppliesContiguousPagesAcrossRestartAndRejectsPartialOrChangedReceipts() throws {
+        let one = UUID(), two = UUID(), three = UUID()
+        func page(_ entries: [(Int, UUID)], _ cursor: Int, _ through: Int, epoch: Int = 3) -> RevolutJournalPage {
+            .init(status: "recovered", epoch: epoch, cursor: cursor, throughCursor: through,
+                  hasMore: cursor < through, journal: entries.map { .init(cursor: $0.0, receiptID: $0.1) })
+        }
+        var cache = RevolutReplica()
+        let first = page([(1, one), (2, two)], 2, 3)
+        try cache.applyJournal(first, after: 0, through: nil, epoch: 3)
+        cache = try JSONDecoder().decode(RevolutReplica.self, from: JSONEncoder().encode(cache))
+        try cache.applyJournal(first, after: 0, through: 3, epoch: 3)
+        for invalid in [page([(3, one)], 3, 3), page([(3, three)], 3, 4),
+                        page([(4, three)], 3, 3), page([], 3, 3), page([], 2, 3),
+                        page([(3, three)], 3, 3, epoch: 4)] {
+            XCTAssertThrowsError(try cache.applyJournal(invalid, after: 2, through: 3, epoch: 3))
+            XCTAssertEqual(cache.confirmedCursor, 2)
+            XCTAssertEqual(cache.receipts.count, 2)
+        }
+        XCTAssertThrowsError(try cache.applyJournal(page([(1, one), (2, three)], 2, 3), after: 0, through: 3, epoch: 3))
+        try cache.applyJournal(page([(3, three)], 3, 3), after: 2, through: 3, epoch: 3)
+        XCTAssertEqual(cache.receipts, [one.revolutKey: 1, two.revolutKey: 2, three.revolutKey: 3])
+    }
+
     func testRestartDecryptsOneImmutablePendingRequestAndCursorBoundToDevice() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

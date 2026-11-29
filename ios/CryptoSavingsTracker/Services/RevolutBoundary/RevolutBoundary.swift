@@ -77,7 +77,9 @@ enum RevolutBoundary {
         guard ids.count == goals.count,
               opening.allSatisfy({ row in
                   guard row.amount.isFinite, row.amount >= 0, let goal = row.goal else { return false }
-                  return row.amount == 0 || ids.contains(goal.id)
+                  guard let minor = try? RevolutWireMoney.fromLegacy(row.amount, currency: asset.currency).require(asset.currency)
+                  else { return false }
+                  return minor == 0 || ids.contains(goal.id)
               }),
               Set(opening.compactMap { $0.goal?.id }).count == opening.count,
               Set(opening.map(\.id)).count == opening.count else { throw Error.invalidImport }
@@ -90,8 +92,9 @@ enum RevolutBoundary {
         guard ledger.supportsRevisions else { throw Error.invalidImport }
         let claims = try ledger.read()
         // Every persisted claim in this version can be amended or undone.
+        let sourceGoalIDs = ids.union(opening.compactMap { $0.goal?.id })
         guard !claims.references(assetID: asset.id),
-              ids.allSatisfy({ !claims.references(goalID: $0) }) else { throw Error.invalidImport }
+              sourceGoalIDs.allSatisfy({ !claims.references(goalID: $0) }) else { throw Error.invalidImport }
         restorePendingActivation(assetID: asset.id, goalIDs: ids)
     }
 

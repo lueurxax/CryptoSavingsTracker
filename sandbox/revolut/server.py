@@ -155,6 +155,16 @@ class Handler(BaseHTTPRequestHandler):
 class PilotServer(ThreadingHTTPServer):
     daemon_threads = True
 
+    def finish_request(self, request, client_address):
+        # ThreadingHTTPServer dispatches the raw accepted socket to this worker.
+        request.settimeout(5)
+        with self.tls_context.wrap_socket(request, server_side=True) as connection:
+            try:
+                super().finish_request(connection, client_address)
+            finally:
+                # The thread's outer shutdown now owns only a detached raw socket.
+                self.shutdown_request(connection)
+
     def handle_error(self, request, client_address):
         if self.diagnostics:
             print("rpc response_unavailable", file=sys.stderr, flush=True)
@@ -177,7 +187,7 @@ def make_server(store, host, port, diagnostics=False):
     server.diagnostics = diagnostics
     server.authority = Authority(store, FakeProvider(store=store, signing=FixtureSigning(store)))
     server.authority.retry_cleanup()
-    server.socket = tls.wrap_socket(server.socket, server_side=True)
+    server.tls_context = tls
     return server, pin
 
 
@@ -198,6 +208,9 @@ def main():
     revoke.add_argument("device_id")
     flag = sub.add_parser("feature")
     flag.add_argument("setting", choices=("on", "off"))
+    opening_file = sub.add_parser("install-opening", help="Register an independently frozen, complete manual source")
+    opening_file.add_argument("file", type=Path)
+    opening_file.add_argument("--expected-revision", type=int, required=True)
     balance = sub.add_parser("balance")
     balance.add_argument("currency", choices=("EUR", "GBP"))
     balance.add_argument("minor", type=int, help="Signed integer cents or pence for the fake holding")
@@ -213,6 +226,12 @@ def main():
         print(f"Sandbox URL https://{url_host}:{server.server_port}\nCertificate SHA-256 {pin}", flush=True)
         with server:
             server.serve_forever()
+    elif args.command == "install-opening":
+        from .ledger import ledger
+        from .opening import install
+        with store.transaction() as state:
+            revision = install(ledger(state), json.loads(args.file.read_text()), args.expected_revision)
+        print(f"Opening inventory revision {revision}")
     elif args.command == "pair-code":
         print(identity.invite(store, args.role), flush=True)
     elif args.command == "devices":

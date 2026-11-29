@@ -20,6 +20,7 @@ nonisolated struct RevolutReplica: Codable, Sendable {
     var lastRole: String?
     var lastEpoch: Int?
     var localDisconnections: [String: Int]?
+    var goalFirstEnrollmentAt: [String: TimeInterval]?
 
     func supersededHoldings(latest: UUID?, online: Set<UUID>) -> Set<UUID> {
         let privateData = assets.values.filter { $0.projection != nil || $0.staleBalance != nil }.map(\.assetID)
@@ -42,6 +43,49 @@ nonisolated struct RevolutReplica: Codable, Sendable {
         let item = RevolutQueuedCommand(operationID: id, op: command.op, assetID: command.assetID, payload: body)
         queue.append(item)
         return item
+    }
+
+    mutating func enqueueAdmission(_ command: RevolutCommand) throws -> RevolutQueuedCommand {
+        let intent = try RevolutMutationAdmission.intent(command)
+        for item in queue where item.op == command.op {
+            let cached = try JSONDecoder().decode(RevolutCommand.self, from: item.payload)
+            if try RevolutMutationAdmission.intent(cached) == intent { return item }
+            if command.op == "trackMonth", cached.assetID == command.assetID, cached.month == command.month,
+               cached.epoch == command.epoch { throw RevolutClientError.pending }
+        }
+        return try enqueue(command)
+    }
+
+    func precedingMonthTransition(for command: RevolutCommand) throws -> RevolutQueuedCommand? {
+        guard command.op == "trackMonth" else { return nil }
+        let desired = try RevolutMutationAdmission.intent(command)
+        for item in queue where item.op == "trackMonth" && item.assetID == command.assetID {
+            let cached = try JSONDecoder().decode(RevolutCommand.self, from: item.payload)
+            if cached.epoch == command.epoch, cached.month == command.month,
+               try RevolutMutationAdmission.intent(cached) != desired { return item }
+        }
+        return nil
+    }
+
+    mutating func applyJournal(_ page: RevolutJournalPage, after: Int, through: Int?, epoch: Int) throws {
+        guard page.status == "recovered", page.epoch == epoch,
+              after >= 0, after <= confirmedCursor, after <= page.cursor, page.cursor <= page.throughCursor,
+              through == nil || page.throughCursor == through,
+              page.hasMore == (page.cursor < page.throughCursor), !page.hasMore || page.cursor > after,
+              page.journal.count == page.cursor - after, page.journal.count <= 128 else {
+            throw RevolutClientError.invalidResponse
+        }
+        var additions: [String: Int] = [:]
+        for (offset, entry) in page.journal.enumerated() {
+            let id = entry.receiptID.revolutKey
+            guard entry.cursor == after + offset + 1, additions[id] == nil,
+                  receipts[id].map({ $0 == entry.cursor }) ?? (entry.cursor > confirmedCursor) else {
+                throw RevolutClientError.invalidResponse
+            }
+            additions[id] = entry.cursor
+        }
+        receipts.merge(additions) { original, _ in original }
+        confirmedCursor = max(confirmedCursor, page.cursor)
     }
 }
 

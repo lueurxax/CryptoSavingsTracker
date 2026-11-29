@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import math
 import secrets
 from uuid import uuid4
 
@@ -80,12 +81,41 @@ def feature_changed(state, now):
     """Call inside the owner-console flag transaction (after advancing flagRevision)."""
     db = state.get("revolut", {})
     for a in db.get("assets", {}).values():
-        erase_readings(a)
+        erase_readings(db, a)
         redact_preparations(db, a["assetID"])
         funding_fact(state, a, now)
 
 
-def erase_readings(a):
+def reference_tag(db, holding, balance):
+    data = "\0".join(("bank-reference", holding, balance["currency"], balance["minor"])).encode()
+    return hmac.new(bytes.fromhex(db["matchKey"]), data, hashlib.sha256).hexdigest()
+
+
+def ordering_floor(db, a):
+    floor = a.get("ordering")
+    holding = a.get("mapping", {}).get("key")
+    if not holding:
+        if floor and floor["holding"] == a.get("protectedMatch") and (a["holds"] or any(a["targets"].values())):
+            return floor
+        return None
+    if floor and floor["holding"] == holding:
+        return floor
+    # Upgrade an active ledger written before the ordering footprint existed.
+    last = a.get("lastSuccess")
+    if last:
+        floor = {"holding": holding, "at": last["observedAt"]}
+        if a.get("reference") is not None and a.get("referenceAmount"):
+            floor.update(reference=a["reference"], tag=reference_tag(db, holding, a["referenceAmount"]))
+        return floor
+    return None
+
+
+def erase_readings(db, a):
+    floor = ordering_floor(db, a)
+    if floor:
+        a["ordering"] = floor
+    else:
+        a.pop("ordering", None)
     for key in ("observation", "lastSuccess", "reference", "referenceAmount", "booked", "retryAt"):
         a.pop(key, None)
     a["snapshotRevision"] += 1
@@ -105,6 +135,7 @@ def redact_preparations(db, asset_id):
 
 
 def detach(state, db, a, phase, now):
+    erase_readings(db, a)
     mapping = a.pop("mapping", {})
     queue_cleanup(db, a["sessionGeneration"], a["assetID"], mapping.get("sessionID"))
     cleanup = db["cleanups"].get(str(a["sessionGeneration"]))
@@ -114,10 +145,12 @@ def detach(state, db, a, phase, now):
         cleanup["status"] = "pending"
     if (a["holds"] or any(a["targets"].values())) and mapping.get("key"):
         a["protectedMatch"] = mapping["key"]
+    if not a["holds"] and not any(a["targets"].values()):
+        a.pop("ordering", None)
+        a.pop("protectedMatch", None)
     a["phase"] = phase
     a["sessionOpen"] = phase == "detached" and a["sessionOpen"]
     a["accessRevision"] += 1
-    erase_readings(a)
     redact_preparations(db, a["assetID"])
     funding_fact(state, a, now)
 
@@ -139,6 +172,23 @@ def enrolled(db):
         goals.update(asset_goals(asset))
     return {"enrolledAssetIDs": sorted(db["assets"]),
             "enrolledGoalIDs": sorted(goals)}
+
+
+def first_enrollments(db):
+    def valid(when):
+        return type(when) in (int, float) and math.isfinite(when) and when >= 0
+    catalog = {goal: meta["enrolledAt"] for goal, meta in db["goals"].items()
+               if meta.get("enrolled") and valid(meta.get("enrolledAt"))}
+    dates, uncertain = catalog.copy(), set()
+    for asset in db["assets"].values():
+        history = asset.get("goalEnrollment", {})
+        for goal in asset_goals(asset):
+            when = history.get(goal, catalog.get(goal))
+            if valid(when):
+                dates[goal] = min(dates.get(goal, when), when)
+            else:
+                uncertain.add(goal)
+    return {goal: when for goal, when in dates.items() if goal not in uncertain}
 
 
 def describe(state, db, a, now):
@@ -205,11 +255,16 @@ def check_goals(db, asset_id, values, metadata, currency):
 
 
 def enroll(db, asset, goals, currency, now):
+    previously_enrolled = asset_goals(asset)
     for goal in goals:
         entry = db["goals"].setdefault(goal, {})
+        asset_dates = asset.setdefault("goalEnrollment", {})
+        # Today cannot establish the first date of a legacy obligation.
+        if not entry.get("enrolled") and goal not in previously_enrolled:
+            entry["enrolledAt"] = now
+        if goal not in asset_dates:
+            asset_dates[goal] = entry.get("enrolledAt")
         entry.update(currency=currency, enrolled=True)
-        entry.setdefault("enrolledAt", now)
-        asset.setdefault("goalEnrollment", {}).setdefault(goal, now)
 
 
 def session_ended(code):

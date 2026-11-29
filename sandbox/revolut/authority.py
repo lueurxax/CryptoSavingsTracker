@@ -12,34 +12,39 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .ledger import (add_event, authenticate, check_goals, current_asset, current_projection, describe, detach,
-                     enroll, enrolled, erase_readings, funding_fact, guard_record, hold_match, key_versions,
-                     ledger, make_asset, queue_cleanup, session_ended, writer)
+                     enroll, enrolled, erase_readings, first_enrollments, funding_fact, guard_record, hold_match, key_versions,
+                     ledger, make_asset, ordering_floor, queue_cleanup, reference_tag, session_ended, writer)
 from .money import CURRENCIES, DomainError, identifier, iso, money, project, split, tagged, units
 from .provider import ProviderError
+from . import opening
 
 SIX_HOURS = 6 * 60 * 60
 ATTEMPT_SECONDS = 600
+RECOVERY_PAGE_SIZE = 128
+RECOVERY_PAGE_BYTES = 2 * 1024 * 1024
 # Only the simulator uses this requested validity cap.
 SANDBOX_CONSENT_CAP_SECONDS = 90 * 86400
-MUTATIONS = {"preview", "renew", "activate", "save", "confirm", "disconnect", "unlink", "restore", "reselect",
+MUTATIONS = {"reserveOpening", "preview", "renew", "activate", "save", "confirm", "disconnect", "unlink", "restore", "reselect",
              "abandon", "lifecycle", "trackMonth", "closeMonth"}
 COMMON_FIELDS = {"op", "assetID", "currency", "epoch", "operationID", "psuHeaders"}
 FIELDS = {
-    "state": set(), "recover": {"afterCursor"}, "refresh": {"sessionGeneration"}, "cleanup": {"sessionGeneration"},
+    "state": set(), "recover": {"afterCursor", "throughCursor", "pageSize", "receiptsOnly"},
+    "refresh": {"sessionGeneration"}, "cleanup": {"sessionGeneration"},
+    "openingInventory": set(), "reserveOpening": set(),
     "preview": {"country"}, "renew": {"country", "sessionGeneration"},
-    "activate": {"attemptID", "choiceID", "goals", "assignments", "importComplete", "hasCashFlowClaims",
+    "activate": {"attemptID", "choiceID", "goals", "assignments", "openingRevision", "importComplete", "hasCashFlowClaims",
                  "sessionGeneration", "bindingGeneration"},
     "save": {"sessionGeneration", "bindingGeneration", "accessRevision", "splitRevision", "goals", "assignments",
              "allocateAllGoalID"}, "confirm": {"confirmationID", "saveOperationID"},
     "disconnect": {"sessionGeneration"}, "unlink": {"sessionGeneration"}, "abandon": {"attemptID"},
     "reselect": {"sessionGeneration", "accessRevision"}, "restore": {"sessionGeneration", "accessRevision"},
-    "lifecycle": {"action", "assetIDs", "goalIDs"}, "report": {"baseCurrency"},
+    "lifecycle": {"action", "assetIDs", "goalIDs", "openingEdit", "openingRevision"}, "report": {"baseCurrency"},
     "month": {"month"}, "monthProgress": {"month", "timeZone", "goalIDs"},
     "trackMonth": {"month", "timeZone", "goalIDs"}, "closeMonth": {"month", "timeZone", "goalIDs", "throughCursor"},
 }
 TERMINAL = {"finish", "autoComplete", "cancel", "delete", "retire", "archive", "settle", "legacyReview"}
 FINANCIAL = {"cashFlow", "claim", "exchange", "undo"}
-ORDINARY = {"allocation", "edit", "manualBalance", "currencyChange"}
+ORDINARY = {"allocation", "edit", "manualBalance", "currencyChange", "restoreOpening"}
 
 
 def safe_consent(session, country, institution, now):
@@ -106,8 +111,12 @@ class Authority:
             self._expire(s, ledger(s))
         if op not in FIELDS or set(m) - COMMON_FIELDS - FIELDS[op]:
             raise DomainError("unsupported_in_pilot")
+        if op == "openingInventory":
+            with self.store.transaction() as state:
+                writer(state, device_id, m)
+                return opening.read(ledger(state), m.get("assetID"))
         if op in {"state", "recover", "month", "monthProgress", "report"}:
-            if op == "recover":
+            if op == "recover" and not m.get("afterCursor"):
                 self.retry_cleanup()
             return self._read_state(device_id, m)
         if op == "refresh":
@@ -129,7 +138,7 @@ class Authority:
                 if record["status"] == "rejected":
                     raise DomainError(record["code"])
                 if record["status"] == "done":
-                    return self._replay(s, db, device_id, record)
+                    return self._replay(s, db, device_id, record, op_id)
                 if self.clock() < record["leaseExpires"]:
                     raise DomainError("operation_pending")
             maintenance = op in {"disconnect", "unlink", "abandon", "lifecycle", "closeMonth"}
@@ -150,7 +159,8 @@ class Authority:
             with self.store.transaction() as s:
                 db = ledger(s)
                 writer(s, device_id, m, enabled=not maintenance, recovery=op not in {"unlink", "abandon"})
-                handlers = {"confirm": self._confirm, "unlink": self._unlink,
+                handlers = {"reserveOpening": lambda state, db, device, msg: opening.reserve(db, msg),
+                            "confirm": self._confirm, "unlink": self._unlink,
                             "abandon": self._abandon, "lifecycle": self._lifecycle, "trackMonth": self._track_month,
                             "closeMonth": self._close_month}
                 reply = handlers[op](s, db, device_id, m)
@@ -192,8 +202,10 @@ class Authority:
                 and all(db["goals"].get(g, {}).get("revision", 0) == rev for g, rev in guards["goalRevisions"].items())
                 and self.clock() < rec["result"]["expiresAt"] and current_projection(s, a, self.clock()) is not None)
 
-    def _replay(self, s, db, device, rec):
+    def _replay(self, s, db, device, rec, op_id):
         reply = rec["result"]
+        if rec["op"] == "trackMonth" and reply["status"] == "tracked":
+            return dict(copy.deepcopy(reply), operationID=op_id)
         if reply["status"] == "prepared" and not self._prepared_valid(s, db, device, rec):
             return {"status": "invalidated", "saveOperationID": reply["saveOperationID"]}
         if reply["status"] == "preview":
@@ -219,7 +231,9 @@ class Authority:
                 progress = dict(m, throughCursor=len(db["journal"]))
                 summary = self._close_month(s, db, device, progress, freeze=False)
                 summary.pop("goalValues", None)
-                return dict(summary, status="progress")
+                if summary["status"] == "closed":
+                    summary["status"] = "progress"
+                return summary
             if m["op"] == "month":
                 if not key:
                     raise DomainError("invalid_id")
@@ -227,25 +241,12 @@ class Authority:
                 return copy.deepcopy(db["months"].get(key + "/" + m["month"], {
                     "status": "pending", "assetID": key, "month": m["month"]}))
             if m["op"] == "recover":
-                after = m.get("afterCursor", 0)
-                if type(after) is not int or not 0 <= after <= len(db["journal"]):
-                    raise DomainError("invalid_cursor")
-                if s.get("writer") == device and s.get("recoveryRequired") == device and after == 0 and key is None:
-                    s["recoveryRequired"] = None
-                journal = []
-                for event in db["journal"][after:]:
-                    if key is not None and key != event["assetID"]:
-                        continue
-                    entry = dict(event)
-                    a = db["assets"].get(event["assetID"])
-                    if a is None or not s.get("enabled") or not a.get("mapping") or a["mapping"]["expiresAt"] <= now:
-                        entry.pop("contributions", None)
-                    journal.append(entry)
-                return dict(status="recovered", cursor=len(db["journal"]), journal=journal, **enrolled(db))
+                return self._recover_page(s, db, device, key, m, now)
             role = "writer" if s.get("writer") == device else "viewer"
             result = dict(status="state", role=role, epoch=s["epoch"], flagRevision=s.get("flagRevision", 0), enabled=bool(s.get("enabled")),
                           recoveryRequired=s.get("recoveryRequired") == device, cursor=len(db["journal"]), **enrolled(db))
             result["latestAssetID"] = db.get("latestAsset")
+            result["goalFirstEnrollmentAt"] = first_enrollments(db)
             result["pairedDevices"] = [{"deviceID": d, "role": "writer" if s.get("writer") == d else "viewer"}
                                        for d in sorted(s["devices"])]
             result["pendingCleanups"] = [{"assetID": e["assetID"], "sessionGeneration": int(g)}
@@ -255,6 +256,48 @@ class Authority:
                 result["asset"] = describe(s, db, a, now)
             result["pendingOperationIDs"] = [k for k, r in db["ops"].items() if r["status"] == "pending" and r["device"] == device]
             return result
+
+    @staticmethod
+    def _recover_page(s, db, device, key, m, now):
+        head = len(db["journal"])
+        after, through = m.get("afterCursor", 0), m.get("throughCursor", head)
+        limit, compact = m.get("pageSize", RECOVERY_PAGE_SIZE), m.get("receiptsOnly", False)
+        if (type(after) is not int or type(through) is not int or not 0 <= after <= through <= head
+                or type(limit) is not int or not 1 <= limit <= RECOVERY_PAGE_SIZE or type(compact) is not bool):
+            raise DomainError("invalid_cursor")
+        cursor, used = after, 0
+        rows = []
+        for index in range(after, min(through, after + limit)):
+            event = db["journal"][index]
+            if key is None or key == event["assetID"]:
+                if compact:
+                    row = {k: event[k] for k in ("cursor", "receiptID")}
+                else:
+                    row = dict(event)
+                    asset = db["assets"].get(event["assetID"], {})
+                    if not s.get("enabled") or asset.get("mapping", {}).get("expiresAt", 0) <= now:
+                        row.pop("contributions", None)
+                size = len(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()) + 1
+                if size + used > RECOVERY_PAGE_BYTES:
+                    if cursor == after:
+                        raise DomainError("journal_entry_too_large")
+                    break
+                rows.append(row)
+                used += size
+            cursor = index + 1
+
+        if key is None and s.get("writer") == device and s.get("recoveryRequired") == device:
+            progress = s.get("writerRecoveryProgress", {})
+            if progress.get("epoch") != s["epoch"]:
+                progress = {"epoch": s["epoch"], "cursor": 0}
+            if after <= progress["cursor"]:
+                progress["cursor"] = max(progress["cursor"], cursor)
+                s["writerRecoveryProgress"] = progress
+                if progress["cursor"] == head:
+                    s["recoveryRequired"] = None
+                    s.pop("writerRecoveryProgress", None)
+        return dict(status="recovered", epoch=s["epoch"], cursor=cursor, throughCursor=through,
+                    hasMore=cursor < through, journal=rows)
 
     def _report(self, state, db, base):
         if not isinstance(base, str) or not re.fullmatch("[A-Z]{3}", base):
@@ -318,7 +361,7 @@ class Authority:
                     if a is None or a["sessionGeneration"] != m.get("sessionGeneration") or not a.get("mapping"):
                         raise DomainError("generation_conflict")
                     a["phase"] = "renewalPending"
-                    erase_readings(a)
+                    erase_readings(db, a)
                     funding_fact(s, a, self.clock())
                 elif a and a.get("mapping"):
                     raise DomainError("already_linked")
@@ -356,7 +399,7 @@ class Authority:
                 raise DomainError("invalid_consent")
             choices = []
             data = session["accounts"]
-            primary_count = Counter(a.get("primaryHash") for a in data)
+            primary_count = Counter(a["primaryHash"] for a in data if isinstance(a.get("primaryHash"), str))
             for account in data:
                 rows = self.provider.read(session["sessionID"], account["uid"], m.get("psuHeaders"))
                 codes = {r.get("currency") for r in rows if isinstance(r, dict)}
@@ -365,7 +408,8 @@ class Authority:
                 for code in sorted(c for c in codes if isinstance(c, str) and c in CURRENCIES):
                     item = evidence(rows, code, self.clock())
                     primary = account.get("primaryHash")
-                    item["eligible"] = item["eligible"] and bool(primary) and primary_count[primary] == 1
+                    item["eligible"] = (item["eligible"] and isinstance(primary, str)
+                                        and bool(primary.strip()) and primary_count[primary] == 1)
                     item.update(choiceID=str(uuid4()), uid=account["uid"], primary=primary, currency=code,
                                 label=account["label"])
                     choices.append(item)
@@ -446,6 +490,8 @@ class Authority:
         if not row["eligible"] or now >= row["observedAt"] + SIX_HOURS:
             raise DomainError("funding_unknown")
         identity = hold_match(db, att["institution"], row["primary"], currency)
+        if not identity:
+            raise DomainError("identity_mismatch")
         a = db["assets"].get(key)
         if a and a["currency"] != currency:
             raise DomainError("currency_mismatch")
@@ -461,8 +507,12 @@ class Authority:
         if (guard.get("terminal") or guard.get("claim") or m.get("hasCashFlowClaims") is True
                 or (a is None and m.get("hasCashFlowClaims") is not False)):
             raise DomainError("unresolved_claim")
-        if m.get("importComplete") is not True and not a:
-            raise DomainError("incomplete_import")
+        if not a:
+            if set(targets) != elected or any(v == 0 for v in targets.values()):
+                raise DomainError("incomplete_import")
+            if any(db["goals"].get(g, {}).get("claim") for g in elected):
+                raise DomainError("unresolved_claim")
+            opening.verify(db, key, currency, targets, m.get("openingRevision"))
         if guard.get("revision", 0) != att["guardRevision"]:
             raise DomainError("asset_conflict")
         if a:
@@ -471,6 +521,12 @@ class Authority:
             previous_key = a.get("mapping", {}).get("key") or a.get("protectedMatch")
             if previous_key != identity and (previous_key or a["holds"] or any(a["targets"].values())):
                 raise DomainError("identity_mismatch")
+            if previous_key == identity:
+                rejected = self._ordering_error(db, a, identity, row)
+                if rejected:
+                    raise DomainError(rejected)
+                if not ordering_floor(db, a) and row["observedAt"] < att["expiresAt"] - ATTEMPT_SECONDS:
+                    raise DomainError("superseded_read")
             if targets != a["targets"]:
                 raise DomainError("split_conflict")
             if a["holds"]:
@@ -479,21 +535,36 @@ class Authority:
         else:
             a = make_asset(key, currency)
             db["assets"][key] = a
-            a["targets"] = targets
             a["splitRevision"] = 1
         enroll(db, a, elected, currency, now)
+        a["targets"] = targets
+        erase_readings(db, a)
         a.update(sessionGeneration=att["generation"], bindingGeneration=a["bindingGeneration"] + 1,
                  accessRevision=a["accessRevision"] + 1, sessionOpen=True, phase="active",
                  mapping={"sessionID": att["sessionID"], "uid": row["uid"], "key": identity,
                           "country": att["country"], "institution": att["institution"], "expiresAt": att["consentExpiry"]})
         a.pop("protectedMatch", None)
-        erase_readings(a)
         self._accept_evidence(s, a, row)
         db["latestAsset"] = key
         att["phase"] = "used"
         att.pop("choices", None)
         att.pop("sessionID", None)
         return add_event(db, a, "activated" if a["bindingGeneration"] == 1 else "rebound", m["operationID"], now)
+
+    @staticmethod
+    def _ordering_error(db, a, holding, row):
+        floor = ordering_floor(db, a)
+        if not row.get("eligible") or not floor or floor["holding"] != holding:
+            return None
+        if row["observedAt"] < floor["at"]:
+            return "superseded_read"
+        ref = row.get("reference")
+        if ref is not None and floor.get("reference") is not None:
+            if ref < floor["reference"]:
+                return "superseded_read"
+            if ref == floor["reference"] and reference_tag(db, holding, row["balance"]) != floor["tag"]:
+                return "funding_unknown"
+        return None
 
     def _accept_evidence(self, s, a, row):
         now = self.clock()
@@ -502,9 +573,14 @@ class Authority:
             obs = {"balance": row["balance"], "observedAt": row["observedAt"],
                    "expiresAt": min(row["observedAt"] + SIX_HOURS, a["mapping"]["expiresAt"]),
                    "flagRevision": s.get("flagRevision", 0)}
-            a.update(observation=obs, lastSuccess=obs, phase="active")
+            db, holding = ledger(s), a["mapping"]["key"]
+            floor = ordering_floor(db, a)
+            if not floor or floor["holding"] != holding:
+                floor = {"holding": holding}
+            floor["at"] = row["observedAt"]
             if row.get("reference") is not None:
-                a.update(reference=row["reference"], referenceAmount=row["balance"])
+                floor.update(reference=row["reference"], tag=reference_tag(db, holding, row["balance"]))
+            a.update(ordering=floor, observation=obs, lastSuccess=obs, phase="active")
         else:
             a.pop("observation", None)
             a["phase"] = "unknown"
@@ -515,7 +591,8 @@ class Authority:
             raise DomainError("pilot_disabled")
         if type(m.get("sessionGeneration")) is not int or m["sessionGeneration"] != a["sessionGeneration"]:
             raise DomainError("generation_conflict")
-        if not a.get("mapping") or (a["phase"] in ("renewalPending", "accountDenied") and a["phase"] != restoring):
+        if (not a.get("mapping", {}).get("key")
+                or (a["phase"] in ("renewalPending", "accountDenied") and a["phase"] != restoring)):
             raise DomainError("funding_unknown")
         if self.clock() < a.get("retryAt", 0):
             raise DomainError("provider_cooldown")
@@ -551,7 +628,7 @@ class Authority:
         if error == "ASPSP_ACCOUNT_NOT_ACCESSIBLE":
             a["accessRevision"] += 1
             a["phase"] = "accountDenied"
-            erase_readings(a)
+            erase_readings(db, a)
             funding_fact(s, a, self.clock())
             return "account_denied"
         if ticket["ticket"] != a["issued"] or ticket["ticket"] <= a["accepted"]:
@@ -565,14 +642,11 @@ class Authority:
             a["phase"] = "stale"
             funding_fact(s, a, self.clock())
             return error
-        last = a.get("lastSuccess")
-        if row.get("eligible") and last and row["observedAt"] < last["observedAt"]:
+        rejected = self._ordering_error(db, a, a["mapping"]["key"], row)
+        if rejected == "superseded_read":
             return "superseded_read"
-        if row.get("eligible") and row.get("reference") is not None and a.get("reference") is not None:
-            if row["reference"] < a["reference"]:
-                return "superseded_read"
-            if row["reference"] == a["reference"] and row["balance"] != a["referenceAmount"]:
-                row = {"eligible": False}
+        if rejected:
+            row = {"eligible": False}
         self._accept_evidence(s, a, row)
         return None if current_projection(s, a, self.clock()) is not None else "funding_unknown"
 
@@ -681,9 +755,9 @@ class Authority:
         differences = {g: int(after["funded"].get(g, {"minor": "0"})["minor"])
                        - int(before["funded"].get(g, {"minor": "0"})["minor"])
                        for g in set(targets) | set(a["targets"])}
+        enroll(db, a, elected, currency, now)
         a["targets"] = targets
         a["splitRevision"] += 1
-        enroll(db, a, elected, currency, now)
         funding_fact(s, a, now)
         return add_event(db, a, "split", op_id, now, differences)
 
@@ -859,7 +933,7 @@ class Authority:
                 # Another ordinary refresh cannot bypass the explicit consent/identity recheck.
                 a = db["assets"][key]
                 a["phase"] = phase
-                erase_readings(a)
+                erase_readings(db, a)
                 funding_fact(s, a, self.clock())
         raise DomainError(outcome)
 
@@ -872,6 +946,18 @@ class Authority:
             raise DomainError("invalid_selection")
         if any(a in db["assets"] for a in assets) or goals.intersection(enrolled(db)["enrolledGoalIDs"]):
             raise DomainError("unsupported_in_pilot")
+        if action == "restoreOpening":
+            if len(assets) != 1 or m.get("openingEdit") is not None:
+                raise DomainError("invalid_selection")
+            key = next(iter(assets))
+            source = opening.read(db, key)
+            guard = guard_record(db, key)
+            if (source["status"] != "inventory" or source["source"] != "sample" or guard.get("claim")
+                    or guard.get("terminal") or source["hasCashFlowClaims"]
+                    or source["openingRevision"] != m.get("openingRevision")):
+                raise DomainError("incomplete_import")
+        else:
+            opening.mutation(db, assets, goals, action, m.get("openingEdit"), TERMINAL, FINANCIAL)
         for key in assets:
             guard = db["guards"].setdefault(key, {})
             guard["revision"] = guard.get("revision", 0) + 1
@@ -884,6 +970,8 @@ class Authority:
             g["revision"] = g.get("revision", 0) + 1
             if action in TERMINAL:
                 g["terminal"] = True
+            if action in FINANCIAL:
+                g["claim"] = True
         return {"status": "admitted", "operationID": m["operationID"], "receiptID": str(uuid4())}
 
     @staticmethod
@@ -914,13 +1002,17 @@ class Authority:
         if history and history[0]["timeZone"] != m["timeZone"]:
             raise DomainError("time_zone_conflict")
         history.append({"at": self.clock(), "timeZone": m["timeZone"], "goalIDs": sorted(goals)})
-        return {"status": "tracked", "assetID": a["assetID"], "month": m["month"], "goalIDs": sorted(goals)}
+        return {"status": "tracked", "operationID": m["operationID"], "assetID": a["assetID"],
+                "month": m["month"], "goalIDs": sorted(goals)}
 
     def _close_month(self, s, db, device, m, *, freeze=True):
         a = current_asset(db, m.get("assetID"))
         key = a["assetID"] + "/" + str(m.get("month"))
         if key in db["months"]:
             return db["months"][key].copy()
+        history = db["tracked"].get(key, [])
+        if history and history[0]["timeZone"] != m.get("timeZone"):
+            raise DomainError("time_zone_conflict")
         start, end = self._period(m.get("month"), m.get("timeZone"))
         now = self.clock()
         if now < start:
@@ -936,11 +1028,14 @@ class Authority:
         base = {"month": m["month"], "assetID": a["assetID"], "currency": a["currency"]}
         if events and events[-1]["cursor"] > covered:
             return dict(status="pending", **base)
-        tracked = [h for h in db["tracked"].get(key, []) if before(h["at"])]
-        if tracked and tracked[0]["timeZone"] != m.get("timeZone"):
-            raise DomainError("time_zone_conflict")
-        goals = set(tracked[-1]["goalIDs"]) if tracked else uuid_list(m.get("goalIDs"))
-        goals = {g for g in goals if g in a.get("goalEnrollment", {}) and before(a["goalEnrollment"][g])}
+        tracked = [h for h in history if before(h["at"])]
+        if not tracked:
+            return dict(status="pending", **base)
+        goals = set(tracked[-1]["goalIDs"])
+        enrolled_at = a.get("goalEnrollment", {})
+        if any(type(enrolled_at.get(goal)) not in (int, float) for goal in goals):
+            return dict(status="pending", **base)
+        goals = {g for g in goals if before(enrolled_at[g])}
         totals = {g: 0 for g in goals}
         for event in events:
             if start <= event["at"]:

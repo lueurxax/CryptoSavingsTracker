@@ -19,7 +19,7 @@ enum RevolutMutationAdmission {
 
     @TaskLocal private static var current: Pass?
 
-    static func intent(_ command: RevolutCommand) throws -> Data {
+    nonisolated static func intent(_ command: RevolutCommand) throws -> Data {
         var intent = command
         intent.operationID = nil
         return try RevolutTransport.encode(intent)

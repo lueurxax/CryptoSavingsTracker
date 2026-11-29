@@ -808,13 +808,11 @@ private struct ActiveGoalDetailContent: View {
     }
 
     private func performAssetMutation(_ action: AssetMutationAction) {
-        var retryState = assetMutationRetryState
-        let didSucceed = retryState.perform(action) {
-            try executeAssetMutation(action)
-        }
-        assetMutationRetryState = retryState
-        if didSucceed {
-            removeExpandedAssetIDs(action.assetIDs)
+        Task { @MainActor in
+            var retryState = assetMutationRetryState
+            let didSucceed = await retryState.performAdmitted(action) { try executeAssetMutation(action) }
+            assetMutationRetryState = retryState
+            if didSucceed { removeExpandedAssetIDs(action.assetIDs) }
         }
     }
 
@@ -822,7 +820,7 @@ private struct ActiveGoalDetailContent: View {
         Task { @MainActor in
             var retryState = assetMutationRetryState
             let action = retryState.action
-            let didSucceed = await retryState.retryAfterDismissal { action in
+            let didSucceed = await retryState.retryAdmittedAfterDismissal { action in
                 try executeAssetMutation(action)
             }
             assetMutationRetryState = retryState

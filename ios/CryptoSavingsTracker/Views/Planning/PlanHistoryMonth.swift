@@ -48,7 +48,7 @@ struct PlanHistoryMonth: Identifiable {
         let unresolvedBankGoals: Set<UUID>
         #endif
 
-        init?(completion: CompletedExecution?) {
+        init?(completion: CompletedExecution?, confirmedFirstEnrollment: [String: TimeInterval]? = nil) {
             guard let completion, let goalData = completion.goalSnapshotsData,
                   let goals = try? JSONDecoder().decode([ExecutionGoalSnapshot].self, from: goalData),
                   !goals.isEmpty else { return nil }
@@ -68,9 +68,11 @@ struct PlanHistoryMonth: Identifiable {
                 row.goalID.map { ($0, row) }
             }, uniquingKeysWith: { first, _ in first })
             self.bankReferences = bankReferences
-            let scope = RevolutPresentationScope.current(refs)
+            var scope = RevolutPresentationScope.current(refs)
+            if let confirmedFirstEnrollment { scope.firstEnrollment = confirmedFirstEnrollment }
+            let period = RevolutClosedPeriod(month: completion.monthLabel, completedAt: completion.completedAt, markers: refs)
             let unresolved = Set(goals.filter {
-                bankReferences[$0.goalId] == nil && scope.mayIncludeBank(goalID: $0.goalId, currency: $0.currency)
+                bankReferences[$0.goalId] == nil && scope.mayIncludeBank(goalID: $0.goalId, currency: $0.currency, in: period)
             }.map(\.goalId))
             unresolvedBankGoals = unresolved
             let ordinaryGoals = self.goals.filter {

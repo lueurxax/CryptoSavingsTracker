@@ -34,6 +34,27 @@ python -m sandbox.revolut.server --state-dir "$pilot_state" balance GBP 45000
 
 Use `balance GBP 45000 --basis CLBD` or `omit-balance GBP` to exercise unknown current funding. The provider's booked amount is display-only. Confirmed assignments survive both cases.
 
+## Verify the opening allocation set
+
+A first link requires the current revision of a complete owner inventory for that asset. **Settings → Revolut Sandbox → Load sample EUR and GBP goals** installs the synthetic source. On the writer, the same action can restore missing sample rows from the owner inventory. For example, an EUR copy containing only €300 for Travel stays manual while Emergency's €200 is missing. Restore the sample, then confirm the holding. Both clients show €500 assigned and €150 free. Existing conflicting amounts and outstanding claims keep the opening pending.
+
+Creating a manual EUR or GBP asset on the paired writer reserves a fresh asset UUID and a known empty opening at the service. Before linking, an ordinary **Manage Allocations → Save** advances that inventory when the entire previous split matches. A different writer must recover, fetch the current inventory and match every assignment. A partial delivery, a conflicting edit or an unclassified mutation leaves cutover pending.
+
+For a separately imported sandbox asset, the owner can register an independently frozen source from the installation that owns the complete manual graph. Freeze edits while collecting the full assignment set and all cash-flow claim IDs affecting the asset and its goals. Restore the corresponding ordinary records on the writer. Use the full source's existing asset and goal UUIDs, native minor units and an explicit claim list. An incomplete or unavailable source must stay pending. The owner console accepts the following shape.
+
+```json
+{"assetID":"00000000-0000-4000-8000-000000000001","currency":"EUR",
+ "assignments":{"00000000-0000-4000-8000-000000000002":{"currency":"EUR","minor":"30000"},
+                "00000000-0000-4000-8000-000000000003":{"currency":"EUR","minor":"20000"}},
+ "cashFlowClaimIDs":[]}
+```
+
+```sh
+python -m sandbox.revolut.server --state-dir "$pilot_state" install-opening complete-opening.json --expected-revision 0
+```
+
+Revision zero registers a previously unknown asset. Replacing a source requires its current revision. The console prints the new revision. An outstanding claim recorded by the owner service continues to block cutover.
+
 ## Recovery and rollback
 
 To hand over the writer role, use **Transfer writer role** on the current writer. If the writer is lost, the owner can run `devices`, then `recover-writer <paired-device-uuid>` in the local console. Use **Recover requests and journal** on the replacement device. Use `revoke-device <uuid>` to retire an installation. For service-wide rollback use `feature off`. The owner ledger preserves receipts, assignments and holds through disable and restart. After `feature on`, obtain a fresh observation before using funded amounts.

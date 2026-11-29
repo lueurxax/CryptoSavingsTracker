@@ -58,6 +58,28 @@ struct PersistenceMutationRetryPresentationState<Action> {
         return didSucceed
     }
 
+    @MainActor
+    @discardableResult
+    mutating func performAdmitted(_ action: Action, operation: () throws -> Void) async -> Bool {
+        let outcome: Result<Void, Error>
+        do {
+            try await PersistenceOperationTransaction.withMutationAdmission(operation)
+            outcome = .success(())
+        } catch {
+            outcome = .failure(error)
+        }
+        return perform(action, operation: outcome.get)
+    }
+
+    @MainActor
+    @discardableResult
+    mutating func retryAdmittedAfterDismissal(operation: (Action) throws -> Void) async -> Bool {
+        guard let action else { return true }
+        isPresented = false
+        await Task.yield()
+        return await performAdmitted(action) { try operation(action) }
+    }
+
     /// Records SwiftUI's presentation dismissal without discarding the retry
     /// action. Only explicit cancellation or successful persistence clears it.
     mutating func presentationDismissed() {

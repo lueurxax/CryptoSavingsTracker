@@ -524,13 +524,8 @@ final class ExecutionTrackingService {
             throw ExecutionError.invalidState
         }
         #if REVOLUT_SANDBOX
-        // Historical membership comes exclusively from the frozen period's markers.
-        let rows = try RevolutBoundary.markers(in: modelContext).filter { $0.monthLabel == record.monthLabel }
-        for (assetID, markers) in Dictionary(grouping: rows, by: \.assetID) {
-            let currencies = Set(markers.map(\.currency))
-            guard currencies.count == 1, let currency = currencies.first else { throw RevolutBoundary.Error.incompleteHistory }
-            try RevolutSandboxClient.shared.requireFrozenMonth(assetID: assetID, month: record.monthLabel, currency: currency)
-        }
+        let history = try RevolutClosedPeriodUndo(record: record, markers: RevolutBoundary.markers(in: modelContext))
+        try RevolutSandboxClient.shared.requireClosedPeriodUndo(history)
         #endif
         let goalIDs = Set(try canonicalActiveGoalIDs(from: record.goalIds))
         let plans = try fetchPlans(

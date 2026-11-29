@@ -6,12 +6,12 @@ import Testing
 @MainActor
 struct AddTransactionViewSaveFailureTests {
     @Test("save failure keeps the sheet open and exposes retryable error")
-    func saveFailureDoesNotDismissAndKeepsDraftValues() {
+    func saveFailureDoesNotDismissAndKeepsDraftValues() async {
         let asset = Asset(currency: "USD")
         let service = FailingTransactionMutationService()
         let transactionDate = Date(timeIntervalSince1970: 1_776_014_400)
 
-        let result = AddTransactionSaveCoordinator.save(
+        let result = await AddTransactionSaveCoordinator.save(
             asset: asset,
             amountText: "125.50",
             date: transactionDate,
@@ -31,11 +31,11 @@ struct AddTransactionViewSaveFailureTests {
     }
 
     @Test("localized crypto amount is parsed before transaction persistence")
-    func localizedCryptoAmountReachesMutationService() {
+    func localizedCryptoAmountReachesMutationService() async {
         let asset = Asset(currency: "BTC")
         let service = RecordingTransactionMutationService()
 
-        let result = AddTransactionSaveCoordinator.save(
+        let result = await AddTransactionSaveCoordinator.save(
             asset: asset,
             amountText: "1,12345678",
             locale: Locale(identifier: "de_DE"),
@@ -51,8 +51,8 @@ struct AddTransactionViewSaveFailureTests {
     }
 
     @Test("clean-context validation keeps its actionable save-or-discard guidance")
-    func validationFailurePreservesMutationGuidance() {
-        let result = AddTransactionSaveCoordinator.save(
+    func validationFailurePreservesMutationGuidance() async {
+        let result = await AddTransactionSaveCoordinator.save(
             asset: Asset(currency: "USD"),
             amountText: "25",
             date: Date(timeIntervalSince1970: 1_776_014_400),
