@@ -226,25 +226,69 @@ def verify_consent(issued, current, now, requested_expiry):
         raise ProbeError("consent_scope_unverified")
 
 
-def selected_account(issued, current, currency):
+def account_label(account, currency):
+    account_id = account.get("account_id")
+    details = []
+    if isinstance(account_id, dict):
+        other = account_id.get("other")
+        number = account_id.get("iban") or (other.get("identification") if isinstance(other, dict) else None)
+        if isinstance(number, str):
+            suffix = "".join(number.split())[-4:]
+            if re.fullmatch(r"[A-Za-z0-9]{4}", suffix):
+                details.append(f"•••• {suffix}")
+    product = account.get("product")
+    if isinstance(product, str):
+        product = "".join(char for char in product if char.isprintable()).strip()[:40]
+        if product:
+            details.append(product)
+    details.append(f"{currency} (multi-currency)" if account["currency"] == "XXX" else currency)
+    return " / ".join(details)
+
+
+def selected_account(issued, current, currency, choose_account):
     accounts = issued.get("accounts")
-    if not isinstance(accounts, list) or len(accounts) != 1 or not isinstance(accounts[0], dict):
-        raise ProbeError("link_one_account_in_control_panel")
-    account = accounts[0]
-    uid = identifier(account.get("uid"), "account_identifier_unverified")
-    match = account.get("identification_hash")
-    if not isinstance(match, str) or not match:
-        raise ProbeError("account_identity_unverified")
-    if account.get("currency") not in (currency, "XXX"):
-        raise ProbeError("account_currency_mismatch")
-    if account.get("usage") != "PRIV" or account.get("cash_account_type") != "CACC":
-        raise ProbeError("personal_current_account_unverified")
+    if not isinstance(accounts, list) or any(not isinstance(account, dict) for account in accounts):
+        raise ProbeError("invalid_consent_account_list")
+    if not accounts:
+        raise ProbeError("no_accounts_returned_for_consent")
+    authorized_uids = current.get("accounts")
     aliases = current.get("accounts_data")
-    if (current.get("accounts") != [uid] or not isinstance(aliases, list) or len(aliases) != 1
-            or not isinstance(aliases[0], dict) or aliases[0].get("uid") != uid
-            or aliases[0].get("identification_hash") != match):
+    if (not isinstance(authorized_uids, list) or not isinstance(aliases, list)
+            or any(not isinstance(alias, dict) for alias in aliases)):
         raise ProbeError("account_identity_unverified")
-    return uid, account
+
+    candidates = []
+    for account in accounts:
+        if (account.get("currency") not in (currency, "XXX") or account.get("usage") != "PRIV"
+                or account.get("cash_account_type") != "CACC" or account.get("uid") is None):
+            continue
+        uid = identifier(account["uid"], "account_identifier_unverified")
+        primary_hash = account.get("identification_hash")
+        current_hashes = [alias.get("identification_hash") for alias in aliases if alias.get("uid") == uid]
+        if (not isinstance(primary_hash, str) or not primary_hash or authorized_uids.count(uid) != 1
+                or current_hashes != [primary_hash]
+                or sum(alias.get("identification_hash") == primary_hash for alias in aliases) != 1
+                or sum(row.get("uid") == uid for row in accounts) != 1
+                or sum(row.get("identification_hash") == primary_hash for row in accounts) != 1):
+            raise ProbeError("account_identity_unverified")
+        candidates.append((uid, account))
+
+    if not candidates:
+        raise ProbeError("no_eligible_current_account_for_currency")
+    if choose_account is None:
+        if len(candidates) != 1:
+            raise ProbeError("account_selection_required")
+        return candidates[0]
+
+    labels = [account_label(account, currency) for _, account in candidates]
+    if len(set(labels)) != len(labels):
+        raise ProbeError("account_choices_indistinguishable")
+    selected = choose_account(labels)
+    if selected is None:
+        raise ProbeError("account_selection_cancelled")
+    if type(selected) is not int or not 0 <= selected < len(candidates):
+        raise ProbeError("account_selection_invalid")
+    return candidates[selected]
 
 
 def signed_minor(value):
@@ -290,7 +334,8 @@ def close_session(client, path):
         return False
 
 
-def qualify(client, *, app_id, currency, open_browser, read_callback, now, new_state, reference_amount=None):
+def qualify(client, *, app_id, currency, open_browser, read_callback, now, new_state, reference_amount=None,
+            choose_account=None):
     bank = discover(client, app_id)
     state = new_state()
     duration = min(86_400, bank["maximum_consent_validity"]) - 5
@@ -317,7 +362,9 @@ def qualify(client, *, app_id, currency, open_browser, read_callback, now, new_s
     try:
         current = client.request("GET", path)
         verify_consent(issued, current, now(), expiry)
-        uid, account = selected_account(issued, current, currency)
+        uid, account = selected_account(issued, current, currency, choose_account)
+        if choose_account is not None:
+            verify_consent(issued, current, now(), expiry)
         # This one-off fetch uses the provider's background route. We do not
         # invent browser fingerprint, IP, or other PSU headers in the CLI.
         observation, minor = inspect_balance(client.request("GET", f"/accounts/{uid}/balances"), currency)
@@ -352,6 +399,20 @@ def terminal_callback():
     print("Approve balance access in Revolut. On the Mac, copy the full localhost return URL "
           "from the browser even if no page loads.", file=sys.stderr)
     return hidden_input("Return URL (input hidden): ")
+
+
+def terminal_account(labels):
+    print("Choose your Revolut account in this Terminal:", file=sys.stderr)
+    choices = {}
+    for index, label in enumerate(labels, start=1):
+        print(f"  {index}. {label}", file=sys.stderr)
+        choices[str(index)] = index - 1
+    selected = hidden_input("Account number from the list (blank to cancel): ").strip()
+    if not selected:
+        return None
+    if selected not in choices:
+        raise ProbeError("account_selection_invalid")
+    return choices[selected]
 
 
 def hidden_input(prompt):
@@ -389,6 +450,7 @@ def main():
             client, app_id=app_id, currency=args.currency, open_browser=webbrowser.open,
             read_callback=terminal_callback, now=lambda: datetime.now(timezone.utc),
             new_state=lambda: secrets.token_urlsafe(32),
+            choose_account=terminal_account,
             reference_amount=(lambda: hidden_input(reference)) if args.compare else None,
         )
         print(json.dumps(summary, sort_keys=True))

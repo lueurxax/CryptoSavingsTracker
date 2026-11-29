@@ -1,6 +1,7 @@
 import base64
 from datetime import datetime, timezone
 from http.client import IncompleteRead
+from io import StringIO
 import json
 from pathlib import Path
 import tempfile
@@ -17,6 +18,7 @@ from scripts import revolut_live_check as check
 APP_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 SESSION_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 ACCOUNT_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+SECOND_ACCOUNT_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
 NOW = datetime(2026, 11, 29, 10, tzinfo=timezone.utc)
 EXPIRY = "2026-11-29T10:59:55+00:00"
 BANK = {"name": "Revolut", "country": "CY"}
@@ -44,6 +46,12 @@ class FakeAPI:
         self.read = {"balances": [amount("EUR", "900"), amount("GBP", "652.37")]}
         self.cleanup = {"message": "OK"}
 
+    def add_account(self, uid, **fields):
+        account = dict(ACCOUNT, uid=uid, identification_hash=f"hash-{uid}", **fields)
+        self.session["accounts"].append(account)
+        self.status["accounts"].insert(0, uid)
+        self.status["accounts_data"].insert(0, {"uid": uid, "identification_hash": account["identification_hash"]})
+
     def request(self, method, path, data=None):
         self.calls.append((method, path, data))
         if path == "/application":
@@ -60,7 +68,7 @@ class FakeAPI:
             return self.cleanup
         if path == f"/sessions/{SESSION_ID}":
             return self.status
-        if path == f"/accounts/{ACCOUNT_ID}/balances":
+        if path in [f"/accounts/{uid}/balances" for uid in self.status["accounts"]]:
             return self.read
         raise AssertionError(f"Unexpected endpoint: {method} {path}")
 
@@ -70,16 +78,64 @@ class QualificationTests(unittest.TestCase):
         self.api = FakeAPI()
         self.browser = []
 
-    def run_check(self, currency="GBP", callback=None, reference_amount=None):
+    def run_check(self, currency="GBP", callback=None, reference_amount=None, **options):
         return check.qualify(
             self.api, app_id=APP_ID, currency=currency, now=lambda: NOW,
             open_browser=lambda url: self.browser.append(url) or True,
             read_callback=callback or (lambda: check.REDIRECT_URL + "?code=secret-code&state=nonce"),
-            new_state=lambda: "nonce", reference_amount=reference_amount,
+            new_state=lambda: "nonce", reference_amount=reference_amount, **options,
         )
 
     def assert_not_read(self):
         self.assertFalse(any(path.endswith("/balances") for _, path, _ in self.api.calls))
+
+    def test_owner_can_select_one_of_multiple_accounts_by_masked_identifier(self):
+        self.api.session["accounts"][0]["account_id"] = {"iban": "CY00123400001111"}
+        self.api.add_account(SECOND_ACCOUNT_ID, account_id={"other": {"identification": "LOCAL00002222"}})
+        self.api.add_account("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", currency="GBP")
+        menu = StringIO()
+        with patch.object(check.sys, "stderr", menu), patch.object(check, "hidden_input", return_value="2"):
+            summary = self.run_check(currency="EUR", choose_account=check.terminal_account)
+        self.assertIn("1111", menu.getvalue())
+        self.assertIn("2222", menu.getvalue())
+        self.assertNotIn("CY00123400001111", menu.getvalue())
+        self.assertNotIn("LOCAL00002222", menu.getvalue())
+        self.assertEqual([path for _, path, _ in self.api.calls if path.endswith("/balances")],
+                         [f"/accounts/{SECOND_ACCOUNT_ID}/balances"])
+        self.assertEqual(summary["available_balance"], "observed")
+        self.assertNotIn("2222", json.dumps(summary))
+        self.assertEqual(self.api.calls[-1][0], "DELETE")
+
+    def test_cancelling_account_choice_closes_without_reading(self):
+        with self.assertRaisesRegex(check.ProbeError, "account_selection_cancelled") as failure:
+            self.run_check(choose_account=lambda labels: None)
+        self.assert_not_read()
+        self.assertFalse(failure.exception.cleanup_unconfirmed)
+        self.assertEqual(self.api.calls[-1][0], "DELETE")
+
+    def test_multiple_valid_accounts_with_the_same_label_remain_unverified(self):
+        self.api.add_account(SECOND_ACCOUNT_ID)
+        with self.assertRaisesRegex(check.ProbeError, "account_choices_indistinguishable"):
+            self.run_check(choose_account=lambda labels: 0)
+        self.assert_not_read()
+        self.assertEqual(self.api.calls[-1][0], "DELETE")
+
+    def test_duplicate_primary_identity_in_current_session_blocks_the_read(self):
+        self.api.status["accounts_data"].append(
+            {"uid": SECOND_ACCOUNT_ID, "identification_hash": ACCOUNT["identification_hash"]}
+        )
+        self.api.status["accounts"].append(SECOND_ACCOUNT_ID)
+        with self.assertRaisesRegex(check.ProbeError, "account_identity_unverified"):
+            self.run_check(choose_account=lambda labels: 0)
+        self.assert_not_read()
+        self.assertEqual(self.api.calls[-1][0], "DELETE")
+
+    def test_empty_exchange_account_list_is_reported_separately(self):
+        self.api.session["accounts"] = []
+        with self.assertRaisesRegex(check.ProbeError, "no_accounts_returned_for_consent"):
+            self.run_check()
+        self.assert_not_read()
+        self.assertEqual(self.api.calls[-1][0], "DELETE")
 
     def test_observes_only_selected_holding_and_closes_the_probe_session(self):
         summary = self.run_check()

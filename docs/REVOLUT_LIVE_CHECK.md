@@ -27,7 +27,11 @@ Proceed when the JSON shows `environment` as `PRODUCTION` and `personal_account_
 python scripts/revolut_live_check.py check --key-file "$owner_key" --currency EUR --compare
 ```
 
-Use `GBP` for a sterling holding. Approve balances-only access in the browser and Revolut. When the browser returns to localhost, copy the full URL from its address bar, even if the page fails to load. Paste it **only into the hidden Terminal prompt**. It contains the one-time authorization code. After Enable Banking acknowledges session deletion, the second hidden prompt asks for the available amount shown in Revolut for that currency. Use `.` or `,` as the decimal separator and no thousands separators. Leave it blank to skip comparison.
+Use `GBP` for a sterling holding. Approve balances-only access in the browser and Revolut. When the browser returns to localhost, copy the full URL from its address bar, even if the page fails to load. Paste it **only into the hidden Terminal prompt**. It contains the one-time authorization code.
+
+In Terminal, choose the number next to the intended account. The menu shows personal current accounts in the requested currency and multi-currency accounts. Use the product and masked account suffixes when available. Leave the selection blank to cancel. If the provider returns no accounts or the menu cannot distinguish them, the check stops before reading a balance.
+
+After Enable Banking acknowledges session deletion, `--compare` asks for the available amount shown in Revolut for that account and currency. Use `.` or `,` as the decimal separator and no thousands separators. Leave it blank to skip comparison.
 
 ## Read the result
 
