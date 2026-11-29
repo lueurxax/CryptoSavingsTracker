@@ -616,18 +616,23 @@ private struct DepositMetadata: Decodable {
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
-        // Omitted optional SessionAccount fields inherit the issued consent's metadata.
-        // Explicit nulls and values of the wrong type cannot establish eligibility.
         func optionalField(_ key: CodingKeys) -> String? {
             guard fields.contains(key) else { return nil }
             return (try? fields.decode(String.self, forKey: key)) ?? ""
         }
+
+        // Revolut may explicitly return null for the optional holder role and credit limit.
+        func isReported(_ key: CodingKeys) throws -> Bool {
+            guard fields.contains(key) else { return false }
+            return try !fields.decodeNil(forKey: key)
+        }
+
         usage = optionalField(.usage)
-        holder = optionalField(.holder)?.lowercased()
+        holder = try isReported(.holder) ? optionalField(.holder)?.lowercased() : nil
         currency = optionalField(.currency)
         cashAccountType = optionalField(.cashAccountType)
-        hasCreditLimit = fields.contains(.creditLimit)
-        if let limit = try? fields.decode(BalanceResponse.Amount.self, forKey: .creditLimit),
+        hasCreditLimit = try isReported(.creditLimit)
+        if hasCreditLimit, let limit = try? fields.decode(BalanceResponse.Amount.self, forKey: .creditLimit),
            limit.amount.utf8.count <= 64,
            limit.amount.range(of: #"\A0+(?:\.0+)?\z"#, options: .regularExpression) != nil {
             zeroCreditCurrency = limit.currency

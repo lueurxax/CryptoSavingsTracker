@@ -249,10 +249,35 @@ final class RevolutAPITests: XCTestCase {
         XCTAssertEqual(previous.deposit?.creditEvidence, .explicitZero)
     }
 
+    func testSelectedGBPCurrentAccountWithUnreportedRoleAndCreditCanUseItsAvailableBalance() async throws {
+        let stub = Stub()
+        stub.onlySecondAccount = true
+        stub.secondAccountCurrency = "GBP"
+        stub.secondHolder = NSNull()
+        stub.secondCreditLimit = NSNull()
+        stub.balances = [Stub.amount("GBP", "652.37", "ITAV")]
+        let pending = try await stub.api.beginAuthorization()
+        let consent = try await stub.api.authorize(callback: stub.callback(for: pending), pending: pending, currency: "GBP")
+
+        XCTAssertEqual(consent.accounts.map(\.id), [Stub.secondID])
+        let selected = try XCTUnwrap(consent.accounts.first)
+        XCTAssertEqual(selected.deposit?.creditEvidence, .notReported)
+        XCTAssertFalse(stub.requests.contains { $0.url?.path.hasSuffix("/balances") == true })
+
+        let currentMetadata: [[String: Any]] = [[:], ["psu_status": NSNull(), "credit_limit": NSNull()]]
+        for metadata in currentMetadata {
+            stub.currentSecondMetadata = metadata
+            let observation = try await stub.api.balance(for: selected, sessionID: consent.id, currency: "GBP")
+            XCTAssertEqual(observation.minorUnits, 65_237)
+            XCTAssertTrue(observation.fundingQualified)
+            XCTAssertEqual(stub.requests.last?.url?.path, "/accounts/\(Stub.secondID.uuidString.lowercased())/balances")
+        }
+    }
+
     func testCreditEvidenceAndCurrencyDoNotInferQualifiedFundsFromAnUnknownFacility() async throws {
         let cases: [(Any?, RevolutDeposit.CreditEvidence?)] = [
             (nil, .notReported), (["currency": "EUR", "amount": "0.00"], .explicitZero),
-            (NSNull(), nil), (["currency": "EUR", "amount": "1.00"], nil),
+            (NSNull(), .notReported), (["currency": "EUR", "amount": "1.00"], nil), (false, nil),
             (["currency": "EUR", "amount": "-1.00"], nil), (["currency": "GBP", "amount": "0"], nil),
             (["currency": "EUR", "amount": 0], nil), (["currency": "EUR", "amount": "broken"], nil),
         ]
@@ -288,7 +313,8 @@ final class RevolutAPITests: XCTestCase {
     }
 
     func testDelegatedAndJointAccountsCannotSupplyAnIndividualAssetsBalance() async throws {
-        for role in ["Attorney", "Co-account Holder", "Unrecognized"] {
+        let ineligibleRoles: [Any] = ["Attorney", "Co-account Holder", "Unrecognized", false]
+        for role in ineligibleRoles {
             let stub = Stub()
             stub.secondHolder = role
             let pending = try await stub.api.beginAuthorization()
@@ -491,10 +517,12 @@ final class RevolutProviderFixture {
     var balances = [amount("GBP", "999", "ITAV"), amount("EUR", "652.3700", "ITAV")]
     var closeBody: [String: Any] = ["message": "OK"]
     var secondCreditLimit: Any?
-    var secondHolder: String?
+    var secondHolder: Any?
     var currentFirstMetadata: [String: Any] = [:]
     var currentSecondMetadata: [String: Any] = [:]
     var sessionCountry = "CY"
+    var onlySecondAccount = false
+    var secondAccountCurrency = "XXX"
     var secondAccountType = "CACC"
     var secondAccountUsage = "PRIV"
 
@@ -544,23 +572,27 @@ final class RevolutProviderFixture {
         case ("POST", "/auth"):
             body = ["url": "https://auth.enablebanking.com/start"]
         case ("POST", "/sessions"):
+            let second = account(Self.secondID, identity: "primary-two", currency: secondAccountCurrency,
+                                 number: ["other": ["identification": "LOCAL00002222"]],
+                                 type: secondAccountType, usage: secondAccountUsage)
+            let accounts = onlySecondAccount ? [second] : [
+                account(Self.firstID, identity: "primary-one", currency: "EUR", number: ["iban": "CY00123400001111"]),
+                second,
+                account(Self.otherID, identity: "primary-other", currency: "GBP", number: [:])
+            ]
             body = ["session_id": Self.sessionID.uuidString.lowercased(), "psu_type": "personal", "aspsp": bank,
                     "access": ["valid_until": expiry, "balances": true, "transactions": widenScope],
-                    "accounts": [
-                        account(Self.firstID, identity: "primary-one", currency: "EUR", number: ["iban": "CY00123400001111"]),
-                        account(Self.secondID, identity: "primary-two", currency: "XXX",
-                                number: ["other": ["identification": "LOCAL00002222"]],
-                                type: secondAccountType, usage: secondAccountUsage),
-                        account(Self.otherID, identity: "primary-other", currency: "GBP", number: [:])
-                    ]]
+                    "accounts": accounts]
         case ("GET", sessionPath):
             var currentAccess: [String: Any] = ["valid_until": currentExpiry ?? expiry]
             currentAccess["transactions"] = currentTransactionsFlag
+            let ids = onlySecondAccount ? [Self.secondID] : [Self.otherID, Self.secondID, Self.firstID]
+            let second = alias(Self.secondID, "primary-two")
+            let aliases = onlySecondAccount ? [second] : [alias(Self.otherID, "primary-other"), second,
+                                                          alias(Self.firstID, conflictIdentity ? "changed" : "primary-one")]
             body = ["status": "AUTHORIZED", "psu_type": "personal", "aspsp": bank,
                     "access": currentAccess,
-                    "accounts": [Self.otherID, Self.secondID, Self.firstID].map { $0.uuidString.lowercased() },
-                    "accounts_data": [alias(Self.otherID, "primary-other"), alias(Self.secondID, "primary-two"),
-                                      alias(Self.firstID, conflictIdentity ? "changed" : "primary-one")]]
+                    "accounts": ids.map { $0.uuidString.lowercased() }, "accounts_data": aliases]
         case ("DELETE", sessionPath):
             body = closeBody
         case ("GET", let path) where path.hasSuffix("/balances"):
