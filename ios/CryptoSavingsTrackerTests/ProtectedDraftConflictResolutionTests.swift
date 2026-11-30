@@ -5,6 +5,119 @@ import Testing
 
 @MainActor
 struct ProtectedDraftConflictResolutionTests {
+    @Test func recoveryReconcilesOneCompleteRowRevisionAndAHeadWithDifferentSettings() async throws {
+        let fixture = try SplitFixture()
+        #expect(throws: ProtectedPlanningContext.DraftError.self) {
+            try ProtectedPlanningContext.record(for: fixture.month, in: fixture.container.mainContext)
+        }
+        let review = try fixture.review()
+        #expect(review.budgets.map(\.paymentDay).sorted() == [5, 25])
+        #expect(throws: ProtectedDraftConflictResolution.RecoveryError.self) {
+            try fixture.resolve(review, budgetID: nil)
+        }
+        let chosen = try #require(review.budgets.first { $0.paymentDay == 25 })
+        try fixture.resolve(review, budgetID: chosen.id)
+
+        let appContext = fixture.container.mainContext
+        let appPlans = try appContext.fetch(FetchDescriptor<MonthlyPlan>())
+        let appRecords = try appContext.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        let appGoals = try appContext.fetch(GoalListQuery.activeDescriptor())
+        let viewModel = fixture.makeViewModel()
+        #expect(try viewModel.resolveCycleState(records: appRecords, goals: appGoals)
+                == .planning(month: fixture.month, source: .currentMonth))
+        #expect(try ProtectedPlanningContext.current(for: fixture.month, plans: appPlans, in: appContext)?.paymentDay == 25)
+        #expect(appPlans.allSatisfy { $0.budgetSuggestedAmount == nil && $0.protectedMonthlyMinimum == nil })
+        await viewModel.loadMonthlyRequirements(for: fixture.month)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.monthlyRequirements.count == 17)
+        #expect(appPlans.first { $0.goalId == fixture.goals[0].id }?.protectedMonthlyMinimum == 20)
+
+        let reader = ModelContext(fixture.container)
+        let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+        let record = try #require(try reader.fetch(FetchDescriptor<MonthlyExecutionRecord>()).first)
+        let revision = try #require(try ProtectedPlanningContext.current(for: fixture.month, plans: rows, in: reader))
+        #expect(record.id == fixture.head.id)
+        #expect(Set(rows.map(\.id)) == Set(fixture.rows.map(\.id)))
+        #expect(revision.budget == 500)
+        #expect(revision.paymentDay == 25)
+        #expect(revision.protectedGoalIDs == [fixture.goals[0].id])
+        #expect(rows.first { $0.goalId == fixture.goals[0].id }?.customAmount == 100)
+        #expect(rows.first { $0.goalId == fixture.goals[1].id }?.isProtected == true)
+        #expect(rows.first { $0.goalId == fixture.goals[2].id }?.isSkipped == true)
+        let goals = try reader.fetch(GoalListQuery.activeDescriptor())
+        let service = DIContainer.shared.makeMonthlyPlanService(modelContext: reader)
+        let plans = try await service.getOrCreatePlans(for: fixture.month, goals: goals)
+        #expect(plans.count == 17)
+        #expect(rows.first { $0.goalId == fixture.goals[1].id }?.protectedMonthlyMinimum == nil)
+    }
+
+    @Test func splitReviewKeepsTheMonthWhenOnlyTheHeadPaymentDayHasPassed() throws {
+        let fixture = try SplitFixture(daysAfterMonthStart: 9)
+        let context = fixture.container.mainContext
+        let goals = Set(fixture.goals.map(\.id))
+        let protected = Set([fixture.goals[0].id])
+
+        #expect(try ProtectedPlanningContext.routePastExpiredConflict(
+            for: fixture.month, at: fixture.date, goalIDs: goals, protectedGoalIDs: protected, in: context
+        ) == nil)
+        #expect(try fixture.review().budgets.map(\.paymentDay) == [25])
+        let afterBothDays = fixture.date.addingTimeInterval(16 * 86_400)
+        #expect(try ProtectedPlanningContext.routePastExpiredConflict(
+            for: fixture.month, at: afterBothDays, goalIDs: goals, protectedGoalIDs: protected, in: context
+        )?.nextMonth == "2031-02")
+    }
+
+    @Test func rowRevisionChangeInvalidatesReviewEvenWhenSelectableOptionsStayTheSame() throws {
+        let fixture = try SplitFixture(daysAfterMonthStart: 9)
+        let review = try fixture.review()
+        let writer = ModelContext(fixture.container)
+        let durableRows = try writer.fetch(FetchDescriptor<MonthlyPlan>())
+        let firstRow = try #require(durableRows.first)
+        let old = try #require(firstRow.protectedPlanningContextData)
+        // Only the head's day (5) is past. Rewrite the row settings on day 25
+        // under the same revision ID so that the UI choices and IDs are unchanged.
+        let oldRevision = try ProtectedPlanningContext.decode(old)
+        let changed = try ProtectedPlanningContext(
+            month: fixture.month, budget: oldRevision.budget, currency: oldRevision.currency,
+            paymentDay: oldRevision.paymentDay, goalIDs: oldRevision.goalIDs,
+            revisionID: oldRevision.revisionID, protectedGoalIDs: [fixture.goals[3].id]
+        ).encoded()
+        for row in durableRows { row.protectedPlanningContextData = changed }
+        try writer.save()
+
+        #expect(try fixture.review().budgets == review.budgets)
+        #expect(throws: ProtectedDraftConflictResolution.RecoveryError.changed) {
+            try fixture.resolve(review, budgetID: review.budgets.first?.id)
+        }
+        #expect(try ModelContext(fixture.container).fetch(FetchDescriptor<MonthlyPlan>()).allSatisfy {
+            $0.protectedPlanningContextData == changed
+        })
+    }
+
+    @Test func incompleteSplitCannotBeReviewedAndRefreshRecognizesLateReplica() async throws {
+        let fixture = try SplitFixture()
+        let review = try fixture.review()
+        let chosen = try #require(review.budgets.first)
+        let writer = fixture.container.mainContext
+        let replica = try #require(fixture.rows[2].protectedPlanningContextData)
+        fixture.rows[2].protectedPlanningContextData = nil
+        try writer.save()
+
+        let viewModel = fixture.makeViewModel()
+        await viewModel.loadMonthlyRequirements()
+        #expect(viewModel.error != nil && !(viewModel.error is ProtectedPlanningContext.DraftError))
+        #expect(throws: ProtectedDraftConflictResolution.RecoveryError.self) { try fixture.review() }
+        #expect(throws: ProtectedDraftConflictResolution.RecoveryError.self) {
+            try fixture.resolve(review, budgetID: chosen.id)
+        }
+        #expect(try writer.fetchCount(FetchDescriptor<MonthlyPlan>()) == 17)
+
+        fixture.rows[2].protectedPlanningContextData = replica
+        try writer.save()
+        await viewModel.refreshCalculations()
+        #expect(viewModel.error is ProtectedPlanningContext.DraftError)
+    }
+
     @Test(arguments: [false, true])
     func recoveryCarriesIndependentEditsAndAsksAboutConflictingAmounts(includesOrdinaryDraft: Bool) async throws {
         let fixture = try Fixture(includesOrdinaryDraft: includesOrdinaryDraft)
@@ -151,6 +264,71 @@ struct ProtectedDraftConflictResolutionTests {
         func resolve(_ review: ProtectedDraftConflictResolution.Review, budgetID: UUID?, edits: [UUID: UUID]) throws {
             try ProtectedDraftConflictResolution.resolve(review, budgetID: budgetID, edits: edits,
                                                          in: container.mainContext, at: date)
+        }
+    }
+
+    @MainActor private struct SplitFixture {
+        let container: ModelContainer
+        let month = "2031-01"
+        let date: Date
+        let goals: [Goal]
+        let head: MonthlyExecutionRecord
+        let rows: [MonthlyPlan]
+
+        init(daysAfterMonthStart: Int = 0) throws {
+            container = try TestContainer.create()
+            let context = container.mainContext
+            let start = try PlanningMonthContract.startDate(for: month)
+            date = start.addingTimeInterval(Double(daysAfterMonthStart) * 86_400)
+            goals = (1...17).map { index in
+                Goal(name: "Goal \(index)", currency: "EUR", targetAmount: 100,
+                     deadline: start.addingTimeInterval(150 * 86_400), startDate: start)
+            }
+            goals[0].protectsMonthlyMinimum = true
+            goals.forEach(context.insert)
+            let ids = goals.map(\.id)
+            head = MonthlyExecutionRecord(monthLabel: month, goalIds: ids)
+            context.insert(head)
+            let draftMonth = month
+            rows = ids.map { id in
+                MonthlyPlan(goalId: id, monthLabel: draftMonth, requiredMonthly: 50,
+                            remainingAmount: 100, monthsRemaining: 1, currency: "EUR")
+            }
+            rows.forEach(context.insert)
+            try ProtectedPlanningContext(month: month, budget: 500, currency: "EUR", paymentDay: 25,
+                                         goalIDs: ids, protectedGoalIDs: [goals[1].id]).revised().store(on: rows, record: head)
+            head.protectedDraftContextData = try ProtectedPlanningContext(
+                month: month, budget: 500, currency: "EUR", paymentDay: 5,
+                goalIDs: ids, protectedGoalIDs: [goals[0].id]
+            ).revised().encoded()
+            rows[0].setCustomAmount(100)
+            rows[1].toggleProtection()
+            rows[2].skipThisMonth()
+            rows[1].budgetSuggestedAmount = 40
+            rows[1].protectedMonthlyMinimum = 40
+            try context.save()
+        }
+
+        func review() throws -> ProtectedDraftConflictResolution.Review {
+            try ProtectedDraftConflictResolution.review(for: month, in: container.mainContext, at: date)
+        }
+
+        func resolve(_ review: ProtectedDraftConflictResolution.Review, budgetID: UUID?) throws {
+            try ProtectedDraftConflictResolution.resolve(review, budgetID: budgetID, edits: [:],
+                                                         in: container.mainContext, at: date)
+        }
+
+        func makeViewModel() -> MonthlyPlanningViewModel {
+            let context = container.mainContext
+            let rates = MockExchangeRateService()
+            let calculations = GoalCalculationService(
+                exchangeRateService: rates, tatumService: DIContainer.shared.tatumService, modelContext: context
+            )
+            let plans = MonthlyPlanService(modelContext: context, goalCalculationService: calculations, now: { date })
+            return MonthlyPlanningViewModel(
+                modelContext: context, planService: plans, exchangeRateService: rates, settings: MonthlyPlanningSettings(),
+                now: { date }, configureObservers: false
+            )
         }
     }
 }

@@ -7,8 +7,10 @@ enum ProtectedDraftConflictResolution {
         let month: String
         let budgets: [Budget]
         let goals: [GoalEdits]
+        let preservesExistingRows: Bool
         fileprivate let recordIDs: [UUID]
         fileprivate let recordData: [Data]
+        fileprivate let rowRevisions: [Data?]
         fileprivate let planSignature: String
 
         var id: String { month }
@@ -80,6 +82,27 @@ enum ProtectedDraftConflictResolution {
         let activeGoals = review.goals.filter(\.isActive)
         let activeIDs = activeGoals.map(\.id)
         let protectedIDs = activeGoals.filter(\.protectsMinimum).map(\.id)
+        let revision = budget.map {
+            ProtectedPlanningContext(
+                month: review.month, budget: $0.amount, currency: $0.currency, paymentDay: $0.paymentDay,
+                goalIDs: activeIDs, protectedGoalIDs: protectedIDs
+            ).revised()
+        }
+        if review.preservesExistingRows {
+            guard current.records.count == 1, let head = current.records.first, let revision else {
+                throw RecoveryError.changed
+            }
+            for plan in current.rows {
+                plan.budgetSuggestedAmount = nil
+                plan.protectedMonthlyMinimum = nil
+                plan.protectedMonthContribution = nil
+                plan.isBudgetCalculatedZero = false
+            }
+            head.trackedGoalIds = try JSONEncoder().encode(revision.goalIDs)
+            try revision.store(on: current.rows, record: head)
+            try writer.save()
+            return
+        }
         let head = MonthlyExecutionRecord(monthLabel: review.month, goalIds: activeIDs)
         let rowsByGoal = Dictionary(grouping: current.rows, by: \.goalId)
 
@@ -98,11 +121,7 @@ enum ProtectedDraftConflictResolution {
             if goal.isActive { activeRows.append(row) }
         }
         writer.insert(head)
-        if let budget {
-            let revision = ProtectedPlanningContext(
-                month: review.month, budget: budget.amount, currency: budget.currency, paymentDay: budget.paymentDay,
-                goalIDs: activeIDs, protectedGoalIDs: protectedIDs
-            ).revised()
+        if let revision {
             try revision.store(on: activeRows, record: head)
         }
         current.rows.forEach(writer.delete)
@@ -124,9 +143,10 @@ enum ProtectedDraftConflictResolution {
               let conflict = try ProtectedPlanningContext.completeConflict(for: month, in: context) else {
             throw RecoveryError.unavailable
         }
-        let records = (conflict.protectedDrafts.map(\.record) + conflict.ordinaryHeads)
+        let split = conflict.splitDraft
+        let records = (split.map { [$0.record] } ?? (conflict.protectedDrafts.map(\.record) + conflict.ordinaryHeads))
             .sorted { $0.id.uuidString < $1.id.uuidString }
-        let rows = (conflict.protectedDrafts.flatMap(\.plans) + conflict.ordinaryPlans)
+        let rows = (split?.plans ?? (conflict.protectedDrafts.flatMap(\.plans) + conflict.ordinaryPlans))
             .sorted { $0.id.uuidString < $1.id.uuidString }
         guard Set(records.map(\.id)).count == records.count,
               Set(rows.map(\.id)).count == rows.count else { throw RecoveryError.unavailable }
@@ -145,7 +165,7 @@ enum ProtectedDraftConflictResolution {
         let decisions = try goals.map { goal in
             try goalEdits(goal, rows: rowsByGoal[goal.id, default: []])
         }
-        let payable = try conflict.protectedDrafts.map(\.revision).filter {
+        let payable = try conflict.revisions.filter {
             try month >= PlanningMonthContract.earliestProtectedDraftMonth(now: date, paymentDay: $0.paymentDay)
         }
         guard !payable.isEmpty else { throw RecoveryError.unavailable }
@@ -161,8 +181,10 @@ enum ProtectedDraftConflictResolution {
                 }
             }
         }
-        let review = Review(month: month, budgets: budgets, goals: decisions, recordIDs: records.map(\.id),
+        let review = Review(month: month, budgets: budgets, goals: decisions,
+                            preservesExistingRows: split != nil, recordIDs: records.map(\.id),
                             recordData: records.flatMap { [$0.trackedGoalIds, $0.protectedDraftContextData ?? Data()] },
+                            rowRevisions: rows.map(\.protectedPlanningContextData),
                             planSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: rows))
         return State(review: review, records: records, rows: rows)
     }

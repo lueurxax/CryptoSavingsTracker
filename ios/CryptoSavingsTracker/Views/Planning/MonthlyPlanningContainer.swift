@@ -64,7 +64,7 @@ private struct MonthlyPlanningContainerContent: View {
         _planningViewModel = StateObject(wrappedValue: MonthlyPlanningViewModel(modelContext: modelContext))
     }
 
-    var body: some View {
+    private var planningContent: some View {
         VStack(spacing: 0) {
             if !isLoading {
                 stateIndicatorBanner(cycleState: cycleState)
@@ -138,11 +138,19 @@ private struct MonthlyPlanningContainerContent: View {
                 }
             }
         }
+    }
+
+    var body: some View {
+        planningContent
         .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
             Task { await planningViewModel.loadMonthlyRequirements() }
         }
         .onChange(of: planningViewModel.planningMonthLabel) { _, newMonth in
             guard case .planning(let currentMonth, _) = cycleState, currentMonth != newMonth else { return }
+            Task { await loadExecutionRecord() }
+        }
+        .onChange(of: planningViewModel.error is ProtectedPlanningContext.DraftError) { _, hasConflict in
+            guard hasConflict, case .planning = cycleState else { return }
             Task { await loadExecutionRecord() }
         }
         .onChange(of: executionCoordinator.isExecuting) { _, newValue in
