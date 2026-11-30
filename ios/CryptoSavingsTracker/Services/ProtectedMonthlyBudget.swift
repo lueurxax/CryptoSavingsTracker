@@ -33,6 +33,7 @@ struct ProtectedMonthlyBudget: Sendable {
             case noPaymentDate
             case invalidFixedAmount
             case insufficientBudget(shortfall: Decimal)
+            case searchLimitReached
             case cancelled
         }
 
@@ -52,24 +53,34 @@ struct ProtectedMonthlyBudget: Sendable {
         var conflict: Conflict?
     }
 
+    struct SearchLimitReached: LocalizedError {
+        var errorDescription: String? { "The calculation could not verify a plan for these amounts and dates." }
+    }
+
     private struct GoalState: Sendable {
         let goal: GoalInput
         let firstDate: Date
         let deadline: Date
         let scale: Decimal
+        let minorUnits: Int
         var remaining: Decimal
     }
 
     private let calendar = PlanningMonthContract.storageCalendar
     private let budgetScale: Decimal
     private let goals: [GoalState]
-    private let currency: String
+    private let budgetMinorUnits: Int
     private let firstPayment: Date
     private let includesCredit: Bool
+    private let searchTimeLimit: Duration
 
-    init(goals: [GoalInput], currency: String, month: String, paymentDay: Int, now: Date) throws {
-        self.currency = currency
-        budgetScale = MoneyQuantizer.decimalScale(MoneyQuantizer.minorUnits(for: currency))
+    init(
+        goals: [GoalInput], currency: String, month: String, paymentDay: Int, now: Date,
+        searchTimeLimit: Duration = .seconds(2)
+    ) throws {
+        self.searchTimeLimit = searchTimeLimit
+        budgetMinorUnits = MoneyQuantizer.minorUnits(for: currency)
+        budgetScale = MoneyQuantizer.decimalScale(budgetMinorUnits)
         firstPayment = try PlanningMonthContract.nextPaymentDate(
             in: month, paymentDay: paymentDay, now: now
         )
@@ -77,11 +88,13 @@ struct ProtectedMonthlyBudget: Sendable {
             && month == PlanningMonthContract.storageLabel(for: firstPayment)
         let calendar = PlanningMonthContract.storageCalendar
         self.goals = goals.map { goal in
-            GoalState(
+            let units = MoneyQuantizer.minorUnits(for: goal.currency)
+            return GoalState(
                 goal: goal,
                 firstDate: calendar.startOfDay(for: goal.start),
                 deadline: calendar.startOfDay(for: goal.deadline),
-                scale: MoneyQuantizer.decimalScale(MoneyQuantizer.minorUnits(for: goal.currency)),
+                scale: MoneyQuantizer.decimalScale(units),
+                minorUnits: units,
                 remaining: MoneyQuantizer.normalize(max(0, goal.remaining), currency: goal.currency, mode: .halfUp).value
             )
         }.sorted {
@@ -97,8 +110,12 @@ struct ProtectedMonthlyBudget: Sendable {
     }
 
     static func minimum(remaining: Decimal, credit: Decimal, periods: Int, currency: String) -> Decimal {
+        minimum(remaining: remaining, credit: credit, periods: periods, minorUnits: MoneyQuantizer.minorUnits(for: currency))
+    }
+
+    private static func minimum(remaining: Decimal, credit: Decimal, periods: Int, minorUnits: Int) -> Decimal {
         guard periods > 0 else { return 0 }
-        return MoneyQuantizer.normalize((remaining + credit) / Decimal(periods), currency: currency, mode: .up).value
+        return round((remaining + credit) / Decimal(periods), .up, minorUnits: minorUnits)
     }
 
     func schedule(
@@ -110,15 +127,33 @@ struct ProtectedMonthlyBudget: Sendable {
         solve(
             budget: budget, remaining: goals, date: firstPayment, initial: true,
             overrides: firstOverrides, firstSkippedGoalIDs: firstSkippedGoalIDs,
-            allocateFirstSurplus: allocateFirstSurplus
+            allocateFirstSurplus: allocateFirstSurplus, deadline: .now + searchTimeLimit
         )
     }
 
     func minimumBudget(firstOverrides: [UUID: Decimal] = [:], firstSkippedGoalIDs: Set<UUID> = []) -> Decimal? {
         minimumBudgetSchedule(
             remaining: goals, date: firstPayment, initial: true,
-            overrides: firstOverrides, firstSkippedGoalIDs: firstSkippedGoalIDs
+            overrides: firstOverrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: .now + searchTimeLimit
         )?.budget
+    }
+
+    func preview(
+        budget: Decimal, firstOverrides: [UUID: Decimal], firstSkippedGoalIDs: Set<UUID>
+    ) -> (schedule: Schedule, minimum: Decimal?) {
+        let deadline = ContinuousClock.now + searchTimeLimit
+        let schedule = solve(
+            budget: budget, remaining: goals, date: firstPayment, initial: true,
+            overrides: firstOverrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
+        )
+        // The entered schedule is already a witness. The exact lower budget is only used
+        // to offer an alternative when the entered budget is proven insufficient.
+        guard case .insufficientBudget? = schedule.conflict?.reason else { return (schedule, nil) }
+        let minimum = minimumBudgetSchedule(
+            remaining: goals, date: firstPayment, initial: true,
+            overrides: firstOverrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
+        )?.budget
+        return (schedule, minimum)
     }
 
     func forecast() -> Schedule {
@@ -126,12 +161,21 @@ struct ProtectedMonthlyBudget: Sendable {
         var state = goals
         var date = firstPayment
         var initial = true
+        // A forecast can have many easy months, but one hard search cannot consume the entire forecast.
+        let forecastDeadline = ContinuousClock.now + searchTimeLimit * 3
         while state.contains(where: { $0.remaining > 0 }) || (initial && hasCredit) {
             if Task.isCancelled { return cancelledSchedule(at: date, remaining: state) }
-            guard let minimum = minimumBudgetSchedule(remaining: state, date: date, initial: initial) else {
-                result.conflict = simulate(
-                    budget: nil, remaining: state, date: date, initial: initial, overrides: [:]
-                ).conflict
+            let deadline = min(forecastDeadline, .now + searchTimeLimit)
+            guard let minimum = minimumBudgetSchedule(
+                remaining: state, date: date, initial: initial, deadline: deadline
+            ) else {
+                if ContinuousClock.now >= deadline {
+                    result.conflict = Conflict(date: date, goalIDs: [], reason: .searchLimitReached)
+                } else {
+                    result.conflict = simulate(
+                        budget: nil, remaining: state, date: date, initial: initial, overrides: [:]
+                    ).conflict
+                }
                 break
             }
             guard let next = minimum.schedule.payments.first,
@@ -148,8 +192,9 @@ struct ProtectedMonthlyBudget: Sendable {
 
     private func minimumBudgetSchedule(
         remaining: [GoalState], date: Date, initial: Bool,
-        overrides: [UUID: Decimal] = [:], firstSkippedGoalIDs: Set<UUID> = []
+        overrides: [UUID: Decimal] = [:], firstSkippedGoalIDs: Set<UUID> = [], deadline: ContinuousClock.Instant
     ) -> (budget: Decimal, schedule: Schedule)? {
+        guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
         // Paying every active balance on its first available date is a feasible upper bound.
         let maximum = remaining.reduce(Decimal.zero) {
             $0 + cost($1.remaining + credit(for: $1, initial: initial), at: $1.goal.rate)
@@ -157,19 +202,37 @@ struct ProtectedMonthlyBudget: Sendable {
         guard !maximum.isNaN, maximum >= 0, maximum * budgetScale < Decimal(Int64.max) else { return nil }
         var witness = solve(
             budget: maximum, remaining: remaining, date: date, initial: initial,
-            overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs
+            overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
         )
         guard witness.conflict == nil else { return nil }
+        // Each deadline prefix must fit the dates up to that deadline. A goal's total
+        // converted cost is an optimistic bound even when its monthly costs round up individually.
+        var cumulativeCost = Decimal.zero
         var lower: Int64 = 0
+        for goal in remaining {
+            cumulativeCost += cost(goal.remaining + credit(for: goal, initial: initial), at: goal.goal.rate)
+            let periods = max(1, (calendar.dateComponents([.month], from: date, to: goal.deadline).month ?? 0) + 1)
+            let average = Self.round(cumulativeCost * budgetScale / Decimal(periods), .up)
+            lower = max(lower, NSDecimalNumber(decimal: average).int64Value)
+        }
         var upper = NSDecimalNumber(decimal: maximum * budgetScale).int64Value
+        if lower < upper {
+            let budget = Decimal(lower) / budgetScale
+            let atLowerBound = simulate(
+                budget: budget, remaining: remaining, date: date, initial: initial, overrides: overrides,
+                firstSkippedGoalIDs: firstSkippedGoalIDs
+            )
+            if atLowerBound.conflict == nil { return (budget, atLowerBound) }
+        }
         while lower < upper {
-            if Task.isCancelled { return nil }
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
             let middle = lower + (upper - lower) / 2
             let budget = Decimal(middle) / budgetScale
             let candidate = solve(
                 budget: budget, remaining: remaining, date: date, initial: initial,
-                overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs
+                overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
             )
+            if case .searchLimitReached? = candidate.conflict?.reason { return nil }
             if candidate.conflict == nil {
                 upper = middle
                 witness = candidate
@@ -182,7 +245,8 @@ struct ProtectedMonthlyBudget: Sendable {
 
     private func solve(
         budget: Decimal?, remaining: [GoalState], date: Date, initial: Bool,
-        overrides: [UUID: Decimal], firstSkippedGoalIDs: Set<UUID> = [], allocateFirstSurplus: Bool = true
+        overrides: [UUID: Decimal], firstSkippedGoalIDs: Set<UUID> = [], allocateFirstSurplus: Bool = true,
+        deadline: ContinuousClock.Instant
     ) -> Schedule {
         let greedy = simulate(
             budget: budget, remaining: remaining, date: date, initial: initial, overrides: overrides,
@@ -192,10 +256,18 @@ struct ProtectedMonthlyBudget: Sendable {
         guard !Task.isCancelled, greedy.conflict != nil, !greedy.payments.isEmpty, let budget, allocateFirstSurplus else {
             return greedy
         }
-        return feasibleSchedule(
+        if let feasible = feasibleSchedule(
             budget: budget, remaining: remaining, date: date, initial: initial,
-            overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs
-        ) ?? greedy
+            overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
+        ) { return feasible }
+        if Task.isCancelled { return cancelledSchedule(at: date, remaining: remaining) }
+        guard ContinuousClock.now < deadline else {
+            return Schedule(
+                payments: greedy.payments,
+                conflict: Conflict(date: date, goalIDs: [], reason: .searchLimitReached)
+            )
+        }
+        return greedy
     }
 
     private func simulate(
@@ -223,11 +295,11 @@ struct ProtectedMonthlyBudget: Sendable {
                 let eligible = date >= input.firstDate && date <= input.deadline
                 let periodCount = eligible ? (calendar.dateComponents([.month], from: date, to: input.deadline).month ?? 0) + 1 : 0
                 let minimum = goal.isProtected
-                    ? Self.minimum(remaining: input.remaining, credit: credit, periods: periodCount, currency: goal.currency) : nil
+                    ? Self.minimum(remaining: input.remaining, credit: credit, periods: periodCount, minorUnits: input.minorUnits) : nil
                 let due = eligible && (nextDate.map { $0 > input.deadline } ?? true)
                 let required = credit + (due ? input.remaining : min(input.remaining, max(0, (minimum ?? 0) - credit)))
                 let legacyTarget = initial && !allocateFirstSurplus && !goal.isProtected && eligible
-                    ? Self.minimum(remaining: input.remaining, credit: credit, periods: periodCount, currency: goal.currency) : 0
+                    ? Self.minimum(remaining: input.remaining, credit: credit, periods: periodCount, minorUnits: input.minorUnits) : 0
                 var total = min(input.remaining + credit, max(required, legacyTarget))
                 if initial, let normalized = fixedFirstAmount(
                     for: input, credit: credit, overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs
@@ -284,7 +356,7 @@ struct ProtectedMonthlyBudget: Sendable {
 
     private func credit(for input: GoalState, initial: Bool) -> Decimal {
         guard initial && includesCredit else { return 0 }
-        return MoneyQuantizer.normalize(max(0, input.goal.credit), currency: input.goal.currency, mode: .halfUp).value
+        return Self.round(max(0, input.goal.credit), .plain, minorUnits: input.minorUnits)
     }
 
     private func fixedFirstAmount(
@@ -292,24 +364,25 @@ struct ProtectedMonthlyBudget: Sendable {
     ) -> Decimal? {
         if !input.goal.isProtected && firstSkippedGoalIDs.contains(input.goal.id) { return credit }
         return overrides[input.goal.id].map {
-            MoneyQuantizer.normalize($0, currency: input.goal.currency, mode: .halfUp).value
+            Self.round($0, .plain, minorUnits: input.minorUnits)
         }
     }
 
     private func feasibleSchedule(
         budget: Decimal, remaining: [GoalState], date: Date, initial: Bool,
-        overrides: [UUID: Decimal], firstSkippedGoalIDs: Set<UUID>
+        overrides: [UUID: Decimal], firstSkippedGoalIDs: Set<UUID>, deadline: ContinuousClock.Instant
     ) -> Schedule? {
+        guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
         let lastDeadline = remaining.filter { $0.remaining > 0 }.map(\.deadline).max() ?? date
         var dates = [date]
         while let last = dates.last, let next = PlanningMonthContract.addingOneMonth(to: last),
               next > last, next <= lastDeadline {
-            if Task.isCancelled { return nil }
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
             dates.append(next)
         }
         var funding: [FundingGoal] = []
         for input in remaining {
-            if Task.isCancelled { return nil }
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
             let credit = self.credit(for: input, initial: initial)
             let paymentMonths = dates.indices.filter { dates[$0] >= input.firstDate && dates[$0] <= input.deadline }
             let months = paymentMonths.first.map { $0..<($0 + paymentMonths.count) } ?? (0..<0)
@@ -324,7 +397,7 @@ struct ProtectedMonthlyBudget: Sendable {
             ))
         }
         let search = FundingSearch(
-            monthCount: dates.count, goals: funding, budget: Self.round(budget * budgetScale, .down)
+            monthCount: dates.count, goals: funding, budget: Self.round(budget * budgetScale, .down), deadline: deadline
         )
         guard let solution = search.solve() else { return nil }
 
@@ -339,7 +412,7 @@ struct ProtectedMonthlyBudget: Sendable {
                 let total = solution[month * funding.count + index].lower / input.scale
                 let periods = funding[index].periods(at: month)
                 let minimum = input.goal.isProtected ? Self.minimum(
-                    remaining: balances[index], credit: credit, periods: periods, currency: input.goal.currency
+                    remaining: balances[index], credit: credit, periods: periods, minorUnits: input.minorUnits
                 ) : nil
                 balances[index] -= total - credit
                 return Line(id: input.goal.id, total: total, minimum: minimum, credit: credit,
@@ -380,6 +453,9 @@ struct ProtectedMonthlyBudget: Sendable {
         let monthCount: Int
         let goals: [FundingGoal]
         let budget: Decimal
+        let deadline: ContinuousClock.Instant
+
+        private var canContinue: Bool { !Task.isCancelled && ContinuousClock.now < deadline }
 
         func solve() -> [FundingRange]? {
             let initial = (0..<monthCount).flatMap { month in
@@ -399,7 +475,7 @@ struct ProtectedMonthlyBudget: Sendable {
             let windows = starts.flatMap { start in ends.filter { $0 > start }.map { start..<$0 } }
             var alternatives = [initial]
             while var ranges = alternatives.popLast() {
-                if Task.isCancelled { return nil }
+                guard canContinue else { return nil }
                 guard propagate(&ranges), fitsFundingWindows(windows, ranges: ranges) else { continue }
                 guard let index = ranges.firstIndex(where: { $0.lower < $0.upper }) else {
                     if constrainMonths(&ranges), constrainGoals(&ranges) { return ranges }
@@ -420,7 +496,7 @@ struct ProtectedMonthlyBudget: Sendable {
             // Tight budgets can narrow bounds by a cent per pass. Move on to
             // exhaustive interval branching before the propagation stalls.
             for _ in 0..<32 {
-                if Task.isCancelled { return false }
+                guard canContinue else { return false }
                 let previous = ranges
                 guard constrainMonths(&ranges), constrainGoals(&ranges) else { return false }
                 if ranges == previous { break }
@@ -430,7 +506,7 @@ struct ProtectedMonthlyBudget: Sendable {
 
         private func constrainMonths(_ ranges: inout [FundingRange]) -> Bool {
             for month in 0..<monthCount {
-                if Task.isCancelled { return false }
+                guard canContinue else { return false }
                 let first = month * goals.count
                 let committed = goals.indices.reduce(Decimal.zero) { total, index in
                     total + goals[index].cost(ranges[first + index].lower)
@@ -457,7 +533,7 @@ struct ProtectedMonthlyBudget: Sendable {
         private func constrainGoals(_ ranges: inout [FundingRange]) -> Bool {
             var prefixCosts = Array(repeating: Decimal.zero, count: monthCount)
             for (index, goal) in goals.enumerated() {
-                if Task.isCancelled { return false }
+                guard canContinue else { return false }
                 let lines = stride(from: index, to: ranges.count, by: goals.count)
                 let lowerSum = lines.reduce(Decimal.zero) { $0 + ranges[$1].lower }
                 let upperSum = lines.reduce(Decimal.zero) { $0 + ranges[$1].upper }
@@ -502,7 +578,7 @@ struct ProtectedMonthlyBudget: Sendable {
                 }
             }
             for window in windows {
-                if Task.isCancelled { return false }
+                guard canContinue else { return false }
                 let capacity = Decimal(window.count) * budget
                 var required = Decimal.zero
                 for (index, goal) in goals.enumerated() {
@@ -520,17 +596,17 @@ struct ProtectedMonthlyBudget: Sendable {
     }
 
     private func cost(_ total: Decimal, at rate: Decimal) -> Decimal {
-        MoneyQuantizer.normalize(total * rate, currency: currency, mode: .up).value
+        Self.round(total * rate, .up, minorUnits: budgetMinorUnits)
     }
 
     private func roundedDown(_ value: Decimal, scale: Decimal) -> Decimal {
         Self.round(value * scale, .down) / scale
     }
 
-    private static func round(_ value: Decimal, _ mode: Decimal.RoundingMode) -> Decimal {
+    private static func round(_ value: Decimal, _ mode: Decimal.RoundingMode, minorUnits: Int = 0) -> Decimal {
         var value = value
         var integral = Decimal.zero
-        NSDecimalRound(&integral, &value, 0, mode)
+        NSDecimalRound(&integral, &value, minorUnits, mode)
         return integral
     }
 }

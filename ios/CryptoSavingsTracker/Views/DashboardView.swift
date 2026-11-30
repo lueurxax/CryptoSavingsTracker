@@ -837,6 +837,8 @@ private extension DashboardView {
                 )
             }
             return .loaded(forecast)
+        } catch is ProtectedMonthlyBudget.SearchLimitReached {
+            return .calculationIncomplete
         } catch {
             return .unavailable
         }

@@ -320,6 +320,66 @@ struct PlanningTransitionIntegrityTests {
         #expect(viewModel.budgetSaveDisabledReason == nil)
     }
 
+    @Test("A Planning reload stops an overlapping budget preview without removing goals", arguments: [false, true])
+    func reloadStopsOverlappingBudgetPreview(reloadFails: Bool) async throws {
+        let container = try TestContainer.create()
+        let context = ModelContext(container)
+        let rates = SuspendedTransitionExchangeRateService()
+        let settings = MonthlyPlanningSettings()
+        let defaults = TransitionDefaultsSnapshot(settings)
+        defer { defaults.restore(to: settings) }
+        settings.displayCurrency = "USD"
+        settings.monthlyBudget = nil
+
+        let goal = Goal(
+            name: "EUR goal",
+            currency: "EUR",
+            targetAmount: 100,
+            deadline: Date().addingTimeInterval(365 * 86_400)
+        )
+        let plan = makeMonthlyPlan(goal: goal, requiredMonthly: 10, state: .completed)
+        context.insert(goal)
+        context.insert(plan)
+        try context.save()
+
+        let viewModel = MonthlyPlanningViewModel(
+            modelContext: context,
+            planService: makePlanService(context: context),
+            exchangeRateService: rates,
+            budgetCalculatorService: BudgetCalculatorService(exchangeRateService: rates, settings: settings),
+            settings: settings,
+            configureObservers: false
+        )
+
+        let initialLoad = Task {
+            await viewModel.loadMonthlyRequirements(for: plan.monthLabel)
+        }
+        await rates.waitForRequestCount(1)
+        rates.resumeRequest(at: 0, with: .success(1))
+        await initialLoad.value
+        try #require(viewModel.monthlyRequirements.count == 1)
+
+        let reload = Task {
+            await viewModel.loadMonthlyRequirements(for: plan.monthLabel)
+        }
+        await rates.waitForRequestCount(2)
+        await viewModel.previewBudget(amount: 100, currency: "USD")
+        await rates.waitForRequestCount(3)
+        #expect(viewModel.isBudgetPreviewLoading)
+
+        rates.resumeRequest(at: 1, with: reloadFails ? .failure(TransitionInjectedError.rateUnavailable) : .success(1))
+        await reload.value
+        rates.resumeRequest(at: 2, with: .success(1))
+
+        #expect(!viewModel.isBudgetPreviewLoading)
+        #expect(!viewModel.isLoading)
+        #expect((viewModel.error != nil) == reloadFails)
+        #expect(viewModel.budgetPreviewPlan == nil)
+        #expect(viewModel.totalRequiredIsPartial == reloadFails)
+        let durableGoals = try ModelContext(container).fetch(FetchDescriptor<Goal>())
+        #expect(durableGoals.map(\.id) == [goal.id])
+    }
+
     @Test("Asset refresh recalculates drafts once and commits one batch")
     func assetRefreshRecalculatesDraftsOnceInOneBatch() async throws {
         let container = try TestContainer.create()

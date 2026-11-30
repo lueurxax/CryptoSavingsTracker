@@ -10,6 +10,36 @@ import Foundation
 @MainActor
 struct BudgetCalculatorServiceTests {
 
+    @Test("A verified protected preview does not wait for the exact minimum")
+    func protectedPreviewReturnsVerifiedSchedulePromptly() async throws {
+        let formatter = ISO8601DateFormatter()
+        let january = try #require(formatter.date(from: "2026-01-05T12:00:00Z"))
+        let february = try #require(formatter.date(from: "2026-02-05T12:00:00Z"))
+        let exchange = MockExchangeRateService()
+        exchange.setRate(from: "GBP", to: "EUR", rate: 2)
+        exchange.setRate(from: "USD", to: "EUR", rate: 2)
+        let service = BudgetCalculatorService(exchangeRateService: exchange, now: { january })
+        let protected = Goal(name: "Protected", currency: "GBP", targetAmount: 10_000,
+                             deadline: february, startDate: january)
+        protected.protectsMonthlyMinimum = true
+        let ordinary = Goal(name: "Ordinary", currency: "USD", targetAmount: 10_000.01,
+                            deadline: february.addingTimeInterval(86_400), startDate: january)
+        let entered = MoneyQuantizer.normalize(25_000, currency: "EUR", mode: .halfUp)
+
+        let start = ContinuousClock.now
+        let snapshot = await service.computeBudgetSnapshot(
+            requestId: UUID(), goals: [protected, ordinary], enteredBudget: entered,
+            goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: "2026-01", paymentDay: 5
+        )
+
+        #expect(start.duration(to: .now) < .seconds(5))
+        #expect(snapshot.state == .readyFeasible)
+        let plan = try #require(snapshot.plan)
+        #expect(plan.schedule.count == 2)
+        #expect(plan.schedule.allSatisfy { $0.contributions.reduce(0) { $0 + $1.amount } <= 25_000 })
+        #expect(plan.schedule.first?.contributions.first?.protectedMinimum == 5_000)
+    }
+
     @Test("Reduce target suggestion keeps goal currency")
     func reduceTargetSuggestionUsesGoalCurrency() async throws {
         let exchange = MockExchangeRateService()

@@ -610,14 +610,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
         latestPreviewRateSnapshotId = result.rateSnapshotId
         budgetPreviewPlan = result.plan
         budgetPreviewTimeline = result.timeline
-        budgetFeasibility = FeasibilityResult(
-            isFeasible: result.isFeasible,
-            minimumRequired: result.minimumRequiredCanonical.doubleValue,
-            currency: result.minimumRequiredCanonical.currency,
-            infeasibleGoals: result.infeasibleGoals,
-            suggestions: result.suggestions,
-            isAvailable: result.state != .blockedRates && result.state != .blockedBalances
-        )
+        budgetFeasibility = result.feasibility
         budgetRateLastUpdated = result.rateSnapshotTimestamp
         budgetRateAffectedCurrencies = result.affectedCurrencies
         budgetHasStaleRates = result.state == .blockedRates
@@ -646,6 +639,9 @@ final class MonthlyPlanningViewModel: ObservableObject {
         case .blockedBalances:
             budgetSaveDisabledReason = "Balances unavailable. Refresh balances to validate this budget."
             BudgetPlanAnalytics.log(.saveBlockedReasonShown, properties: ["reason": "blocked_balances"])
+        case .blockedCalculation:
+            budgetSaveDisabledReason = result.protectedConflictDescription
+            BudgetPlanAnalytics.log(.saveBlockedReasonShown, properties: ["reason": "blocked_calculation"])
         }
     }
 
@@ -1240,6 +1236,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
 
     private func resetEmptyBudgetPreview(clearRecalculationPrompt: Bool) {
         budgetPreviewTask?.cancel()
+        isBudgetPreviewLoading = false
         budgetFeasibility = .empty
         budgetComputationResult = nil
         budgetPreviewPlan = nil
@@ -1650,6 +1647,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
 
     private func invalidateFinancialStateAfterLoadFailure(_ loadError: Error) {
         budgetPreviewTask?.cancel()
+        isBudgetPreviewLoading = false
         latestBudgetPublicationRequestId = nil
         currentPlans = []
         monthlyRequirements = []

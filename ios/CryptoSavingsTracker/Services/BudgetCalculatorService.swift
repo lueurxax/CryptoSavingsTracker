@@ -178,10 +178,7 @@ final class BudgetCalculatorService: ObservableObject {
                 enteredBudget: MoneyQuantizer.normalize(ProtectedMonthlyBudget.decimal(budget), currency: currency, mode: .halfUp),
                 goalsSignature: "", rateSnapshotId: nil, planningMonthLabel: planningMonthLabel
             )
-            return FeasibilityResult(
-                isFeasible: result.isFeasible, minimumRequired: result.minimumRequiredCanonical.doubleValue,
-                currency: currency, infeasibleGoals: result.infeasibleGoals, suggestions: result.suggestions
-            )
+            return result.feasibility
         }
 
         let remainingState = await evaluateRemainingSnapshot(for: activeGoals)
@@ -431,12 +428,8 @@ final class BudgetCalculatorService: ObservableObject {
                 )
                 let overrides = firstOverrides.mapValues(ProtectedMonthlyBudget.decimal)
                 let (schedule, minimum) = try await solveProtectedBudget {
-                    (
-                        problem.schedule(
-                            budget: enteredBudget.value, firstOverrides: overrides,
-                            firstSkippedGoalIDs: firstSkippedGoalIDs
-                        ),
-                        problem.minimumBudget(firstOverrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs)
+                    problem.preview(
+                        budget: enteredBudget.value, firstOverrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs
                     )
                 }
                 return protectedSnapshot(
@@ -993,6 +986,9 @@ final class BudgetCalculatorService: ObservableObject {
             paymentDay: paymentDay, referenceDate: referenceDate
         )
         let schedule = try await solveProtectedBudget { problem.forecast() }
+        if case .searchLimitReached? = schedule.conflict?.reason {
+            throw ProtectedMonthlyBudget.SearchLimitReached()
+        }
         let forecast = MinimumMonthlyBudgetForecast.fromProtectedSchedule(schedule, currency: currency)
         guard activeRemainder != nil else { return forecast }
         let amount = MoneyQuantizer.normalize(reserved, currency: currency, mode: .up)
@@ -1023,21 +1019,18 @@ final class BudgetCalculatorService: ObservableObject {
             plan.customAmount.map { (plan.goalId, ProtectedMonthlyBudget.decimal($0)) }
         })
         let skipped = Set(plans.filter(\.isSkipped).map(\.goalId))
-        let (schedule, minimum) = try await solveProtectedBudget {
-            (
-                problem.schedule(
-                    budget: context.budget.map(ProtectedMonthlyBudget.decimal),
-                    firstOverrides: overrides, firstSkippedGoalIDs: skipped,
-                    allocateFirstSurplus: context.budget != nil
-                ),
-                problem.minimumBudget(firstOverrides: overrides, firstSkippedGoalIDs: skipped)
+        let schedule = try await solveProtectedBudget {
+            problem.schedule(
+                budget: context.budget.map(ProtectedMonthlyBudget.decimal),
+                firstOverrides: overrides, firstSkippedGoalIDs: skipped,
+                allocateFirstSurplus: context.budget != nil
             )
         }
         let entered = MoneyQuantizer.normalize(
             ProtectedMonthlyBudget.decimal(context.budget ?? 0), currency: context.currency, mode: .halfUp
         )
         let result = protectedSnapshot(
-            request: UUID(), enteredBudget: entered, schedule: schedule, minimum: minimum,
+            request: UUID(), enteredBudget: entered, schedule: schedule, minimum: nil,
             goals: goals, remaining: remaining.remainingByGoal, rateState: rates,
             month: context.month, paymentDay: context.paymentDay
         )
@@ -1072,7 +1065,7 @@ final class BudgetCalculatorService: ObservableObject {
         )
         let goalByID = Dictionary(uniqueKeysWithValues: goals.map { ($0.id, $0) })
         let conflict = schedule.conflict
-        let isFeasible = conflict == nil && minimum != nil
+        let isFeasible = conflict == nil
         let payments = protectedPayments(
             isFeasible ? schedule.payments : Array(schedule.payments.prefix(1)), goals: goalByID
         )
@@ -1131,12 +1124,18 @@ final class BudgetCalculatorService: ObservableObject {
             }
             lastError = MonthlyPlanningError.calculationFailed(reason)
         }
+        let state: BudgetComputationState
+        if case .searchLimitReached? = conflict?.reason {
+            state = .blockedCalculation
+        } else {
+            state = isFeasible ? .readyFeasible : .blockedInfeasible
+        }
         return BudgetComputationResult(
             requestId: request, enteredBudgetCanonical: enteredBudget, minimumRequiredCanonical: minimumAmount,
             shortfallCanonical: shortfall, isFeasible: plan != nil, plan: plan,
             timeline: plan.map { buildTimelineBlocks(from: $0, goals: goals) } ?? [],
             rateSnapshotTimestamp: rateState.lastUpdated, rateSnapshotId: plan?.rateSnapshotId ?? rateState.snapshotId,
-            state: plan == nil ? .blockedInfeasible : .readyFeasible,
+            state: state,
             infeasibleGoals: failedGoals, suggestions: [], affectedCurrencies: [],
             protectedConflictDescription: conflictDescription,
             protectedConflictFirstPayment: conflictFirstPayment,
@@ -1200,6 +1199,8 @@ final class BudgetCalculatorService: ObservableObject {
                 shortfall, currency: budget.currency, mode: .up
             ))
             return "In \(month), the draft allocation needs \(required) for \(names), \(missing) more than the entered budget."
+        case .searchLimitReached:
+            return ProtectedMonthlyBudget.SearchLimitReached().localizedDescription
         case .cancelled:
             return "The budget calculation was cancelled. Recalculate the budget."
         }
