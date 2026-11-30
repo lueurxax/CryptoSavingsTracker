@@ -234,8 +234,18 @@ final class FamilySharingUITests: XCTestCase {
         XCTAssertTrue(shareButton.waitForExistence(timeout: 5), "Scope preview trigger should be visible")
         shareButton.tap()
 
-        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5), "Scope preview must keep Continue discoverable")
-        XCTAssertTrue(app.buttons["Cancel"].exists, "Scope preview must keep Cancel discoverable")
+        let continueButton = app.buttons["Continue"]
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(continueButton.waitForExistence(timeout: 5), "Scope preview must keep Continue discoverable")
+        XCTAssertTrue(cancel.exists, "Scope preview must keep Cancel discoverable")
+        #if os(iOS)
+        XCTAssertTrue(continueButton.isHittable && cancel.isHittable)
+        XCTAssertLessThan(cancel.frame.maxY, continueButton.frame.minY)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "Family Access footer at accessibility text size"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        #endif
     }
 
     func testContinuingFromScopePreviewShowsSharingErrorWhenThereAreNoGoals() {

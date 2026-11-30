@@ -239,7 +239,7 @@ final class MonthlyPlanningUITests: XCTestCase {
         XCTAssertTrue(amountEditor.waitForExistence(timeout: 8), "The custom amount should open after Goal Actions closes.")
         XCTAssertTrue(app.buttons["Save Custom Amount"].exists)
         XCTAssertFalse(app.buttons["Clear Custom Amount"].exists)
-        amountEditor.buttons["Cancel"].tap()
+        app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(amountEditor.waitForNonExistence(timeout: 5))
     }
 
@@ -432,7 +432,7 @@ final class MonthlyPlanningUITests: XCTestCase {
         budgetAction.tap()
         let sheet = app.navigationBars["Budget Plan"]
         XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-        sheet.buttons["Cancel"].tap()
+        app.buttons["Cancel"].firstMatch.tap()
 
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
         assertDockWidth(startButton, fulfills: { $0 < expandedWidth * 0.75 })
@@ -534,7 +534,7 @@ final class MonthlyPlanningUITests: XCTestCase {
         XCTAssertTrue(fixButton.isHittable, "The shortfall should have a prominent Fix Budget Shortfall action")
         fixButton.tap()
         XCTAssertTrue(app.navigationBars["Budget Plan"].waitForExistence(timeout: 5))
-        app.navigationBars["Budget Plan"].buttons["Cancel"].tap()
+        app.buttons["Cancel"].firstMatch.tap()
 
         XCTAssertTrue(app.navigationBars["Budget Plan"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(shortfall.evaluate(with: summary), "Shortfall should remain after canceling the budget editor")

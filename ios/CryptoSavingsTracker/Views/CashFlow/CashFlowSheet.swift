@@ -81,7 +81,7 @@ struct CashFlowForm<Content: View, PrimaryAction: View, AdditionalActions: View>
         }
         .disabled(busy)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            #if os(macOS)
+            #if os(iOS) || os(macOS)
             VStack(spacing: 0) {
                 additionalActions()
                 DesignSystemSheetActions(allowsDefaultAction: false) {
@@ -114,9 +114,6 @@ struct CashFlowForm<Content: View, PrimaryAction: View, AdditionalActions: View>
         #endif
         #if !os(macOS)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                cancelButton
-            }
             #if os(iOS)
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -124,6 +121,10 @@ struct CashFlowForm<Content: View, PrimaryAction: View, AdditionalActions: View>
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
                 .accessibilityHint("Closes the keyboard")
+            }
+            #else
+            ToolbarItem(placement: .cancellationAction) {
+                cancelButton
             }
             #endif
         }

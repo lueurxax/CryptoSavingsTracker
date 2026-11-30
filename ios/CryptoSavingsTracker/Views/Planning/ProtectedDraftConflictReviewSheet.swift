@@ -62,7 +62,7 @@ struct ProtectedDraftConflictReviewSheet: View {
             }
             .formStyle(.grouped)
             .navigationTitle("Review Drafts")
-            #if os(macOS)
+            #if os(macOS) || os(iOS)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 DesignSystemSheetActions(allowsDefaultAction: false) {
                     cancelButton

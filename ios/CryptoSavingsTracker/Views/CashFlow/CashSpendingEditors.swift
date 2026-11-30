@@ -24,7 +24,7 @@ struct CashEditorSheet<Content: View>: View {
                             .foregroundStyle(DesignSystemColors.error(scheme))
                             .accessibilityAddTraits(.updatesFrequently)
                     }
-                    #if !os(macOS)
+                    #if !os(iOS) && !os(macOS)
                     saveButton
                         .buttonStyle(DesignSystemPrimaryButtonStyle())
                     #endif
@@ -35,7 +35,7 @@ struct CashEditorSheet<Content: View>: View {
             }
             .background(DesignSystemColors.canvas(scheme))
             .navigationTitle(title)
-            #if os(macOS)
+            #if os(iOS) || os(macOS)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 DesignSystemSheetActions(allowsDefaultAction: false) {
                     cancelButton

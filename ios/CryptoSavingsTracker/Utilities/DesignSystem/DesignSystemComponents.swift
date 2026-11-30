@@ -5,15 +5,34 @@ enum DesignSystemLayout {
     static let sheetCornerRadius: CGFloat = 24
 }
 
-#if os(macOS)
+#if os(macOS) || os(iOS)
 struct DesignSystemSheetActions<Cancel: View, Primary: View>: View {
     @Environment(\.colorScheme) private var colorScheme
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #endif
 
     var allowsDefaultAction = true
     @ViewBuilder var cancel: () -> Cancel
     @ViewBuilder var primary: () -> Primary
 
     var body: some View {
+        actionRow
+            .padding(.horizontal, DesignSystemLayout.contentInset)
+            .padding(.vertical, verticalInset)
+            .background(surface)
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(DesignSystemColors.surfaceStroke(colorScheme))
+                    .frame(height: 1)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+    }
+
+    @ViewBuilder
+    private var actionRow: some View {
+        #if os(macOS)
         HStack(spacing: DesignSystemSpacing.row) {
             Spacer()
             cancel()
@@ -23,15 +42,33 @@ struct DesignSystemSheetActions<Cancel: View, Primary: View>: View {
                 .buttonStyle(DesignSystemPrimaryButtonStyle(expands: false))
                 .keyboardShortcut(allowsDefaultAction ? .defaultAction : nil)
         }
-        .padding(DesignSystemLayout.contentInset)
-        .background(DesignSystemColors.card(colorScheme))
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(DesignSystemColors.surfaceStroke(colorScheme))
-                .frame(height: 1)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
+        #else
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: DesignSystemSpacing.compact))
+            : AnyLayout(HStackLayout(spacing: DesignSystemSpacing.row))
+        layout {
+            cancel()
+                .designSystemSecondaryButton()
+            primary()
+                .buttonStyle(DesignSystemPrimaryButtonStyle())
         }
+        #endif
+    }
+
+    private var verticalInset: CGFloat {
+        #if os(macOS)
+        DesignSystemLayout.contentInset
+        #else
+        DesignSystemSpacing.compact
+        #endif
+    }
+
+    private var surface: Color {
+        #if os(macOS)
+        DesignSystemColors.card(colorScheme)
+        #else
+        DesignSystemColors.elevatedSurface(colorScheme)
+        #endif
     }
 }
 #endif

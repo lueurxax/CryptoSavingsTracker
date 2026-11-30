@@ -113,7 +113,7 @@ struct AddTransactionView: View {
             .padding(24)
 
             DesignSystemSheetActions {
-                Button("Cancel", role: .cancel) { dismiss() }
+                cancelButton
             } primary: {
                 saveButton
             }
@@ -134,20 +134,30 @@ struct AddTransactionView: View {
             .scrollDismissesKeyboard(.interactively)
             #endif
             .safeAreaInset(edge: .bottom, spacing: 0) {
+                #if os(iOS)
+                DesignSystemSheetActions {
+                    cancelButton
+                } primary: {
+                    saveButton
+                }
+                #else
                 saveButton
                     .buttonStyle(DesignSystemPrimaryButtonStyle())
                     .padding(.horizontal, DesignSystemLayout.contentInset)
                     .padding(.vertical, 12)
                     .background(DesignSystemColors.canvas(colorScheme))
+                #endif
             }
             .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
             .navigationTitle("New Transaction")
             .navigationBarTitleDisplayMode(.inline)
+            #if !os(iOS)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", role: .cancel) { dismiss() }
+                    cancelButton
                 }
             }
+            #endif
         }
         .tint(DesignSystemColors.link(colorScheme))
 #endif
@@ -207,6 +217,10 @@ struct AddTransactionView: View {
                 .accessibilityIdentifier("transactionDatePicker")
         }
         .designSystemCard(.groupedFields)
+    }
+
+    private var cancelButton: some View {
+        Button("Cancel", role: .cancel) { dismiss() }
     }
 
     private var saveButton: some View {

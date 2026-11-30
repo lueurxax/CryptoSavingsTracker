@@ -82,6 +82,12 @@ struct CashFlowExchangeForm: View {
             }
             .padding(.horizontal, DesignSystemLayout.contentInset)
             .padding(.vertical, DesignSystemSpacing.compact)
+            #elseif os(iOS)
+            VStack(spacing: DesignSystemSpacing.compact) {
+                exchangeActions
+            }
+            .padding(.horizontal, DesignSystemLayout.contentInset)
+            .padding(.vertical, DesignSystemSpacing.compact)
             #else
             exchangeActions
             #endif

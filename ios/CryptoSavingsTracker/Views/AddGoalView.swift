@@ -473,6 +473,9 @@ struct AddGoalView: View {
                 .padding(.top, 8)
                 .navigationTitle("New Goal")
                 .navigationBarTitleDisplayMode(.inline)
+                #if os(iOS)
+                .navigationBarBackButtonHidden(true)
+                #else
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) {
                         Button("Cancel") {
@@ -480,7 +483,8 @@ struct AddGoalView: View {
                         }
                     }
                 }
-                .safeAreaInset(edge: .bottom) {
+                #endif
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     GoalFormBottomActionBar(
                         validationIssues: shouldShowValidationFeedback ? validationIssues : [],
                         saveErrorMessage: saveErrorMessage,
@@ -489,6 +493,7 @@ struct AddGoalView: View {
                         primaryButtonIdentifier: "saveGoalButton",
                         focusedFieldIdentifier: focusedFieldIdentifier,
                         onRetry: saveErrorMessage == nil ? nil : { Task { await saveGoal() } },
+                        onCancel: { requestCancel(stage: "ios_toolbar_cancel") },
                         onPrimaryAction: { Task { await saveGoal() } }
                     )
                 }
