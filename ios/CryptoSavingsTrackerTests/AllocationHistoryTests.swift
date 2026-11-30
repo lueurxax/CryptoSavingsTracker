@@ -36,7 +36,7 @@ final class AllocationHistoryTests: XCTestCase {
         let context = container.mainContext
         let asset = Asset(currency: "EUR")
         asset.balanceSource = "revolut"
-        let first = Goal(name: "First", currency: "EUR", targetAmount: 500, deadline: .distantFuture)
+        let first = Goal(name: "First", currency: "GBP", targetAmount: 500, deadline: .distantFuture)
         let second = Goal(name: "Second", currency: "EUR", targetAmount: 500, deadline: .distantFuture)
         context.insert(asset)
         context.insert(first)

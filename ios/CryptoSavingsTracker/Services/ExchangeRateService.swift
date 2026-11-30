@@ -601,6 +601,8 @@ class ExchangeRateService: ExchangeRateServiceProtocol {
     private static func cashFlowTestQuote(from: String, to: String) -> ExchangeRateSnapshotEvidence? {
         let rate: Double
         switch (from, to) {
+        case ("GBP", "EUR") where UITestRevolutAllocationFixture.isEnabled:
+            rate = 1.25
         case ("USDT", "EUR") where UITestFlags.shouldSeedCashFlow || UITestFlags.shouldSeedCashReplacementPairs:
             rate = 0.90
         case ("BTC", "GBP") where UITestFlags.shouldSeedCashReplacementPairs:

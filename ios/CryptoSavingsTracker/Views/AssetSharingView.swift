@@ -47,9 +47,7 @@ struct AssetSharingView: View {
     }
     
     private var activeGoals: [Goal] {
-        allGoals.filter {
-            $0.lifecycleStatus == .active && (!asset.isRevolutBacked || $0.currency.uppercased() == asset.currency.uppercased())
-        }
+        allGoals.filter { $0.lifecycleStatus == .active }
     }
 
     private var existingAllocationEntries: [AssetAllocationEditorEntry] {

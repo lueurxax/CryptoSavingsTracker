@@ -465,8 +465,10 @@ struct RevolutBalanceFlowRecoveryTests {
     }
 
     @Test("Create and Edit use the selected currency account for ordinary goal allocations",
-          arguments: [false, true], ["EUR", "GBP", "JPY"])
-    func linkedAssetFundsGoals(editExisting: Bool, currency: String) async throws {
+          arguments: [false, true], ["EUR", "GBP", "JPY", "GBP→EUR"])
+    func linkedAssetFundsGoals(editExisting: Bool, currencyPair: String) async throws {
+        let currency = currencyPair == "GBP→EUR" ? "GBP" : currencyPair
+        let goalCurrency = currencyPair == "GBP→EUR" ? "EUR" : currency
         let now = Date()
         backend.date = now
         backend.emulateChangeTags = true
@@ -490,7 +492,7 @@ struct RevolutBalanceFlowRecoveryTests {
             let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
             let container = try ModelContainer(for: schema, configurations: [configuration])
             let context = container.mainContext
-            let travel = Goal(name: "Travel", currency: currency, targetAmount: 1_000, deadline: .distantFuture)
+            let travel = Goal(name: "Travel", currency: goalCurrency, targetAmount: 1_000, deadline: .distantFuture)
             let laptop = Goal(name: "Laptop", currency: currency, targetAmount: 1_000, deadline: .distantFuture)
             let unrelated = Goal(name: "Other currency", currency: other, targetAmount: 1_000, deadline: .distantFuture)
             context.insert(travel)
@@ -526,9 +528,9 @@ struct RevolutBalanceFlowRecoveryTests {
                 try await service.setRevolutBacked(true, for: manual)
                 asset = manual
             } else {
-                asset = try await service.createAsset(currency: currency, address: nil, chainId: nil, goal: unrelated,
+                asset = try await service.createAsset(currency: currency, address: nil, chainId: nil, goal: travel,
                                                       id: assetID, revolutBacked: true)
-                let initialGoal = await GoalCalculationService(modelContext: context).getCurrentTotalResult(for: unrelated)
+                let initialGoal = await GoalCalculationService(modelContext: context).getCurrentTotalResult(for: travel)
                 #expect(initialGoal.total == 0)
                 #expect(initialGoal.error == nil)
                 #expect(asset.getAllocatedValue(for: travel, totalAssetValue: initialBalance) == 0)
@@ -541,6 +543,12 @@ struct RevolutBalanceFlowRecoveryTests {
             #expect(asset.revolutFundingProjection?.free == (currency == "JPY" ? 152 : 15_237))
             #expect(asset.getAllocatedValue(for: travel, totalAssetValue: initialBalance) == 300)
             #expect(asset.getAllocatedValue(for: laptop, totalAssetValue: initialBalance) == 200)
+            let exchange = MockExchangeRateService()
+            exchange.setRate(from: "GBP", to: "EUR", rate: 1.25)
+            let goalValues = GoalCalculationService(exchangeRateService: exchange, tatumService: DIContainer.shared.tatumService)
+            let initialValue = await goalValues.getCurrentTotalResult(for: travel)
+            #expect(initialValue.total == (goalCurrency == currency ? 300 : 375))
+            #expect(initialValue.error == nil)
             bank.currentTime = now
             available["balance_amount"] = ["currency": currency, "amount": "450.00"]
             bank.balances = [otherBalance, available]
@@ -551,6 +559,22 @@ struct RevolutBalanceFlowRecoveryTests {
             #expect(asset.getAllocatedValue(for: laptop, totalAssetValue: 450) == 180)
             #expect(asset.revolutFundingProjection?.shortfall == 50 * units)
             #expect(asset.revolutFundingProjection?.free == 0)
+            let refreshedValue = await goalValues.getCurrentTotalResult(for: travel)
+            #expect(refreshedValue.total == (goalCurrency == currency ? 270 : 337.5))
+            #expect(refreshedValue.error == nil)
+            if goalCurrency != currency {
+                let evidence = try #require(refreshedValue.financialInputEvidence)
+                #expect(evidence.assetBalances.map(\.fundedMinorUnits) == [27_000])
+                #expect(evidence.exchangeRates.map(\.consumedRate) == [Double(1.25).bitPattern])
+                #expect(goalValues.financialInputEvidenceIsCurrent(evidence, for: travel))
+                exchange.setRate(from: "GBP", to: "EUR", rate: 0)
+                let invalidRateValue = await goalValues.getCurrentTotalResult(for: travel)
+                #expect(invalidRateValue.error != nil)
+                exchange.shouldFail = true
+                let unavailableValue = await goalValues.getCurrentTotalResult(for: travel)
+                #expect(unavailableValue.total == 0)
+                #expect(unavailableValue.error != nil)
+            }
             #expect(balances.assignments(for: assetID, currency: currency) == [travel.id: 300 * units, laptop.id: 200 * units])
             #expect(try context.fetch(FetchDescriptor<Transaction>()).map(\.id) == originalTransactions)
             #expect(!bank.requests.contains { $0.url?.path.contains("/transactions") == true })

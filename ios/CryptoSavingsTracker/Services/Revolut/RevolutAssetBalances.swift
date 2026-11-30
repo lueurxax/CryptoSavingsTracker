@@ -30,6 +30,13 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
     private var accountObserver: NSObjectProtocol?
 
     private convenience init() {
+        #if DEBUG
+        if UITestRevolutAllocationFixture.isEnabled {
+            self.init(commit: { try UITestRevolutAllocationFixture.commit($0, $1, $2) },
+                      read: { UITestRevolutAllocationFixture.read($0) })
+            return
+        }
+        #endif
         self.init(commit: { snapshot, previous, proposed in
             let link = try RevolutLocalStore.load(RevolutAssetLink.self, for: .link)
             let device = try RevolutLocalStore.load(UUID.self, for: .sourceDevice)

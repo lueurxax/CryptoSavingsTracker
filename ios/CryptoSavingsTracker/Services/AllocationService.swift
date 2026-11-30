@@ -114,7 +114,6 @@ struct AllocationService {
             let amount = RevolutCurrency.amount(units, currency: currency)
             let matches = goals.filter { $0.id == id }
             guard matches.count == 1, let goal = matches.first,
-                  goal.currency.uppercased() == asset.currency.uppercased(),
                   RevolutCurrency.exactUnits(amount, currency: currency) == units
             else { throw AllocationError.bankSplitInvalid }
             restored.append((goal, amount))
@@ -601,8 +600,7 @@ extension AllocationService {
         var draft: [UUID: Int64] = [:]
         for (goal, amount) in allocations {
             guard let units = RevolutCurrency.exactUnits(amount, currency: asset.currency.uppercased()), units >= 0,
-                  draft.updateValue(units, forKey: goal.id) == nil,
-                  units == 0 || goal.currency.uppercased() == asset.currency.uppercased()
+                  draft.updateValue(units, forKey: goal.id) == nil
             else { throw AllocationError.bankSplitInvalid }
             let sum = total.addingReportingOverflow(units)
             guard !sum.overflow else { throw AllocationError.bankSplitInvalid }

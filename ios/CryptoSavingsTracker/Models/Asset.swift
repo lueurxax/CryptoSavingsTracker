@@ -132,8 +132,7 @@ final class Asset {
                 guard recorded.updateValue(amount, forKey: goal.id) == nil else { return nil }
             }
             if goal.lifecycleStatus == .active {
-                guard amount == 0 || goal.currency.uppercased() == currency.uppercased(),
-                      assignments.updateValue(amount, forKey: goal.id) == nil else { return nil }
+                guard assignments.updateValue(amount, forKey: goal.id) == nil else { return nil }
             } else {
                 let sum = reserve.addingReportingOverflow(amount)
                 guard !sum.overflow else { return nil }

@@ -635,6 +635,43 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     }
 
     @MainActor
+    func testRevolutGBPAssetAllocatesToEURGoalFromAssetRow() {
+        relaunch(extraArguments: ["UITEST_SEED_REVOLUT_GBP_ALLOCATION", "-AppleLocale", "en_US"])
+        let goal = app.buttons["goalRow-Holidays in UK"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 8))
+        goal.tap()
+        expandAssetRow(for: "GBP")
+        let bankRow = app.buttons["assetRow-GBP"]
+        XCTAssertTrue(bankRow.label.contains("459.77"))
+        XCTAssertTrue(bankRow.label.contains("0.00 for this goal"))
+        let allocate = app.buttons["manageAllocationButton"]
+        XCTAssertTrue(allocate.waitForExistence(timeout: 5))
+        allocate.tap()
+
+        let field = app.textFields["allocGoalAmountField-Holidays in UK"]
+        for _ in 0..<5 where !field.isHittable { app.swipeUp() }
+        XCTAssertTrue(field.isHittable, "The EUR goal must accept assignments from its GBP asset.")
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
+        clearTextField(field)
+        field.typeText("100")
+        XCTAssertEqual(field.value as? String, "100")
+        let save = app.buttons["saveAllocationsButton"]
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 8))
+        let assigned = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "459.77", "100.00 for this goal")
+        let bankUpdated = XCTNSPredicateExpectation(predicate: assigned, object: bankRow)
+        XCTAssertEqual(XCTWaiter.wait(for: [bankUpdated], timeout: 8), .completed)
+
+        let progress = app.descendants(matching: .any)["goalSummaryProgress"]
+        let converted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "25%"), object: progress)
+        XCTAssertEqual(XCTWaiter.wait(for: [converted], timeout: 10), .completed, "£100 covers €125 of the €500 goal.")
+        allocate.tap()
+        for _ in 0..<5 where !field.isHittable { app.swipeUp() }
+        XCTAssertEqual(field.value as? String, "100")
+    }
+
+    @MainActor
     func testExistingGBPAssetKeepsRevolutDraftAfterReturningFromSafariUntilCancel() {
         openNewFiatAsset(currency: "GBP")
         tapForce(app.buttons["saveAssetButton"])
