@@ -244,7 +244,7 @@ struct RevolutAPI {
         let response = try Self.decode(BalanceResponse.self, data)
         let amounts = response.balances.filter { $0.type == "ITAV" && $0.balanceAmount.currency == currency }
         let observedAt = now()
-        guard amounts.count == 1, let amount = amounts.first, amount.applies(on: observedAt),
+        guard amounts.count == 1, let amount = amounts.first,
               let minorUnits = Self.exactMinorUnits(amount.balanceAmount.amount, currency: currency) else {
             throw RevolutAPIError.availableBalanceNotVerified
         }
@@ -714,19 +714,9 @@ private struct BalanceResponse: Decodable {
     struct BankBalance: Decodable {
         let type: String
         let balanceAmount: Amount
-        let referenceDate: String?
-
         enum CodingKeys: String, CodingKey {
             case type = "balance_type"
             case balanceAmount = "balance_amount"
-            case referenceDate = "reference_date"
-        }
-
-        func applies(on date: Date) -> Bool {
-            guard let referenceDate else { return true }
-            guard let zone = TimeZone(identifier: "Asia/Nicosia") else { return false }
-            let day = Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
-            return referenceDate == date.formatted(day)
         }
     }
 
