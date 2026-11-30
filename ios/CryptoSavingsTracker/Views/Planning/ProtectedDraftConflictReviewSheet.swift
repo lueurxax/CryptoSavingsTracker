@@ -24,7 +24,7 @@ struct ProtectedDraftConflictReviewSheet: View {
                             Text(budgetLabel(budget))
                         } else {
                             Picker("Budget to keep", selection: $selectedBudget) {
-                                Text("Choose a budget").tag(nil as UUID?)
+                                Text("Choose budget and payment day").tag(nil as UUID?)
                                 ForEach(review.budgets) { budget in
                                     Text(budgetLabel(budget)).tag(Optional(budget.id))
                                 }
@@ -53,7 +53,9 @@ struct ProtectedDraftConflictReviewSheet: View {
                 }
 
                 Section {
-                    Text("Replace the conflicting drafts with one draft using your current goals and the edits above.")
+                    Text(review.preservesExistingRows
+                         ? "Keep the existing goal edits and use each goal’s current minimum setting with the selected payment schedule."
+                         : "Replace the conflicting drafts with one draft using your current goals and the edits above.")
                         .foregroundStyle(.secondary)
                 }
                 if let errorMessage {
@@ -88,7 +90,7 @@ struct ProtectedDraftConflictReviewSheet: View {
     }
 
     private var replaceDraftsButton: some View {
-        Button("Replace Drafts") {
+        Button(review.preservesExistingRows ? "Resolve Draft" : "Replace Drafts") {
             do {
                 try onResolve(selectedBudget, selectedEdits)
                 dismiss()

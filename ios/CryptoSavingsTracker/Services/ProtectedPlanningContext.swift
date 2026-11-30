@@ -68,6 +68,19 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
         let protectedDrafts: [CompleteDraft]
         let ordinaryHeads: [MonthlyExecutionRecord]
         let ordinaryPlans: [MonthlyPlan]
+        let splitDraft: SplitDraft?
+
+        var revisions: [ProtectedPlanningContext] {
+            if let splitDraft { return [splitDraft.headRevision, splitDraft.rowRevision] }
+            return protectedDrafts.map(\.revision)
+        }
+    }
+
+    struct SplitDraft {
+        let record: MonthlyExecutionRecord
+        let headRevision: ProtectedPlanningContext
+        let rowRevision: ProtectedPlanningContext
+        let plans: [MonthlyPlan]
     }
 
     struct ExpiredConflictRoute: Equatable {
@@ -149,8 +162,13 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
         let plans = try context.fetch(FetchDescriptor<MonthlyPlan>(predicate: #Predicate { $0.monthLabel == month }))
         let replicas = plans.filter { $0.protectedPlanningContextData != nil }
         let ordinaryPlans = plans.filter { $0.protectedPlanningContextData == nil }
-        guard let drafts = completeDrafts(records: protectedHeads, plans: replicas),
-              ordinaryPlans.allSatisfy(Self.isOrdinaryDraftPlan) else { return nil }
+        guard ordinaryPlans.allSatisfy(Self.isOrdinaryDraftPlan) else { return nil }
+        guard let drafts = completeDrafts(records: protectedHeads, plans: replicas) else {
+            guard records.count == 1, ordinaryPlans.isEmpty, let record = protectedHeads.first,
+                  let split = try splitDraft(record: record, plans: replicas, month: month, in: context)
+            else { return nil }
+            return DraftConflict(protectedDrafts: [], ordinaryHeads: [], ordinaryPlans: [], splitDraft: split)
+        }
 
         let ordinaryHeads = records.filter { $0.protectedDraftContextData == nil }
         let ordinaryMembership = ordinaryHeads.map { Set($0.goalIds) }
@@ -163,7 +181,24 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
               try goalsForMembershipSelection(
                   drafts: drafts, alsoRequiring: declaredGoalIDs.union(ordinaryPlans.map(\.goalId)), in: context
               ) != nil else { return nil }
-        return DraftConflict(protectedDrafts: drafts, ordinaryHeads: ordinaryHeads, ordinaryPlans: ordinaryPlans)
+        return DraftConflict(protectedDrafts: drafts, ordinaryHeads: ordinaryHeads, ordinaryPlans: ordinaryPlans,
+                             splitDraft: nil)
+    }
+
+    private static func splitDraft(
+        record: MonthlyExecutionRecord, plans: [MonthlyPlan], month: String, in context: ModelContext
+    ) throws -> SplitDraft? {
+        // Both settings snapshots must describe the same complete draft roster.
+        // An incomplete or mixed row cohort can still be a CloudKit import in flight.
+        guard let data = record.protectedDraftContextData, let head = try? decode(data),
+              head.month == month, let headID = head.revisionID, head.matches(plans),
+              Set(plans.map(\.id)).count == plans.count,
+              plans.allSatisfy({ $0.stateRawValue == MonthlyPlan.PlanState.draft.rawValue && $0.executionRecord == nil }),
+              let rows = try? read(from: plans), let rowID = rows.revisionID, rowID != headID
+        else { return nil }
+        let goals = try context.fetch(GoalListQuery.activeDescriptor())
+        guard head.matches(goals: goals) || rows.matches(goals: goals) else { return nil }
+        return SplitDraft(record: record, headRevision: head, rowRevision: rows, plans: plans)
     }
 
     /// Complete drafts have one exact head and one draft row per declared goal, with no orphan revisions.
@@ -255,7 +290,7 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
         guard month == PlanningMonthContract.storageLabel(for: date),
               let conflict = try completeConflict(for: month, in: context),
               conflict.ordinaryHeads.isEmpty, conflict.ordinaryPlans.isEmpty,
-              let last = conflict.protectedDrafts.map(\.revision).max(by: { lhs, rhs in
+              let last = conflict.revisions.max(by: { lhs, rhs in
                   if lhs.paymentDay == rhs.paymentDay {
                       return (lhs.revisionID?.uuidString ?? "") < (rhs.revisionID?.uuidString ?? "")
                   }

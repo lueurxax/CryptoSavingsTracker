@@ -145,6 +145,10 @@ private struct MonthlyPlanningContainerContent: View {
             guard case .planning(let currentMonth, _) = cycleState, currentMonth != newMonth else { return }
             Task { await loadExecutionRecord() }
         }
+        .onChange(of: planningViewModel.error is ProtectedPlanningContext.DraftError) { _, hasConflict in
+            guard hasConflict, case .planning = cycleState else { return }
+            Task { await loadExecutionRecord() }
+        }
         .onChange(of: executionCoordinator.isExecuting) { _, newValue in
             // Sync local @State from coordinator changes
             isExecuting = newValue
