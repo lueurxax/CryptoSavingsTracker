@@ -549,6 +549,10 @@ private struct ActiveGoalDetailContent: View {
     var body: some View {
         detailWithSheets
             .onReceive(NotificationCenter.default.publisher(for: .goalProgressRefreshed), perform: goalProgressRefreshed)
+            .onReceive(NotificationCenter.default.publisher(for: .goalUpdated)) { notification in
+                guard (notification.userInfo?["goalIds"] as? [UUID])?.contains(goal.id) == true else { return }
+                goalProgressRefreshed(notification)
+            }
             .alert("Asset Not Deleted", isPresented: assetMutationAlert) {
                 Button("Retry") { retryAssetMutation() }
                 Button("Cancel", role: .cancel) { assetMutationRetryState.cancel() }

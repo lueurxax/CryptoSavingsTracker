@@ -274,6 +274,10 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
         
         for allocation in (goal.allocations ?? []) {
             guard let asset = allocation.asset else { continue }
+            if asset.isRevolutBacked {
+                totalValue += await getAllocatedValue(from: asset, to: goal)
+                continue
+            }
 
             // Get the asset's total value (including on-chain balance if available)
             let assetViewModel = AssetViewModel(asset: asset, tatumService: DIContainer.shared.tatumService)
@@ -281,9 +285,9 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
             
             // Get asset value in the goal's currency
             let assetValueInGoalCurrency = await getAssetValueInGoalCurrency(
-                asset: asset,
-                goalCurrency: goal.currency,
-                assetViewModel: assetViewModel
+                amount: assetViewModel.totalBalance,
+                assetCurrency: asset.currency,
+                goalCurrency: goal.currency
             )
             
             // Calculate allocated portion using the fixed-amount allocation target.
@@ -302,37 +306,35 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
     /// Helper method to get asset value in the goal's currency
     @MainActor
     private static func getAssetValueInGoalCurrency(
-        asset: Asset,
-        goalCurrency: String,
-        assetViewModel: AssetViewModel
+        amount: Double,
+        assetCurrency: String,
+        goalCurrency: String
     ) async -> Double {
-        let totalAssetValue = assetViewModel.totalBalance
-        
-        // If asset currency matches goal currency, no conversion needed
-        if asset.currency.uppercased() == goalCurrency.uppercased() {
-            return totalAssetValue
-        }
-        
-        // Convert from asset currency to goal currency
+        guard amount != 0, assetCurrency.uppercased() != goalCurrency.uppercased() else { return amount }
+
         do {
             let exchangeRate = try await DIContainer.shared.exchangeRateService.fetchRate(
-                from: asset.currency,
+                from: assetCurrency,
                 to: goalCurrency
             )
-            return totalAssetValue * exchangeRate
+            let converted = amount * exchangeRate
+            guard exchangeRate > 0, converted.isFinite else { throw ExchangeRateError.rateNotAvailable }
+            return converted
         } catch {
-            AppLog.error("Failed to get exchange rate from \(asset.currency) to \(goalCurrency): \(error.localizedDescription)", category: .exchangeRate)
-            // Skip adding to total to avoid incorrect fallback
+            AppLog.error("Failed to get exchange rate from \(assetCurrency) to \(goalCurrency): \(error.localizedDescription)", category: .exchangeRate)
             return 0
         }
     }
-    
+
     /// Get allocated value from a specific asset to a goal
     @MainActor static func getAllocatedValue(from asset: Asset, to goal: Goal) async -> Double {
         if asset.isRevolutBacked {
-            guard asset.currency.uppercased() == goal.currency.uppercased() else { return 0 }
             await RevolutAssetBalances.shared.reload(assetID: asset.id)
-            return asset.getAllocatedValue(for: goal, totalAssetValue: 0)
+            return await getAssetValueInGoalCurrency(
+                amount: asset.getAllocatedValue(for: goal, totalAssetValue: 0),
+                assetCurrency: asset.currency,
+                goalCurrency: goal.currency
+            )
         }
         guard let allocation = (goal.allocations ?? []).first(where: { $0.asset?.id == asset.id }) else {
             return 0.0
@@ -342,9 +344,9 @@ class GoalCalculationService: GoalCalculationServiceProtocol {
         await assetViewModel.refreshBalances()
         
         let assetValueInGoalCurrency = await getAssetValueInGoalCurrency(
-            asset: asset,
-            goalCurrency: goal.currency,
-            assetViewModel: assetViewModel
+            amount: assetViewModel.totalBalance,
+            assetCurrency: asset.currency,
+            goalCurrency: goal.currency
         )
         
         let assetBalance = assetViewModel.totalBalance

@@ -155,49 +155,59 @@ private func contribution(
     tatumService: TatumServiceProtocol,
     exchangeRateService: ExchangeRateServiceProtocol
 ) async -> GoalBalanceContribution {
+    let balanceEvidence: GoalFinancialInputEvidence.AssetBalance
+    let allocatedPortion: Double
+    var hasConversionError: Bool
+
     if snapshot.bankBacked {
-        let valid = snapshot.fundedMinorUnits != nil && snapshot.assetCurrency.uppercased() == goalCurrency.uppercased()
-        return GoalBalanceContribution(
-            balanceEvidence: .init(allocationID: snapshot.allocationID, assetID: snapshot.assetID,
-                                   consumedAmount: snapshot.manualBalance.bitPattern,
-                                   authoritativeAmount: snapshot.manualBalance.bitPattern, balanceCache: nil,
-                                   bankObservedAt: snapshot.bankObservedAt, fundedMinorUnits: snapshot.fundedMinorUnits),
-            total: valid ? RevolutCurrency.amount(snapshot.fundedMinorUnits ?? 0, currency: snapshot.assetCurrency.uppercased()) : 0,
-            hasConversionError: !valid, exchangeRateEvidence: nil
+        balanceEvidence = .init(
+            allocationID: snapshot.allocationID,
+            assetID: snapshot.assetID,
+            consumedAmount: snapshot.manualBalance.bitPattern,
+            authoritativeAmount: snapshot.manualBalance.bitPattern,
+            balanceCache: nil,
+            bankObservedAt: snapshot.bankObservedAt,
+            fundedMinorUnits: snapshot.fundedMinorUnits
         )
+        allocatedPortion = RevolutCurrency.amount(snapshot.fundedMinorUnits ?? 0, currency: snapshot.assetCurrency.uppercased())
+        hasConversionError = snapshot.fundedMinorUnits == nil
+    } else {
+        let balanceResult = await currentAmount(
+            manualBalance: snapshot.manualBalance,
+            address: snapshot.address,
+            chainId: snapshot.chainId,
+            currency: snapshot.assetCurrency,
+            tatumService: tatumService
+        )
+        // Retain the cache entry consumed by this balance before an FX request can suspend.
+        // A later refresh with the same numeric balance must still invalidate its old receipt.
+        let cacheEvidence = balanceCacheEvidence(
+            chainID: snapshot.chainId,
+            address: snapshot.address,
+            currency: snapshot.assetCurrency
+        )
+        let authoritativeBalance = snapshot.manualBalance
+            + (cacheEvidence.map { Double(bitPattern: $0.balance) } ?? 0)
+        balanceEvidence = .init(
+            allocationID: snapshot.allocationID,
+            assetID: snapshot.assetID,
+            consumedAmount: balanceResult.amount.bitPattern,
+            authoritativeAmount: authoritativeBalance.bitPattern,
+            balanceCache: cacheEvidence
+        )
+        allocatedPortion = max(0, min(max(0, snapshot.amountValue), balanceResult.amount))
+        hasConversionError = balanceResult.error != nil
     }
-    let balanceResult = await currentAmount(
-        manualBalance: snapshot.manualBalance,
-        address: snapshot.address,
-        chainId: snapshot.chainId,
-        currency: snapshot.assetCurrency,
-        tatumService: tatumService
-    )
-    // Retain the cache entry consumed by this balance before an FX request can suspend.
-    // A later refresh with the same numeric balance must still invalidate its old receipt.
-    let cacheEvidence = balanceCacheEvidence(
-        chainID: snapshot.chainId,
-        address: snapshot.address,
-        currency: snapshot.assetCurrency
-    )
-    let authoritativeBalance = snapshot.manualBalance
-        + (cacheEvidence.map { Double(bitPattern: $0.balance) } ?? 0)
-    let balanceEvidence = GoalFinancialInputEvidence.AssetBalance(
-        allocationID: snapshot.allocationID,
-        assetID: snapshot.assetID,
-        consumedAmount: balanceResult.amount.bitPattern,
-        authoritativeAmount: authoritativeBalance.bitPattern,
-        balanceCache: cacheEvidence
-    )
-    let allocatedPortion = max(0, min(max(0, snapshot.amountValue), balanceResult.amount))
+
     var total = allocatedPortion
-    var hasConversionError = balanceResult.error != nil
     var exchangeRateEvidence: GoalFinancialInputEvidence.ExchangeRate?
 
     if allocatedPortion > 0, snapshot.assetCurrency.uppercased() != goalCurrency.uppercased() {
         do {
             let rate = try await exchangeRateService.fetchRate(from: snapshot.assetCurrency, to: goalCurrency)
-            total = allocatedPortion * rate
+            let converted = allocatedPortion * rate
+            guard rate > 0, converted.isFinite else { throw ExchangeRateError.rateNotAvailable }
+            total = converted
             exchangeRateEvidence = GoalFinancialInputEvidence.ExchangeRate(
                 allocationID: snapshot.allocationID,
                 from: snapshot.assetCurrency.uppercased(),

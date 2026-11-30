@@ -454,10 +454,10 @@ final class AssetMutationService: AssetMutationServiceProtocol {
         try validateRevolutBinding(for: asset)
         var assignments: [UUID: Int64] = [:]
         for allocation in asset.allocations ?? [] where allocation.amountValue != 0 {
-            guard let goal = allocation.goal, goal.currency.uppercased() == asset.currency.uppercased(),
+            guard let goal = allocation.goal,
                   let units = RevolutCurrency.exactUnits(allocation.amountValue, currency: asset.currency.uppercased()),
                   units > 0, assignments.updateValue(units, forKey: goal.id) == nil else {
-                throw PersistenceMutationError.validationFailed("Check the currency and amounts assigned to this asset before linking Revolut.")
+                throw PersistenceMutationError.validationFailed("Check the amounts assigned to this asset before linking Revolut.")
             }
         }
         return assignments
