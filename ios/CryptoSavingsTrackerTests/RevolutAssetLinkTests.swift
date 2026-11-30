@@ -475,8 +475,15 @@ struct RevolutBalanceFlowRecoveryTests {
         let initialAmount = currency == "JPY" ? "652" : "652.37"
         let initialBalance = try #require(Double(initialAmount))
         let units = currency == "JPY" ? 1 : Int64(100)
-        bank.balances = [RevolutProviderFixture.amount(currency, initialAmount, "ITAV"),
-                         RevolutProviderFixture.amount(other, "9999.99", "ITAV")]
+        var available = RevolutProviderFixture.amount(currency, initialAmount, "ITAV")
+        if currency == "GBP" {
+            available["reference_date"] = "2026-11-20"
+            bank.secondAccountCurrency = "GBP"
+            bank.secondHolder = NSNull()
+            bank.secondCreditLimit = NSNull()
+        }
+        let otherBalance = RevolutProviderFixture.amount(other, "9999.99", "ITAV")
+        bank.balances = [available, otherBalance]
         let balances = makeAssetBalances(at: now)
         try await RevolutAssetBalances.$shared.withValue(balances) {
             let schema = PersistenceStackFactory.schema
@@ -535,8 +542,8 @@ struct RevolutBalanceFlowRecoveryTests {
             #expect(asset.getAllocatedValue(for: travel, totalAssetValue: initialBalance) == 300)
             #expect(asset.getAllocatedValue(for: laptop, totalAssetValue: initialBalance) == 200)
             bank.currentTime = now
-            bank.balances = [RevolutProviderFixture.amount(other, "9999.99", "ITAV"),
-                             RevolutProviderFixture.amount(currency, "450.00", "ITAV")]
+            available["balance_amount"] = ["currency": currency, "amount": "450.00"]
+            bank.balances = [otherBalance, available]
             await flow.refresh()
             await balances.reload(assetID: assetID)
             #expect(asset.confirmedBalanceAmount == 450)

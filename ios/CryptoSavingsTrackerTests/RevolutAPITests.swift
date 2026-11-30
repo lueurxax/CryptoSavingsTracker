@@ -427,24 +427,21 @@ final class RevolutAPITests: XCTestCase {
         }
     }
 
-    func testAnExplicitHistoricalOrFutureReferenceDateCannotFundGoals() async throws {
+    func testLatestGBPAvailableBalanceUsesTheReadTimeRegardlessOfReferenceDate() async throws {
         let stub = Stub()
         let pending = try await stub.api.beginAuthorization()
-        let consent = try await stub.api.authorize(callback: stub.callback(for: pending), pending: pending, currency: "EUR")
-        let account = try XCTUnwrap(consent.accounts.first)
-        var amount = Stub.amount("EUR", "65", "ITAV")
-        for date in ["1969-12-31", "1970-01-02", "unknown"] {
+        let consent = try await stub.api.authorize(callback: stub.callback(for: pending), pending: pending, currency: "GBP")
+        let account = try XCTUnwrap(consent.accounts.first { $0.id == Stub.otherID })
+        var amount = Stub.amount("GBP", "65.37", "ITAV")
+        let referenceDates: [Any] = ["1969-12-20", "1970-01-01", "1970-01-02", NSNull(), 0]
+        for date in referenceDates {
             amount["reference_date"] = date
             stub.balances = [amount]
-            do {
-                _ = try await stub.api.balance(for: account, sessionID: consent.id, currency: "EUR")
-                XCTFail("An explicitly dated balance must apply today.")
-            } catch let error as RevolutAPIError { XCTAssertEqual(error, .availableBalanceNotVerified) }
+            let result = try await stub.api.balance(for: account, sessionID: consent.id, currency: "GBP")
+            XCTAssertEqual(result.minorUnits, 6_537)
+            XCTAssertEqual(result.observedAt, stub.currentTime)
+            XCTAssertTrue(result.fundingQualified)
         }
-        amount["reference_date"] = "1970-01-01"
-        stub.balances = [amount]
-        let result = try await stub.api.balance(for: account, sessionID: consent.id, currency: "EUR")
-        XCTAssertEqual(result.minorUnits, 6_500)
     }
 
     func testUnsupportedRequiredPSUHeadersStopBeforeBankAuthorization() async throws {
