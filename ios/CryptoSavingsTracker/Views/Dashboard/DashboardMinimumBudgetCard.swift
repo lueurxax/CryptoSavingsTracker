@@ -6,6 +6,7 @@ struct DashboardMinimumBudgetCard: View {
         case loading
         case loaded(MinimumMonthlyBudgetForecast)
         case unavailable
+        case calculationIncomplete
     }
 
     let state: State
@@ -40,6 +41,10 @@ struct DashboardMinimumBudgetCard: View {
                 forecastContent(forecast)
             case .unavailable:
                 Text("The forecast needs up-to-date goal balances and exchange rates.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            case .calculationIncomplete:
+                Text("The exact minimum budget could not be calculated for these goals.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }

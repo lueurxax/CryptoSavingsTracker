@@ -143,7 +143,7 @@ struct Wave1UXContractTests {
         #expect(localBridgeSyncView.contains(".designSystemCard("))
     }
 
-    @Test("Planning empty state uses the shared recovery component and opens Add Goal")
+    @Test("Planning distinguishes a load error from an empty goal list")
     func planningEmptyStateUsesSharedRecovery() throws {
         let root = repositoryRoot()
         let planningView = try readSource(
@@ -157,8 +157,11 @@ struct Wave1UXContractTests {
 
         #expect(!planningView.contains("EmptyView()"))
         #expect(planningView.contains("EmptyStateView("))
-        #expect(planningView.contains("title: \"No Active Goals\""))
+        #expect(planningView.contains(#"title: loadError == nil ? "No Active Goals" : "Planning Unavailable""#))
+        #expect(planningView.contains("description: loadError ??"))
+        #expect(planningView.contains("if loadError == nil, let onAddGoal"))
         #expect(planningView.contains(#"Label("Add Goal", systemImage: "plus")"#))
+        #expect(planningView.contains(#"Label("Refresh", systemImage: "arrow.clockwise")"#))
         #expect(planningView.contains("Button(action: onAddGoal)"))
         #expect(planningContainer.contains("PlanningView(viewModel: planningViewModel, onAddGoal:"))
         #expect(planningContainer.contains("showingAddGoal = true"))

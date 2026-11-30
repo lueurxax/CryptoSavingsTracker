@@ -411,6 +411,7 @@ enum BudgetComputationState: Equatable {
     case blockedInfeasible
     case blockedRates
     case blockedBalances
+    case blockedCalculation
 }
 
 struct ProtectedBudgetOutstandingGoal: Identifiable, Equatable {
@@ -436,4 +437,14 @@ struct BudgetComputationResult: Equatable {
     var protectedConflictDescription: String? = nil
     var protectedConflictFirstPayment: ScheduledPayment? = nil
     var protectedConflictOutstanding: [ProtectedBudgetOutstandingGoal] = []
+
+    var feasibility: FeasibilityResult {
+        let hasVerifiedShortfall = state == .blockedInfeasible
+            && (protectedConflictDescription == nil || shortfallCanonical.minorUnitValue > 0)
+        return FeasibilityResult(
+            isFeasible: isFeasible, minimumRequired: minimumRequiredCanonical.doubleValue,
+            currency: minimumRequiredCanonical.currency, infeasibleGoals: infeasibleGoals,
+            suggestions: suggestions, isAvailable: isFeasible || hasVerifiedShortfall
+        )
+    }
 }

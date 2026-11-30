@@ -17,6 +17,48 @@ final class ProtectedMonthlyAllocationSearchTests: XCTestCase {
         XCTAssertNotNil(problem.schedule(budget: decimal("0.99")).conflict)
     }
 
+    func testLimitedSearchDistinguishesUnverifiedScheduleFromInfeasibleSchedule() throws {
+        let a = goal("0.02", currency: "USD", rate: 40, deadline: "2026-02-05", protected: true)
+        let b = goal("0.02", currency: "GBP", rate: 60, deadline: "2026-02-06")
+        let problem = try ProtectedMonthlyBudget(
+            goals: [a, b], currency: "EUR", month: "2026-01", paymentDay: 5, now: date("2026-01-05"),
+            searchTimeLimit: .zero
+        )
+
+        // Greedy fails at €1, but the exact search can verify it with time to run.
+        let unresolved = problem.preview(budget: 1, firstOverrides: [:], firstSkippedGoalIDs: [])
+        guard case .searchLimitReached? = unresolved.schedule.conflict?.reason else {
+            return XCTFail("An interrupted search must be marked unverified")
+        }
+        XCTAssertNil(unresolved.schedule.conflict?.shortfall)
+        XCTAssertNil(unresolved.minimum)
+        XCTAssertNil(problem.minimumBudget())
+        guard case .searchLimitReached? = problem.forecast().conflict?.reason else {
+            return XCTFail("An incomplete forecast must be marked unverified")
+        }
+
+        let proven = problem.preview(budget: decimal("1.20"), firstOverrides: [:], firstSkippedGoalIDs: [])
+        XCTAssertNil(proven.schedule.conflict)
+        XCTAssertEqual(proven.schedule.payments.map(\.cost), [decimal("0.80"), decimal("1.20")])
+    }
+
+    func testLongHorizonForecastReachesBothGoalDeadlines() throws {
+        let long = goal("200000", deadline: "2038-08-28", protected: true)
+        let ordinary = goal("50000", deadline: "2036-01-28")
+        let problem = try problem([long, ordinary], month: "2026-12", today: "2026-12-05")
+
+        let forecast = problem.forecast()
+
+        XCTAssertNil(forecast.conflict)
+        XCTAssertEqual(forecast.payments.count, 141)
+        XCTAssertEqual(amounts(for: long.id, in: forecast).reduce(0, +), 200_000)
+        XCTAssertEqual(amounts(for: ordinary.id, in: forecast).reduce(0, +), 50_000)
+        let lastOrdinaryPayment = forecast.payments.last { payment in
+            payment.lines.contains { $0.id == ordinary.id && $0.total > 0 }
+        }
+        XCTAssertLessThanOrEqual(try XCTUnwrap(lastOrdinaryPayment?.date), ordinary.deadline)
+    }
+
     func testMinimumBudgetIsMonotoneWithProtectedPrefunding() throws {
         let a = goal("0.01", currency: "USD", rate: 4, deadline: "2026-03-05")
         let b = goal("0.11", deadline: "2026-03-06", protected: true)

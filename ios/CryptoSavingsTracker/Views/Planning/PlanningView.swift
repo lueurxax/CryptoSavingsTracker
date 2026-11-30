@@ -474,6 +474,7 @@ struct IOSCompactPlanningView: View {
                 // Empty state
                 if viewModel.monthlyRequirements.isEmpty && !viewModel.isLoading {
                     PlanningRequirementsEmptyState(
+                        loadError: viewModel.error?.localizedDescription,
                         onAddGoal: onAddGoal,
                         onRefresh: {
                             await viewModel.refreshCalculations()
@@ -923,6 +924,7 @@ struct IOSRegularPlanningView: View {
 
                     if viewModel.monthlyRequirements.isEmpty && !viewModel.isLoading {
                         PlanningRequirementsEmptyState(
+                            loadError: viewModel.error?.localizedDescription,
                             onAddGoal: onAddGoal,
                             onRefresh: {
                                 await viewModel.refreshCalculations()
@@ -1139,6 +1141,7 @@ struct MacOSPlanningView: View {
     @ViewBuilder
     private var emptyStateView: some View {
         PlanningRequirementsEmptyState(
+            loadError: viewModel.error?.localizedDescription,
             onAddGoal: onAddGoal,
             onRefresh: {
                 await viewModel.refreshCalculations()
@@ -1149,20 +1152,21 @@ struct MacOSPlanningView: View {
 }
 
 private struct PlanningRequirementsEmptyState: View {
+    let loadError: String?
     let onAddGoal: (() -> Void)?
     let onRefresh: @Sendable () async -> Void
 
     var body: some View {
         VStack(spacing: 8) {
             EmptyStateView(
-                icon: "target",
-                title: "No Active Goals",
-                description: "Create savings goals to see monthly requirements for this month.",
-                illustration: .goal
+                icon: loadError == nil ? "target" : "exclamationmark.triangle",
+                title: loadError == nil ? "No Active Goals" : "Planning Unavailable",
+                description: loadError ?? "Create savings goals to see monthly requirements for this month.",
+                illustration: loadError == nil ? .goal : nil
             )
 
             VStack(spacing: 8) {
-                if let onAddGoal {
+                if loadError == nil, let onAddGoal {
                     Button(action: onAddGoal) {
                         Label("Add Goal", systemImage: "plus")
                     }

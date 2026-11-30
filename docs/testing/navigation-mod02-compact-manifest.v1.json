@@ -1,7 +1,7 @@
 {
   "version": 1,
   "owner": "QA Lead",
-  "lastUpdated": "2026-11-29",
+  "lastUpdated": "2026-11-30",
   "mod02FileMap": [
     {
       "path": "ios/CryptoSavingsTracker/Views/Planning/PlanningView.swift",
@@ -24,14 +24,14 @@
       "journeys": [
         "monthly-budget-adjust"
       ],
-      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-71.png"
+      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-75.png"
     },
     {
       "id": "planning-flow-cancel-recovery-compact",
       "journeys": [
         "planning-flow-cancel-recovery"
       ],
-      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-71.png"
+      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-75.png"
     }
   ]
 }

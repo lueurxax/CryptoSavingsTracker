@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-29T23:54:29+02:00",
+  "generatedAt": "2026-11-30T09:23:37+02:00",
   "generator": "xctest-compact-current-main-comparison",
   "maxAllowedDiffRatio": 0.02,
-  "baselineCommit": "5be6a1683728117839e9523bec12a173fe16cdac",
-  "baselineBuild": "1.1 (71)",
-  "candidateCommit": "8ebd08117cdd90ca0b1e487d3add782595be5531",
-  "candidateBuild": "1.1 (71), labels fix before release integration and build number bump",
+  "baselineCommit": "2ba437f1877730c1da8d2a185e5792470d76b94a",
+  "baselineBuild": "1.1 (75)",
+  "candidateCommit": "cd0626d1948aab125166da51d469161046087995",
+  "candidateBuild": "1.1 (75)",
   "simulator": {
     "model": "iPhone 16e",
     "os": "iOS 27.0",
@@ -15,7 +15,7 @@
     "pixelHeight": 2532
   },
   "method": "XCTest native screenshots on the same iPhone 16e simulator, same planning fixtures, and identical status-bar overrides (9:41, full Wi-Fi, cellular and battery). The application clock was not overridden. Decode each full raster to 8-bit sRGB and compare all 2,962,440 pixel coordinates. diffRatio counts pixels with a maximum RGB channel delta greater than 8 out of 255, divided by the full raster area. rawDiffRatio counts any RGB channel delta greater than zero over the same area. No resizing, cropping, masking, or geometry alignment.",
-  "notes": "The baseline is a simulator build of the released build 71 source. The candidate contains the daily deposit and saved planning amount label changes. The previous baseline and candidate files are retained for historical comparison.",
+  "notes": "Both screenshots use the iOS action footer already on main in build 75. Recorded build 71 evidence remains available. The candidate contains the protected budget calculation and Planning load-error fixes.",
   "scenarios": [
     {
       "id": "monthly-budget-adjust-compact",
@@ -25,14 +25,12 @@
       "rawDiffRatio": 0,
       "rawChangedPixels": 0,
       "totalPixels": 2962440,
-      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-71.png",
-      "baselineSha256": "13e9ffeeca02bf71a238db1409a78ded6a371d494cef6fd1f860463904005ab3",
-      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-8ebd0811.png",
-      "candidateSha256": "13e9ffeeca02bf71a238db1409a78ded6a371d494cef6fd1f860463904005ab3",
-      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-67.png",
-      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-68.png",
-      "keyboardVisibleRawDiffRatio": 0,
-      "keyboardVisibleDiffRatio": 0
+      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-75.png",
+      "baselineSha256": "a1cc721873f23a2a9b02988326286c29ae31e2c202908aaf982a14e90d3cf590",
+      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-cd0626d1.png",
+      "candidateSha256": "a1cc721873f23a2a9b02988326286c29ae31e2c202908aaf982a14e90d3cf590",
+      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-71.png",
+      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-8ebd0811.png"
     },
     {
       "id": "planning-flow-cancel-recovery-compact",
@@ -42,13 +40,13 @@
       "rawDiffRatio": 0,
       "rawChangedPixels": 0,
       "totalPixels": 2962440,
-      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-71.png",
+      "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-75.png",
       "baselineSha256": "cc0000aabdace0d1b25b5eb6e5a93d3728778655b0ea72089b61639bf610ee67",
-      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-8ebd0811.png",
+      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-cd0626d1.png",
       "candidateSha256": "cc0000aabdace0d1b25b5eb6e5a93d3728778655b0ea72089b61639bf610ee67",
-      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-67.png",
-      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-68.png"
+      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-71.png",
+      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-8ebd0811.png"
     }
   ],
-  "captureNotes": "Both applications used the same XCTest runner and fixture. Budget Plan was captured after tapping Done, dismissing the keyboard, and confirming Save stayed disabled; keyboard-visible ratios are recorded separately. Cancel recovery was captured after confirming monthly budget shortfall and the Fix Budget Shortfall action were still available."
+  "captureNotes": "Both applications used the same XCTest runner and fixture. Budget Plan was captured with the keyboard visible and Save disabled for a shortfall. Cancel recovery was captured after confirming the shortfall and Fix Budget Shortfall action remained available."
 }
