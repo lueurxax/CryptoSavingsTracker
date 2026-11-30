@@ -19,6 +19,14 @@ class GoalViewModel: ObservableObject, ErrorAwareViewModel {
     @Published var viewState: ViewState = .idle
     var lastSuccessfulLoad: Date?
     
+    private struct RevolutProgressInput: Equatable {
+        let localAssignment: Double
+        let confirmedAssignment: Int64?
+        let availableBalance: Int64?
+        let fundedAmount: Int64?
+    }
+
+    private var revolutProgressInputs: [UUID: RevolutProgressInput] = [:]
     private var goal: Goal
     private var goalGeneration = 0
     private var modelContext: ModelContext?
@@ -55,6 +63,7 @@ class GoalViewModel: ObservableObject, ErrorAwareViewModel {
         guard self.goal.id != goal.id else { return }
 
         self.goal = goal
+        revolutProgressInputs.removeAll()
         goalGeneration += 1
         currentTotal = goal.manualTotal
         progress = goal.manualProgress
@@ -66,7 +75,31 @@ class GoalViewModel: ObservableObject, ErrorAwareViewModel {
     }
     
     @discardableResult
-    func refreshValues() async -> GoalCurrentTotalResult {
+    func refreshSyncedRevolutBalances(_ assets: [Asset]) async -> Bool {
+        let goalID = goal.id
+        let balances = RevolutAssetBalances.shared
+        for asset in assets where asset.isRevolutBacked {
+            await balances.reload(assetID: asset.id)
+        }
+        guard !Task.isCancelled, goal.id == goalID else { return false }
+
+        var inputs: [UUID: RevolutProgressInput] = [:]
+        for asset in assets where asset.isRevolutBacked {
+            inputs[asset.id] = RevolutProgressInput(
+                localAssignment: goal.getAllocationAmount(from: asset),
+                confirmedAssignment: balances.assignments(for: asset.id, currency: asset.currency)?[goalID],
+                availableBalance: balances.minorUnits(for: asset.id, currency: asset.currency),
+                fundedAmount: asset.bankFundingProjection(using: balances)?.funded[goalID]
+            )
+        }
+        guard inputs != revolutProgressInputs else { return false }
+        revolutProgressInputs = inputs
+        await refreshValues(reloadRevolut: false)
+        return !Task.isCancelled && goal.id == goalID
+    }
+
+    @discardableResult
+    func refreshValues(reloadRevolut: Bool = true) async -> GoalCurrentTotalResult {
         goalGeneration &+= 1
         let refreshGoal = goal
         let refreshGeneration = goalGeneration
@@ -80,7 +113,9 @@ class GoalViewModel: ObservableObject, ErrorAwareViewModel {
         }
         #endif
 
-        let result = await calculateCurrentTotal(for: refreshGoal)
+        let result = await balanceCalculator.calculateCurrentTotal(
+            for: refreshGoal, reloadRevolut: reloadRevolut
+        ).currentTotalResult
         let total = result.total
         let prog = calculateProgress(currentTotal: total, goal: refreshGoal)
         let deposit = refreshGoal.suggestedDailyDeposit(currentTotal: total)
@@ -103,11 +138,6 @@ class GoalViewModel: ObservableObject, ErrorAwareViewModel {
         await refreshValues()
     }
     
-    private func calculateCurrentTotal(for goal: Goal) async -> GoalCurrentTotalResult {
-        await balanceCalculator.calculateCurrentTotal(for: goal).currentTotalResult
-
-    }
-
     private func balanceRefreshUserError() -> UserFacingError {
         UserFacingError(
             title: "Balances Not Refreshed",

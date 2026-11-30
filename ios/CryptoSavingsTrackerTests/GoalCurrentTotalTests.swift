@@ -7,6 +7,7 @@
 
 import Testing
 import Foundation
+import SwiftData
 @testable import CryptoSavingsTracker
 
 @MainActor
@@ -54,6 +55,78 @@ struct GoalCurrentTotalTests {
             deadline: Date().addingTimeInterval(86400)
         )
         #expect(goal.currentTotal == 0)
+    }
+
+    @Test("An open Revolut goal waits for both copies of a changed split", arguments: [true, false])
+    func openRevolutGoalWaitsForBothCopies(cloudFirst: Bool) async throws {
+        let schema = PersistenceStackFactory.schema
+        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [configuration])
+        let context = container.mainContext
+        let goal = Goal(name: "Travel", currency: "EUR", targetAmount: 500, deadline: .distantFuture)
+        let asset = Asset(currency: "GBP")
+        asset.balanceSource = "revolut"
+        let allocation = AssetAllocation(asset: asset, goal: goal, amount: 0)
+        asset.allocations = [allocation]
+        goal.allocations = [allocation]
+        context.insert(asset)
+        context.insert(goal)
+        context.insert(allocation)
+        try context.save()
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var snapshot = RevolutCloudBalance(
+            assetID: asset.id, sourceID: UUID(), sourceLabel: "iPhone", generation: UUID(),
+            currency: "GBP", minorUnits: 45_977, observedAt: now, consentExpiresAt: now.addingTimeInterval(3_600),
+            fundingQualified: true, assignments: [:], changeTag: "before"
+        )
+        let balances = RevolutAssetBalances(
+            now: { now },
+            refreshFromBank: { _ in
+                Issue.record("A reader should never refresh the provider.")
+                return nil
+            },
+            commit: { _, _, _ in Issue.record("A reader should never write the confirmed split.") },
+            read: { id in (id == snapshot.assetID ? snapshot : nil, false, false) }
+        )
+        let rates = MockExchangeRateService()
+        rates.setRate(from: "GBP", to: "EUR", rate: 1.25)
+        let viewModel = GoalViewModel(
+            goal: goal, modelContext: context, tatumService: NoOpTatumService(), exchangeRateService: rates
+        )
+
+        func receiveCloudSplit() {
+            snapshot.assignments = [goal.id: 10_000]
+            snapshot.changeTag = "after"
+        }
+
+        func receiveLocalSplit() throws {
+            allocation.updateAmount(100)
+            try context.save()
+        }
+
+        try await RevolutAssetBalances.$shared.withValue(balances) {
+            await balances.reload(assetID: asset.id)
+            let initial = await viewModel.refreshValues()
+            #expect(initial.isComplete)
+            #expect(initial.total == 0)
+
+            if cloudFirst { receiveCloudSplit() } else { try receiveLocalSplit() }
+            let enteredPending = await viewModel.refreshSyncedRevolutBalances([asset])
+            #expect(enteredPending)
+            #expect(viewModel.balanceRefreshError != nil, "A partial split must not look like a confirmed zero.")
+
+            if cloudFirst { try receiveLocalSplit() } else { receiveCloudSplit() }
+            let updated = await viewModel.refreshSyncedRevolutBalances([asset])
+            #expect(updated)
+            #expect(viewModel.balanceRefreshError == nil)
+            #expect(viewModel.currentTotal == 125)
+            #expect(viewModel.progress == 0.25)
+
+            let unchanged = await viewModel.refreshSyncedRevolutBalances([asset])
+            #expect(!unchanged)
+            #expect(viewModel.currentTotal == 125)
+        }
     }
 
     @Test("Refreshing a goal without reminders preserves its day-based suggested deposit")

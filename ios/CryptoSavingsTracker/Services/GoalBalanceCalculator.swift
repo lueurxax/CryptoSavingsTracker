@@ -61,8 +61,11 @@ struct GoalBalanceCalculator {
     }
 
     static func valuationAllocations(for goal: Goal) -> [(asset: Asset, amount: Double)] {
-        // A newly linked bank asset can have a zero assignment to the goal that opened Add Asset.
-        goal.allocationBreakdown.filter { !$0.asset.isRevolutBacked || $0.amount != 0 }
+        goal.allocationBreakdown.filter { asset, amount in
+            // A local zero link can precede delivery of the positive assignment from the source device.
+            !asset.isRevolutBacked || amount != 0
+                || (RevolutAssetBalances.shared.assignments(for: asset.id, currency: asset.currency)?[goal.id] ?? 0) > 0
+        }
     }
 
     /// Calculate the current total balance allocated to `goal`, converting each asset's
@@ -72,14 +75,15 @@ struct GoalBalanceCalculator {
     /// Each allocation's balance refresh and currency conversion are independent of the
     /// others, so they are fetched concurrently via a `TaskGroup` rather than sequentially,
     /// which matters when a goal has many asset allocations.
-    func calculateCurrentTotal(for goal: Goal) async -> GoalBalanceCalculation {
+    func calculateCurrentTotal(for goal: Goal, reloadRevolut: Bool = true) async -> GoalBalanceCalculation {
         let goalID = goal.id
         let goalCurrency = goal.currency
-        let allocations = Self.valuationAllocations(for: goal)
-        for asset in allocations.map(\.asset) where asset.isRevolutBacked {
-            await RevolutAssetBalances.shared.reload(assetID: asset.id)
+        if reloadRevolut {
+            for (asset, _) in goal.allocationBreakdown where asset.isRevolutBacked {
+                await RevolutAssetBalances.shared.reload(assetID: asset.id)
+            }
         }
-        let snapshots: [AllocationSnapshot] = allocations.map { allocation in
+        let snapshots: [AllocationSnapshot] = Self.valuationAllocations(for: goal).map { allocation in
             let asset = allocation.asset
             return AllocationSnapshot(
                 allocationID: Self.evidenceAllocationID(for: asset.id, in: goal),

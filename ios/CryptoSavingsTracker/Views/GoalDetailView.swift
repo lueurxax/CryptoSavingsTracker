@@ -294,8 +294,10 @@ private struct ActiveGoalDetailContent: View {
         let assetIDs: Set<UUID>
         let transactionIDs: Set<UUID>
         let revision: Int
+        let refreshRevolut: Bool
     }
 
+    @Environment(\.scenePhase) private var scenePhase
     private static let refreshOriginKey = "activeGoalDetail.refreshOrigin"
     @State private var refreshOrigin = UUID()
     @State private var refreshRevision = 0
@@ -624,6 +626,9 @@ extension ActiveGoalDetailContent {
         let ledger = CashFlowLedger.projected(in: modelContext)
         let assets = goalAssets(in: ledger)
         let transactions = goalTransactions(assets: assets)
+        #if os(macOS)
+        let bankAssets = assets.filter(\.isRevolutBacked)
+        #endif
         return detailList(assets: assets, transactions: transactions, ledger: ledger)
         #if os(macOS)
             .task(id: RefreshInputs(
@@ -631,9 +636,12 @@ extension ActiveGoalDetailContent {
                 goalModificationDate: goal.lastModifiedDate,
                 assetIDs: Set(assets.map(\.id)),
                 transactionIDs: Set(transactions.map(\.id)),
-                revision: refreshRevision
+                revision: refreshRevision,
+                refreshRevolut: scenePhase == .active && !bankAssets.isEmpty
             )) {
+                guard bankAssets.isEmpty || scenePhase == .active else { return }
                 await loadBalances()
+                if !bankAssets.isEmpty { await observeRevolutBalances(bankAssets) }
             }
         #else
             .onChange(of: goal.id) { _, _ in
@@ -713,6 +721,21 @@ extension ActiveGoalDetailContent {
         .default
         #endif
     }
+
+    #if os(macOS)
+    private func observeRevolutBalances(_ assets: [Asset]) async {
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            if await goalViewModel.refreshSyncedRevolutBalances(assets) {
+                NotificationCenter.default.post(
+                    name: .goalProgressRefreshed,
+                    object: goal,
+                    userInfo: [Self.refreshOriginKey: refreshOrigin]
+                )
+            }
+        }
+    }
+    #endif
 
     private func loadBalances() async {
         goalViewModel.updateGoal(goal)
