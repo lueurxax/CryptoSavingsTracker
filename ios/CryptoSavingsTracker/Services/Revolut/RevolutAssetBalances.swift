@@ -26,18 +26,27 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
     private let read: @MainActor (UUID) async throws -> (snapshot: RevolutCloudBalance?, writer: Bool, released: Bool)
     typealias Commit = @MainActor (RevolutCloudBalance, [UUID: Int64], [UUID: Int64]) async throws -> Void
     private let commit: Commit
+    private let refreshFromBank: @MainActor (UUID) async -> String?
     private let now: @Sendable () -> Date
     private var accountObserver: NSObjectProtocol?
 
     private convenience init() {
         #if DEBUG
         if UITestRevolutAllocationFixture.isEnabled {
-            self.init(commit: { try UITestRevolutAllocationFixture.commit($0, $1, $2) },
+            self.init(refreshFromBank: { UITestRevolutAllocationFixture.refreshFromBank($0) },
+                      commit: { try UITestRevolutAllocationFixture.commit($0, $1, $2) },
                       read: { UITestRevolutAllocationFixture.read($0) })
             return
         }
         #endif
-        self.init(commit: { snapshot, previous, proposed in
+        self.init(refreshFromBank: { assetID in
+            let flow = RevolutAssetBalanceFlow(assetID: assetID)
+            flow.load()
+            guard flow.isLoaded else { return flow.problem }
+            await flow.reloadCloud()
+            if flow.canReadBank { await flow.refresh() }
+            return flow.problem
+        }, commit: { snapshot, previous, proposed in
             let link = try RevolutLocalStore.load(RevolutAssetLink.self, for: .link)
             let device = try RevolutLocalStore.load(UUID.self, for: .sourceDevice)
             guard let link, let owner = link.cloudOwner, !link.isDisconnecting,
@@ -64,9 +73,11 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
     }
 
     init(now: @escaping @Sendable () -> Date = { Date() },
+         refreshFromBank: @escaping @MainActor (UUID) async -> String? = { _ in nil },
          commit: @escaping Commit = { _, _, _ in throw RevolutCloudBalanceError.unavailable },
          read: @escaping @MainActor (UUID) async throws -> (RevolutCloudBalance?, Bool, Bool)) {
         self.now = now
+        self.refreshFromBank = refreshFromBank
         self.commit = commit
         self.read = read
     }
@@ -115,6 +126,17 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
         guard let snapshot = entry(for: assetID, fresh: fresh)?.snapshot,
               snapshot.currency == currency.uppercased() else { return nil }
         return snapshot
+    }
+
+    func source(for assetID: UUID, currency: String) -> (isLocal: Bool, label: String)? {
+        guard let entry = entry(for: assetID), entry.snapshot.currency == currency.uppercased() else { return nil }
+        return (entry.isSource, entry.snapshot.sourceLabel)
+    }
+
+    @MainActor func refreshLinkedBalance(assetID: UUID) async -> String? {
+        let problem = await refreshFromBank(assetID)
+        await reload(assetID: assetID)
+        return problem
     }
 
     func minorUnits(for assetID: UUID, currency: String) -> Int64? {

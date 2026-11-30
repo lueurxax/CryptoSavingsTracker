@@ -22,6 +22,9 @@ struct AssetSharingView: View {
     @State private var isLoadingBalance: Bool = false
     @State private var isSaving: Bool = false
     @State private var bankReceipt: RevolutAllocationReceipt?
+    @State private var isReloadingBank = false
+    @State private var bankRefreshError: String?
+    @State private var didPrefillRemaining = false
     @State private var saveError: String?
     @State private var legacyReviewCoordinator = LegacyFinishedAllocationReviewCoordinator()
 
@@ -291,9 +294,6 @@ struct AssetSharingView: View {
                 Task {
                     if asset.isRevolutBacked {
                         await reloadBankDraft()
-                        if prefillRemaining, let goal = activeGoals.first(where: { $0.id == currentGoalId }) {
-                            allocateRemaining(to: goal)
-                        }
                     } else {
                         await refreshOnChainBalanceIfNeeded()
                     }
@@ -317,46 +317,74 @@ extension AssetSharingView {
     }
 
     private var bankStatus: some View {
+        let balances = RevolutAssetBalances.shared
         let currency = asset.currency.uppercased()
+        let source = balances.source(for: asset.id, currency: currency)
+        let isReader = source?.isLocal == false
         let digits = RevolutCurrency.minorUnitDigits(for: currency) ?? 2
         let money = FloatingPointFormatStyle<Double>.Currency(code: currency).precision(.fractionLength(digits))
         return VStack(alignment: .leading, spacing: 8) {
-            if let balance = asset.confirmedBalanceAmount, let projection = asset.revolutFundingProjection {
+            if isReloadingBank {
+                ProgressView("Updating Revolut balance…")
+            } else if let bankRefreshError {
+                Text(bankRefreshError)
+            } else if let balance = asset.confirmedBalanceAmount, let projection = asset.revolutFundingProjection {
                 LabeledContent("Revolut balance", value: balance.formatted(money))
                 if projection.shortfall > 0 {
                     LabeledContent("Funding shortfall", value: RevolutCurrency.amount(projection.shortfall, currency: currency)
                         .formatted(money))
                 }
-                if bankReceipt == nil {
-                    Text("Only the device that updates Revolut can change these allocations.")
-                }
-            } else {
-                if RevolutAssetBalances.shared.allocationRevision(for: asset.id, currency: asset.currency) != nil,
-                   RevolutAssetBalances.shared.assignments(for: asset.id, currency: asset.currency) != nil {
-                    Text("The local allocations do not match the confirmed iCloud split.")
-                    Button("Restore Confirmed Allocations") {
-                        Task {
-                            do {
-                                try await AllocationService(modelContext: modelContext).restoreRevolutAllocations(for: asset)
-                                await reloadBankDraft()
-                            } catch { saveError = error.localizedDescription }
-                        }
+            } else if balances.allocationRevision(for: asset.id, currency: currency) != nil,
+                      balances.assignments(for: asset.id, currency: currency) != nil {
+                Text("The local allocations do not match the confirmed iCloud split.")
+                Button("Restore Confirmed Allocations") {
+                    Task {
+                        do {
+                            try await AllocationService(modelContext: modelContext).restoreRevolutAllocations(for: asset)
+                            await reloadBankDraft()
+                        } catch { saveError = error.localizedDescription }
                     }
-                    .disabled(isSaving)
-                } else {
-                    Text("A fresh Revolut balance is required to allocate this asset.")
                 }
-            }
-            Button("Reload Balance and Allocations") { Task { await reloadBankDraft() } }
                 .disabled(isSaving)
+            } else if !isReader {
+                Text("A fresh Revolut balance is required to allocate this asset.")
+            }
+            if let source, isReader {
+                Text("Open CryptoSavingsTracker on \(source.label) to refresh the Revolut balance or change allocations.")
+            }
+            Button(isReader ? "Check iCloud" : "Refresh Revolut Balance and Allocations") {
+                Task { await reloadBankDraft(isReader ? .iCloud : .bank) }
+            }
+            .disabled(isSaving || isReloadingBank)
         }
         .designSystemCard(.groupedFields)
     }
 
-    private func reloadBankDraft() async {
-        await RevolutAssetBalances.shared.reload(assetID: asset.id)
+    private enum BankRefresh {
+        case ifStale, bank, iCloud
+    }
+
+    private func reloadBankDraft(_ refresh: BankRefresh = .ifStale) async {
+        guard !isReloadingBank, !isSaving else { return }
+        isReloadingBank = true
+        bankReceipt = nil
+        bankRefreshError = nil
+        defer { isReloadingBank = false }
+
+        let balances = RevolutAssetBalances.shared
+        await balances.reload(assetID: asset.id)
+        if refresh != .iCloud, balances.source(for: asset.id, currency: asset.currency)?.isLocal != false,
+           refresh == .bank || balances.minorUnits(for: asset.id, currency: asset.currency) == nil {
+            bankRefreshError = await balances.refreshLinkedBalance(assetID: asset.id)
+        }
         loadExistingAllocations()
+        guard bankRefreshError == nil else { return }
         bankReceipt = RevolutAllocationReceipt(asset)
+        if prefillRemaining, !didPrefillRemaining, bankReceipt != nil,
+           let goal = activeGoals.first(where: { $0.id == currentGoalId }) {
+            didPrefillRemaining = true
+            allocateRemaining(to: goal)
+        }
     }
 
     private var assetInfoCard: some View {

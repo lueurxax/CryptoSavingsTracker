@@ -722,6 +722,9 @@ extension ActiveGoalDetailContent {
 
     private func refreshBalances() async {
         BalanceCacheManager.shared.clearCache()
+        for asset in goalAssets where asset.isRevolutBacked {
+            _ = await RevolutAssetBalances.shared.refreshLinkedBalance(assetID: asset.id)
+        }
         await goalViewModel.refreshValues()
         await MainActor.run {
             lastRefresh = Date()
