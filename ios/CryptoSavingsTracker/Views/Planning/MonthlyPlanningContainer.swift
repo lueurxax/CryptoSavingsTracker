@@ -65,79 +65,7 @@ private struct MonthlyPlanningContainerContent: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !isLoading {
-                stateIndicatorBanner(cycleState: cycleState)
-            }
-
-            if isLoading {
-                ProgressView("Loading...")
-            } else if isExecuting && executionCoordinator.isExecuting {
-                MonthlyExecutionView(modelContext: modelContext, coordinator: executionCoordinator)
-            } else if case .conflict(_, .protectedDraftConflict) = cycleState {
-                Spacer()
-            } else {
-                planningViewWithStartButton
-            }
-        }
-        .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
-        .navigationTitle("Monthly Planning")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(DesignSystemColors.canvas(colorScheme), for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(colorScheme == .dark ? .dark : .light, for: .navigationBar)
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                if isExecuting && horizontalSizeClass == .compact {
-                    Menu {
-                        addGoalButton
-                    } label: {
-                        Label("Planning Actions", systemImage: "ellipsis.circle")
-                    }
-                    .accessibilityIdentifier("planningExecutionMenu")
-                    .platformTouchTarget()
-                } else {
-                    addGoalButton.labelStyle(.iconOnly)
-                }
-            }
-        }
-        #endif
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    showingCashPlan = true
-                } label: {
-                    Label("Cash plan", systemImage: "banknote")
-                }
-                .accessibilityIdentifier("monthlyCashPlan")
-                .platformTouchTarget()
-
-                Button {
-                    showingPlanHistory = true
-                } label: {
-                    Label("Plan History", systemImage: "clock.arrow.circlepath")
-                }
-                .accessibilityIdentifier("openPlanHistory")
-                .platformTouchTarget()
-            }
-        }
-        .sheet(isPresented: $showingCashPlan) {
-            CashSpendingSheet()
-        }
-        // NAV-MOD: MOD-01
-        .sheet(isPresented: $showingPlanHistory) {
-            PlanHistoryView()
-        }
-        .sheet(item: $draftConflictReview) { review in
-            ProtectedDraftConflictReviewSheet(review: review) { budgetID, edits in
-                try ProtectedDraftConflictResolution.resolve(review, budgetID: budgetID, edits: edits, in: modelContext)
-                Task {
-                    await loadExecutionRecord()
-                    await planningViewModel.loadMonthlyRequirements()
-                }
-            }
-        }
+        planningContent
         .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
             Task { await planningViewModel.loadMonthlyRequirements() }
         }
@@ -232,6 +160,82 @@ private struct MonthlyPlanningContainerContent: View {
         }
         .navigationDestination(isPresented: $showingAddGoal) {
             AddGoalView()
+        }
+    }
+
+    private var planningContent: some View {
+        VStack(spacing: 0) {
+            if !isLoading {
+                stateIndicatorBanner(cycleState: cycleState)
+            }
+
+            if isLoading {
+                ProgressView("Loading...")
+            } else if isExecuting && executionCoordinator.isExecuting {
+                MonthlyExecutionView(modelContext: modelContext, coordinator: executionCoordinator)
+            } else if case .conflict(_, .protectedDraftConflict) = cycleState {
+                Spacer()
+            } else {
+                planningViewWithStartButton
+            }
+        }
+        .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
+        .navigationTitle("Monthly Planning")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(DesignSystemColors.canvas(colorScheme), for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(colorScheme == .dark ? .dark : .light, for: .navigationBar)
+        .toolbar {
+            ToolbarItemGroup(placement: .navigationBarTrailing) {
+                if isExecuting && horizontalSizeClass == .compact {
+                    Menu {
+                        addGoalButton
+                    } label: {
+                        Label("Planning Actions", systemImage: "ellipsis.circle")
+                    }
+                    .accessibilityIdentifier("planningExecutionMenu")
+                    .platformTouchTarget()
+                } else {
+                    addGoalButton.labelStyle(.iconOnly)
+                }
+            }
+        }
+        #endif
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    showingCashPlan = true
+                } label: {
+                    Label("Cash plan", systemImage: "banknote")
+                }
+                .accessibilityIdentifier("monthlyCashPlan")
+                .platformTouchTarget()
+
+                Button {
+                    showingPlanHistory = true
+                } label: {
+                    Label("Plan History", systemImage: "clock.arrow.circlepath")
+                }
+                .accessibilityIdentifier("openPlanHistory")
+                .platformTouchTarget()
+            }
+        }
+        .sheet(isPresented: $showingCashPlan) {
+            CashSpendingSheet()
+        }
+        // NAV-MOD: MOD-01
+        .sheet(isPresented: $showingPlanHistory) {
+            PlanHistoryView()
+        }
+        .sheet(item: $draftConflictReview) { review in
+            ProtectedDraftConflictReviewSheet(review: review) { budgetID, edits in
+                try ProtectedDraftConflictResolution.resolve(review, budgetID: budgetID, edits: edits, in: modelContext)
+                Task {
+                    await loadExecutionRecord()
+                    await planningViewModel.loadMonthlyRequirements()
+                }
+            }
         }
     }
 
