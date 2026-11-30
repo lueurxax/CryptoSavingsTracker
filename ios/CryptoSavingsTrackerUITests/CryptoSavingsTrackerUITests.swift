@@ -636,18 +636,60 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
 
     @MainActor
     func testRevolutGBPAssetAllocatesToEURGoalFromAssetRow() {
-        relaunch(extraArguments: ["UITEST_SEED_REVOLUT_GBP_ALLOCATION", "-AppleLocale", "en_US"])
+        openRevolutGBPAllocation()
+        assign100GBPAndVerify(bankTotal: "459.77")
+    }
+
+    @MainActor
+    func testStaleRevolutWriterRetriesRefreshAndAllocatesGBPToEURGoal() {
+        openRevolutGBPAllocation(staleFlag: "UITEST_REVOLUT_STALE_WRITER")
+        XCTAssertTrue(app.staticTexts["The test bank did not respond."].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["saveAllocationsButton"].isEnabled)
+        let retry = app.buttons["Refresh Revolut Balance and Allocations"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        retry.tap()
+        assign100GBPAndVerify(bankTotal: "319.77")
+    }
+
+    @MainActor
+    func testStaleRevolutReaderChecksICloudWithoutEnablingAllocations() {
+        openRevolutGBPAllocation(staleFlag: "UITEST_REVOLUT_STALE_READER")
+        let source = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Test iPhone")).firstMatch
+        let check = app.buttons["Check iCloud"]
+        let bankRefresh = app.buttons["Refresh Revolut Balance and Allocations"]
+        let save = app.buttons["saveAllocationsButton"]
+        XCTAssertTrue(source.waitForExistence(timeout: 8))
+        XCTAssertTrue(check.waitForExistence(timeout: 5))
+        XCTAssertFalse(bankRefresh.exists)
+        XCTAssertFalse(save.isEnabled)
+        check.tap()
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertFalse(bankRefresh.exists)
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertFalse(app.staticTexts["A reader called the test bank."].exists)
+    }
+
+    @MainActor
+    private func openRevolutGBPAllocation(staleFlag: String? = nil) {
+        var arguments = ["UITEST_SEED_REVOLUT_GBP_ALLOCATION", "-AppleLocale", "en_US"]
+        if let staleFlag { arguments.append(staleFlag) }
+        relaunch(extraArguments: arguments)
         let goal = app.buttons["goalRow-Holidays in UK"]
         XCTAssertTrue(goal.waitForExistence(timeout: 8))
         goal.tap()
         expandAssetRow(for: "GBP")
         let bankRow = app.buttons["assetRow-GBP"]
         XCTAssertTrue(bankRow.label.contains("459.77"))
-        XCTAssertTrue(bankRow.label.contains("0.00 for this goal"))
+        XCTAssertTrue(bankRow.label.contains(staleFlag == nil ? "0.00 for this goal" : "Balance needs refresh"))
         let allocate = app.buttons["manageAllocationButton"]
         XCTAssertTrue(allocate.waitForExistence(timeout: 5))
         allocate.tap()
+    }
 
+    @MainActor
+    private func assign100GBPAndVerify(bankTotal: String) {
+        let bankRow = app.buttons["assetRow-GBP"]
+        let allocate = app.buttons["manageAllocationButton"]
         let field = app.textFields["allocGoalAmountField-Holidays in UK"]
         for _ in 0..<5 where !field.isHittable { app.swipeUp() }
         XCTAssertTrue(field.isHittable, "The EUR goal must accept assignments from its GBP asset.")
@@ -659,7 +701,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         XCTAssertTrue(save.isEnabled)
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 8))
-        let assigned = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "459.77", "100.00 for this goal")
+        let assigned = NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", bankTotal, "100.00 for this goal")
         let bankUpdated = XCTNSPredicateExpectation(predicate: assigned, object: bankRow)
         XCTAssertEqual(XCTWaiter.wait(for: [bankUpdated], timeout: 8), .completed)
 

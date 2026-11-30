@@ -533,12 +533,10 @@ extension AssetRowView {
             guard !isRefreshing else { return }
             isRefreshing = true
             defer { isRefreshing = false }
-            let flow = RevolutAssetBalanceFlow(assetID: asset.id)
-            flow.load()
-            await flow.reloadCloud()
-            if flow.canReadBank { await flow.refresh() }
-            bankRefreshError = flow.problem
-            await RevolutAssetBalances.shared.reload(assetID: asset.id)
+            bankRefreshError = await RevolutAssetBalances.shared.refreshLinkedBalance(assetID: asset.id)
+            if bankRefreshError == nil {
+                NotificationCenter.default.post(name: .goalProgressRefreshed, object: goal)
+            }
             return
         }
         guard let address = safeAssetAddress, let chainId = safeAssetChainId else { return }

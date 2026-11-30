@@ -69,6 +69,10 @@ enum UITestRevolutAllocationFixture {
     }
 
     private static var balance: RevolutCloudBalance?
+    private static var failedBankRead = false
+    private static var isReader: Bool {
+        ProcessInfo.processInfo.arguments.contains("UITEST_REVOLUT_STALE_READER")
+    }
 
     static func seed(context: ModelContext) async {
         let now = Date()
@@ -85,8 +89,11 @@ enum UITestRevolutAllocationFixture {
             AppLog.error("Could not seed the Revolut allocation UI test: \(error)", category: .ui)
             return
         }
+        let isStale = isReader || ProcessInfo.processInfo.arguments.contains("UITEST_REVOLUT_STALE_WRITER")
+        let observedAt = isStale ? now.addingTimeInterval(-40 * 60) : now
+        failedBankRead = false
         balance = RevolutCloudBalance(assetID: asset.id, sourceID: UUID(), sourceLabel: "Test iPhone",
-                                     generation: UUID(), currency: "GBP", minorUnits: 45_977, observedAt: now,
+                                     generation: UUID(), currency: "GBP", minorUnits: 45_977, observedAt: observedAt,
                                      consentExpiresAt: now.addingTimeInterval(3600), fundingQualified: true,
                                      assignments: [:], changeTag: "initial")
         await RevolutAssetBalances.shared.reload(assetID: asset.id)
@@ -94,11 +101,30 @@ enum UITestRevolutAllocationFixture {
 
     static func read(_ id: UUID) -> (RevolutCloudBalance?, Bool, Bool) {
         guard let balance, balance.assetID == id else { return (nil, false, false) }
-        return (balance, true, false)
+        return (balance, !isReader, false)
+    }
+
+    static func refreshFromBank(_ id: UUID) -> String? {
+        guard let current = balance, current.assetID == id else { return "The test source changed." }
+        guard !isReader else {
+            balance = nil
+            return "A reader called the test bank."
+        }
+        if !failedBankRead {
+            failedBankRead = true
+            return "The test bank did not respond."
+        }
+        balance = RevolutCloudBalance(
+            assetID: id, sourceID: current.sourceID, sourceLabel: current.sourceLabel,
+            generation: current.generation, currency: current.currency, minorUnits: 31_977, observedAt: Date(),
+            consentExpiresAt: current.consentExpiresAt, fundingQualified: true, assignments: current.assignments,
+            changeTag: "refreshed"
+        )
+        return nil
     }
 
     static func commit(_ expected: RevolutCloudBalance, _ previous: [UUID: Int64], _ proposed: [UUID: Int64]) throws {
-        guard var current = balance, current == expected, current.assignments == previous else {
+        guard !isReader, var current = balance, current == expected, current.assignments == previous else {
             throw RevolutCloudBalanceError.allocationsChanged
         }
         current.assignments = proposed.filter { $0.value != 0 }
