@@ -78,7 +78,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     @MainActor
     func testCreateNewGoal() throws {
         let goalName = "Bitcoin Savings"
-        relaunch(extraArguments: ["UITEST_SEED_PUBLIC_CURRENCY_CATALOG"])
+        relaunch(extraArguments: ["UITEST_SEED_PUBLIC_CURRENCY_CATALOG", "-mvp.settings.appearance", "light"])
         openAddGoalForm()
 
         let currency = app.buttons["currencyButton"]
@@ -109,6 +109,9 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         // Save the goal
         let saveButton = app.buttons["saveGoalButton"].exists ? app.buttons["saveGoalButton"] : app.buttons["Save"]
         XCTAssertTrue(saveButton.waitForExistence(timeout: 3))
+        #if os(iOS)
+        assertGoalFooter(save: saveButton, screenshotName: "Add Goal footer (light)")
+        #endif
         saveButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         
         // Wait for form to dismiss and navigation to complete
@@ -250,7 +253,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         #if os(iOS)
         relaunch(extraArguments: [
             "UITEST_SEED_GOALS", "UITEST_SEED_PUBLIC_CURRENCY_CATALOG",
-            "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-mvp.settings.appearance", "dark"
         ])
         openGoalsTab()
 
@@ -290,6 +293,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
 
         let save = app.buttons["saveGoalChangesButton"]
         XCTAssertTrue(save.waitForExistence(timeout: 8))
+        assertGoalFooter(save: save, screenshotName: "Edit Goal footer (dark)")
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 8))
         openEditor()
@@ -300,6 +304,20 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     }
 
     #if os(iOS)
+    @MainActor
+    private func assertGoalFooter(save: XCUIElement, screenshotName: String) {
+        let cancel = app.buttons["cancelGoalFormButton"]
+        XCTAssertTrue(cancel.isHittable && save.isHittable)
+        XCTAssertGreaterThanOrEqual(cancel.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(save.frame.height, 44)
+        XCTAssertEqual(cancel.frame.midY, save.frame.midY, accuracy: 2)
+        XCTAssertLessThan(cancel.frame.maxX, save.frame.minX)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = screenshotName
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     @MainActor
     func testEditGoalCurrencyOnlySaveAndDiscardReopensPersistedValues() {
         relaunch(extraArguments: [
@@ -345,7 +363,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         clearTextField(amount)
         amount.typeText("1550")
         XCTAssertEqual(amount.value as? String, "1550")
-        let cancel = app.navigationBars["Edit Goal"].buttons["Cancel"]
+        let cancel = app.buttons["cancelGoalFormButton"]
         XCTAssertTrue(cancel.isHittable)
         cancel.tap()
         let discard = app.buttons["Discard Changes"]
@@ -531,7 +549,11 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         nameField.tap()
         nameField.typeText("Dirty Goal")
 
+        #if os(iOS)
+        let cancelButton = app.buttons["cancelGoalFormButton"]
+        #else
         let cancelButton = app.buttons["Cancel"]
+        #endif
         XCTAssertTrue(cancelButton.waitForExistence(timeout: 3))
         cancelButton.tap()
 
@@ -642,7 +664,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         XCTAssertTrue(revolut.isSelected)
         XCTAssertTrue(importKey.waitForExistence(timeout: 5))
         assertBankCurrency("GBP")
-        editor.buttons["Cancel"].tap()
+        app.buttons["cancelAssetButton"].tap()
         XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
         edit.tap()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
@@ -689,12 +711,14 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         XCTAssertTrue(redirect.waitForExistence(timeout: 5))
         setup.tap()
         tapForce(importKey)
-        let pickerCancel = app.buttons["Cancel"].firstMatch
+        let pickerCancel = app.buttons.matching(NSPredicate(
+            format: "label == %@ AND identifier != %@", "Cancel", "cancelAssetButton"
+        )).firstMatch
         XCTAssertTrue(pickerCancel.waitForExistence(timeout: 8))
         tapForce(pickerCancel)
         XCTAssertTrue(importKey.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["The file could not be opened. Choose the PEM file again."].exists)
-        tapForce(app.navigationBars.buttons["Cancel"].firstMatch)
+        tapForce(app.buttons["cancelAssetButton"])
         XCTAssertTrue(app.buttons["addAssetButton"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["assetRow-EUR"].exists)
     }
@@ -708,7 +732,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         assertBankCurrency("GBP")
         XCTAssertTrue(app.buttons["revolut.connection.import"].exists)
         XCTAssertFalse(app.buttons["saveAssetButton"].isEnabled)
-        tapForce(app.navigationBars.buttons["Cancel"].firstMatch)
+        tapForce(app.buttons["cancelAssetButton"])
         XCTAssertTrue(app.buttons["addAssetButton"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["assetRow-GBP"].exists)
     }

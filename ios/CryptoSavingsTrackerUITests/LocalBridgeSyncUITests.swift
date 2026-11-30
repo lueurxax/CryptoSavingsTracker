@@ -127,8 +127,18 @@ final class LocalBridgeSyncUITests: XCTestCase {
 
         scrollToTop()
         app.buttons["localBridge.pairMac"].tap()
-        XCTAssertTrue(app.navigationBars["Enter Pairing Code"].waitForExistence(timeout: 5))
+        let entry = app.navigationBars["Enter Pairing Code"]
+        XCTAssertTrue(entry.waitForExistence(timeout: 5))
         XCTAssertTrue(waitForElement(anyElement(withIdentifier: "localBridge.pairingEntry.input"), maxScrolls: 2))
+        #if os(iOS)
+        let pair = app.buttons["Pair"]
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(pair.exists && !pair.isEnabled)
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertEqual(cancel.frame.midY, pair.frame.midY, accuracy: 2)
+        cancel.tap()
+        XCTAssertTrue(entry.waitForNonExistence(timeout: 5))
+        #endif
     }
 
     func testReadyScenarioKeepsBootstrapTokenHiddenUntilExplicitReveal() {

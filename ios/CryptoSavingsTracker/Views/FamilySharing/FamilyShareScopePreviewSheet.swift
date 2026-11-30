@@ -31,12 +31,20 @@ struct FamilyShareScopePreviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
+                #if os(iOS)
+                if onContinue == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done", action: onCancel)
+                    }
+                }
+                #else
                 ToolbarItem(placement: .cancellationAction) {
                     Button(onContinue == nil ? "Done" : "Cancel", action: onCancel)
                         #if os(macOS)
                         .keyboardShortcut(.cancelAction)
                         #endif
                 }
+                #endif
             }
             .safeAreaInset(edge: .bottom) {
                 if let onContinue {
@@ -103,12 +111,10 @@ struct FamilyShareScopePreviewSheet: View {
     }
 
     private func actionBar(onContinue: @escaping () -> Void) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 12))
-
-        return VStack(spacing: 10) {
+        VStack(spacing: 10) {
+            #if !os(iOS)
             Divider()
+            #endif
             #if DEBUG
             if UITestFlags.isEnabled {
                 Rectangle()
@@ -117,6 +123,16 @@ struct FamilyShareScopePreviewSheet: View {
                     .accessibilityIdentifier("familyShareScopePreviewActionBar")
             }
             #endif
+            #if os(iOS)
+            DesignSystemSheetActions {
+                Button("Cancel", action: onCancel)
+            } primary: {
+                Button("Continue", action: onContinue)
+            }
+            #else
+            let layout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 8))
+                : AnyLayout(HStackLayout(spacing: 12))
             layout {
                 Button("Cancel", action: onCancel)
                     .designSystemSecondaryButton()
@@ -129,6 +145,7 @@ struct FamilyShareScopePreviewSheet: View {
             .padding(.bottom, 12)
             .padding(.top, 8)
             .background(actionBarBackground)
+            #endif
         }
         .accessibilityElement(children: .contain)
     }

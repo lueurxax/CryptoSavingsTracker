@@ -58,14 +58,6 @@ struct EditGoalView: View {
         horizontalSizeClass == .compact
     }
 
-    private var cancelButtonPlacement: ToolbarItemPlacement {
-#if os(iOS)
-        .navigationBarLeading
-#else
-        .cancellationAction
-#endif
-    }
-    
     private var goalNameBinding: Binding<String> {
         Binding(
             get: { viewModel.goal.name },
@@ -348,21 +340,8 @@ extension EditGoalView {
                         saveButton
                     }
                 }
-#else
-                .toolbar {
-                    ToolbarItem(placement: cancelButtonPlacement) {
-                        cancelButton
-                    }
-#if !os(iOS)
-                    ToolbarItem(placement: .primaryAction) {
-                        saveButton
-                            .fontWeight(viewModel.canSave ? .semibold : .regular)
-                    }
-#endif
-                }
-#endif
-#if os(iOS)
-                .safeAreaInset(edge: .bottom) {
+#elseif os(iOS)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     GoalFormBottomActionBar(
                         validationIssues: shouldShowValidationFeedback ? viewModel.validationErrors : [],
                         saveErrorMessage: saveErrorMessage,
@@ -371,8 +350,19 @@ extension EditGoalView {
                         primaryButtonIdentifier: "saveGoalChangesButton",
                         focusedFieldIdentifier: focusedFieldIdentifier,
                         onRetry: saveErrorMessage == nil ? nil : { Task { await attemptSave(using: scrollProxy) } },
+                        onCancel: requestCancel,
                         onPrimaryAction: { Task { await attemptSave(using: scrollProxy) } }
                     )
+                }
+#else
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        cancelButton
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        saveButton
+                            .fontWeight(viewModel.canSave ? .semibold : .regular)
+                    }
                 }
 #endif
             }
@@ -448,18 +438,20 @@ extension EditGoalView {
     }
 
     private var cancelButton: some View {
-        Button("Cancel") {
-            let isDirty = viewModel.isDirty
-            DIContainer.shared.navigationTelemetryTracker.cancelled(
-                journeyID: NavigationJourney.goalCreateEdit,
-                isDirty: isDirty,
-                cancelStage: "toolbar_cancel"
-            )
-            if isDirty {
-                showingDiscardConfirmation = true
-            } else {
-                dismiss()
-            }
+        Button("Cancel", action: requestCancel)
+    }
+
+    private func requestCancel() {
+        let isDirty = viewModel.isDirty
+        DIContainer.shared.navigationTelemetryTracker.cancelled(
+            journeyID: NavigationJourney.goalCreateEdit,
+            isDirty: isDirty,
+            cancelStage: "toolbar_cancel"
+        )
+        if isDirty {
+            showingDiscardConfirmation = true
+        } else {
+            dismiss()
         }
     }
 

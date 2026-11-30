@@ -79,6 +79,8 @@ struct LegacyFinishedAllocationReviewSheet: View {
             .navigationTitle("Review Finished Allocations")
             #if os(macOS)
             .frame(maxHeight: .infinity, alignment: .top)
+            #endif
+            #if os(macOS) || os(iOS)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 DesignSystemSheetActions(allowsDefaultAction: false) {
                     laterButton

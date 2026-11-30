@@ -741,92 +741,11 @@ struct CustomAmountSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                // Header info
-                VStack(spacing: 8) {
-                    Text(goalName)
-                        .font(.title2)
-                        .fontWeight(.semibold)
-
-                    Group {
-                        if let monthlyMinimum {
-                            Text("Minimum \(formatAmount(monthlyMinimum, currency: currency))")
-                        } else {
-                            Text("Required: \(formatAmount(requiredAmount, currency: currency))")
-                        }
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
-                }
-                .padding(.top)
-
-                // Amount input
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Custom Amount (\(currency))")
-                        .font(.caption)
-                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
-
-                    HStack {
-                        Text(currencySymbol)
-                            .font(.title2)
-                            .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
-
-                        TextField("0.00", text: $amountText)
-                            .designSystemAmount(.title)
-                            .designSystemDecimalKeyboard()
-                            .focused($isAmountFocused)
-                            .multilineTextAlignment(.leading)
-                            .accessibilityLabel("Custom amount in \(currency)")
-                    }
-                    .designSystemCard(.groupedFields)
-                }
-                .padding(.horizontal)
-
-                // Quick amount buttons
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Quick Select")
-                        .font(.caption)
-                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
-                        .padding(.horizontal)
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            quickAmountButton(multiplier: 0.5, label: "50%")
-                            quickAmountButton(multiplier: 0.75, label: "75%")
-                            quickAmountButton(multiplier: 1.0, label: "100%")
-                            quickAmountButton(multiplier: 1.25, label: "125%")
-                            quickAmountButton(multiplier: 1.5, label: "150%")
-                            quickAmountButton(multiplier: 2.0, label: "200%")
-                        }
-                        .padding(.horizontal)
-                    }
-                }
-
-                // Impact preview
-                if let amount = parsedAmount, amount > 0 {
-                    impactPreview(amount: amount)
-                        .padding(.horizontal)
-                }
-
-                Spacer()
-
-                #if os(macOS)
-                if currentCustomAmount != nil {
-                    clearCustomAmountButton
-                        .padding(.horizontal)
-                        .padding(.bottom)
-                }
+            Group {
+                #if os(iOS)
+                ScrollView { editorFields }
                 #else
-                VStack(spacing: 12) {
-                    saveCustomAmountButton
-                        .buttonStyle(DesignSystemPrimaryButtonStyle())
-
-                    if currentCustomAmount != nil {
-                        clearCustomAmountButton
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.bottom)
+                editorFields
                 #endif
             }
             .background(DesignSystemColors.canvas(colorScheme))
@@ -835,7 +754,7 @@ struct CustomAmountSheet: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            #if os(macOS)
+            #if os(macOS) || os(iOS)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 DesignSystemSheetActions(allowsDefaultAction: false) {
                     Button("Cancel", action: onCancel)
@@ -857,6 +776,99 @@ struct CustomAmountSheet: View {
         #if os(iOS)
         .presentationDetents([.medium])
         #endif
+    }
+
+    private var editorFields: some View {
+        VStack(spacing: 24) {
+            // Header info
+            VStack(spacing: 8) {
+                Text(goalName)
+                    .font(.title2)
+                    .fontWeight(.semibold)
+
+                Group {
+                    if let monthlyMinimum {
+                        Text("Minimum \(formatAmount(monthlyMinimum, currency: currency))")
+                    } else {
+                        Text("Required: \(formatAmount(requiredAmount, currency: currency))")
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+            }
+            .padding(.top)
+
+            // Amount input
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Custom Amount (\(currency))")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+
+                HStack {
+                    Text(currencySymbol)
+                        .font(.title2)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+
+                    TextField("0.00", text: $amountText)
+                        .designSystemAmount(.title)
+                        .designSystemDecimalKeyboard()
+                        .focused($isAmountFocused)
+                        .multilineTextAlignment(.leading)
+                        .accessibilityLabel("Custom amount in \(currency)")
+                }
+                .designSystemCard(.groupedFields)
+            }
+            .padding(.horizontal)
+
+            // Quick amount buttons
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Quick Select")
+                    .font(.caption)
+                    .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    .padding(.horizontal)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        quickAmountButton(multiplier: 0.5, label: "50%")
+                        quickAmountButton(multiplier: 0.75, label: "75%")
+                        quickAmountButton(multiplier: 1.0, label: "100%")
+                        quickAmountButton(multiplier: 1.25, label: "125%")
+                        quickAmountButton(multiplier: 1.5, label: "150%")
+                        quickAmountButton(multiplier: 2.0, label: "200%")
+                    }
+                    .padding(.horizontal)
+                }
+            }
+
+            // Impact preview
+            if let amount = parsedAmount, amount > 0 {
+                impactPreview(amount: amount)
+                    .padding(.horizontal)
+            }
+
+            #if !os(iOS)
+            Spacer()
+            #endif
+
+            #if os(macOS) || os(iOS)
+            if currentCustomAmount != nil {
+                clearCustomAmountButton
+                    .padding(.horizontal)
+                    .padding(.bottom)
+            }
+            #else
+            VStack(spacing: 12) {
+                saveCustomAmountButton
+                    .buttonStyle(DesignSystemPrimaryButtonStyle())
+
+                if currentCustomAmount != nil {
+                    clearCustomAmountButton
+                }
+            }
+            .padding(.horizontal)
+            .padding(.bottom)
+            #endif
+        }
     }
 
     private var saveCustomAmountButton: some View {

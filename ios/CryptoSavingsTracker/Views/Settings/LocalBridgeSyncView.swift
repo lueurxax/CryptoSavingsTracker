@@ -107,21 +107,24 @@ struct LocalBridgeSyncView: View {
                     }
                 }
                 .navigationTitle(pairingEntryNavigationTitle)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") {
-                            presentsPairingTokenEntry = false
-                        }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Pair") {
-                            controller.pairMac(using: pairingMethod, bootstrapTokenString: pairingTokenInput)
-                            bridgeNotice = controller.operatorMessage
-                            presentsPairingTokenEntry = false
-                        }
-                        .disabled(pairingTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                #if os(iOS)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    DesignSystemSheetActions {
+                        pairingCancelButton
+                    } primary: {
+                        pairingSubmitButton
                     }
                 }
+                #else
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        pairingCancelButton
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        pairingSubmitButton
+                    }
+                }
+                #endif
             }
         }
         #if os(iOS)
@@ -143,6 +146,19 @@ struct LocalBridgeSyncView: View {
             }
         }
         #endif
+    }
+
+    private var pairingCancelButton: some View {
+        Button("Cancel") { presentsPairingTokenEntry = false }
+    }
+
+    private var pairingSubmitButton: some View {
+        Button("Pair") {
+            controller.pairMac(using: pairingMethod, bootstrapTokenString: pairingTokenInput)
+            bridgeNotice = controller.operatorMessage
+            presentsPairingTokenEntry = false
+        }
+        .disabled(pairingTokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     private var bridgeStatusSection: some View {

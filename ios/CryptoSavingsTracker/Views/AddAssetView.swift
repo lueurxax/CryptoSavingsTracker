@@ -359,11 +359,7 @@ extension AddAssetView {
                 }
                 .padding(.top, 8)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    DesignSystemSheetActions {
-                        cancelAssetButton
-                    } primary: {
-                        newAssetSaveButton
-                    }
+                    DesignSystemSheetActions { cancelAssetButton } primary: { newAssetSaveButton }
                 }
             }
             .frame(minWidth: 500, minHeight: 450)
@@ -633,13 +629,16 @@ extension AddAssetView {
                 .padding(.top, 8)
                 .navigationTitle("New Asset")
                 .navigationBarTitleDisplayMode(.inline)
+                #if os(iOS)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    DesignSystemSheetActions { cancelAssetButton } primary: { newAssetSaveButton }
+                }
+                #else
                 .toolbar {
                     ToolbarItem(placement: .navigationBarLeading) { cancelAssetButton }
-
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        newAssetSaveButton
-                    }
+                    ToolbarItem(placement: .navigationBarTrailing) { newAssetSaveButton }
                 }
+                #endif
             }
 
             // NAV-MOD: MOD-01
@@ -743,6 +742,7 @@ extension AddAssetView {
 
     private var cancelAssetButton: some View {
         Button("Cancel", action: cancelEditor)
+            .accessibilityIdentifier("cancelAssetButton")
     }
 
     private var editedAssetSaveButton: some View {
@@ -761,19 +761,17 @@ extension AddAssetView {
             .navigationTitle("Edit Asset")
             #if os(macOS)
             .frame(maxHeight: .infinity, alignment: .top)
+            #endif
+            #if os(macOS) || os(iOS)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                DesignSystemSheetActions(allowsDefaultAction: false) {
-                    cancelAssetButton
-                } primary: {
+                DesignSystemSheetActions(allowsDefaultAction: false) { cancelAssetButton } primary: {
                     editedAssetSaveButton
                 }
             }
             #else
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { cancelAssetButton }
-                ToolbarItem(placement: .confirmationAction) {
-                    editedAssetSaveButton
-                }
+                ToolbarItem(placement: .confirmationAction) { editedAssetSaveButton }
             }
             #endif
         }

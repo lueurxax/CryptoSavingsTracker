@@ -246,7 +246,7 @@ struct AssetSharingView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            #if os(macOS)
+            #if os(macOS) || os(iOS)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 DesignSystemSheetActions(allowsDefaultAction: false) {
                     cancelButton
