@@ -22,7 +22,7 @@
         "file": "/ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift",
         "line": 15
       },
-      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 1416 lines",
+      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 1426 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -35,9 +35,9 @@
       "location": {
         "character": 1,
         "file": "/ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift",
-        "line": 1746
+        "line": 1758
       },
-      "reason": "File should contain 1000 lines or less: currently contains 1746",
+      "reason": "File should contain 1000 lines or less: currently contains 1758",
       "ruleDescription": "Files should not span too many lines.",
       "ruleIdentifier": "file_length",
       "ruleName": "File Length",

@@ -249,6 +249,17 @@ struct PlanningFinancialCompletenessTests {
 
     @Test("Planning refresh uses the bank only on the Revolut source device", arguments: [true, false])
     func refreshPlanningWithStaleRevolutBalance(isSource: Bool) async throws {
+        try await checkPlanningWithStaleRevolutBalance(isSource: isSource)
+    }
+
+    @Test("A passive load cannot discard the result of an explicit Revolut refresh")
+    func passiveLoadDuringExplicitRevolutRefresh() async throws {
+        try await checkPlanningWithStaleRevolutBalance(isSource: true, bankGate: PlanningBankRefreshGate())
+    }
+
+    private func checkPlanningWithStaleRevolutBalance(
+        isSource: Bool, bankGate: PlanningBankRefreshGate? = nil
+    ) async throws {
         let schema = PersistenceStackFactory.schema
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         let container = try ModelContainer(for: schema, configurations: [config])
@@ -289,6 +300,7 @@ struct PlanningFinancialCompletenessTests {
             now: { now },
             refreshFromBank: { id in
                 bankRequests.append(id)
+                await bankGate?.suspend()
                 observedAt = now
                 return nil
             },
@@ -326,7 +338,23 @@ struct PlanningFinancialCompletenessTests {
             #expect(viewModel.monthlyRequirements.isEmpty)
             #expect(holidayPlan.customAmount == 70)
 
-            await viewModel.refreshCalculations()
+            if let bankGate {
+                let refresh = Task { @MainActor in
+                    await viewModel.refreshCalculations()
+                    bankGate.finish()
+                }
+                let didStart = await bankGate.waitForStart()
+                #expect(didStart)
+                if didStart {
+                    await viewModel.loadMonthlyRequirements(for: month)
+                    #expect(viewModel.error?.localizedDescription.contains("Current balance is unavailable") == true)
+                    #expect(viewModel.monthlyRequirements.isEmpty)
+                    bankGate.release()
+                }
+                await refresh.value
+            } else {
+                await viewModel.refreshCalculations()
+            }
             if !isSource {
                 #expect(bankRequests.isEmpty)
                 #expect(viewModel.error?.localizedDescription.contains("Example iPhone") == true)
@@ -839,6 +867,42 @@ private struct PlanningSettingsSnapshot {
         settings.budgetCurrency = budgetCurrency
         settings.budgetAppliedMonthLabel = budgetAppliedMonthLabel
         settings.budgetAppliedSignature = budgetAppliedSignature
+    }
+}
+
+@MainActor
+private final class PlanningBankRefreshGate {
+    private var startWaiter: CheckedContinuation<Bool, Never>?
+    private var releaseWaiter: CheckedContinuation<Void, Never>?
+    private var didStart = false
+    private var finished = false
+
+    func suspend() async {
+        guard !didStart else { return }
+        didStart = true
+        await withCheckedContinuation { continuation in
+            releaseWaiter = continuation
+            startWaiter?.resume(returning: true)
+            startWaiter = nil
+        }
+    }
+
+    func waitForStart() async -> Bool {
+        if didStart { return true }
+        if finished { return false }
+        return await withCheckedContinuation { startWaiter = $0 }
+    }
+
+    func release() {
+        let waiter = releaseWaiter
+        releaseWaiter = nil
+        waiter?.resume()
+    }
+
+    func finish() {
+        finished = true
+        startWaiter?.resume(returning: false)
+        startWaiter = nil
     }
 }
 

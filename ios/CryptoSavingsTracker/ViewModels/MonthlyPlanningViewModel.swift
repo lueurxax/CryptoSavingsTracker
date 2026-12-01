@@ -348,7 +348,13 @@ final class MonthlyPlanningViewModel: ObservableObject {
     // MARK: - Public Methods
     
     /// Load monthly requirements for all active goals in the selected planning month
-    func loadMonthlyRequirements(for monthLabel: String? = nil, refreshingRevolut: Bool = false) async {
+    func loadMonthlyRequirements(for monthLabel: String? = nil) async {
+        await loadMonthlyRequirements(for: monthLabel, refreshingRevolut: false)
+    }
+
+    private func loadMonthlyRequirements(
+        for monthLabel: String? = nil, refreshingRevolut: Bool, priorRevolutRefreshIssue: String? = nil
+    ) async {
         latestFlexRequestId = nil
         let targetMonthLabel = resolvePlanningMonthLabel(preferred: monthLabel)
         let loadIdentity = PlanningLoadIdentity(
@@ -361,7 +367,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
         planningMonthLabel = targetMonthLabel
         isLoading = true
         error = nil
-        var revolutRefreshIssue: String?
+        var revolutRefreshIssue = priorRevolutRefreshIssue
 
         do {
             // Fetch all active goals
@@ -376,7 +382,16 @@ final class MonthlyPlanningViewModel: ObservableObject {
             let activeGoalIDs = Set(goals.map(\.id))
             if refreshingRevolut {
                 revolutRefreshIssue = await refreshStaleRevolutBalances(for: goals)
-                guard isCurrentPlanningLoad(loadIdentity) else { return }
+                guard isCurrentPlanningLoad(loadIdentity) else {
+                    // A newer load may have finished before the refreshed bank balance arrived.
+                    if planningMonthLabel == targetMonthLabel, !Task.isCancelled {
+                        await loadMonthlyRequirements(
+                            for: targetMonthLabel, refreshingRevolut: false,
+                            priorRevolutRefreshIssue: revolutRefreshIssue
+                        )
+                    }
+                    return
+                }
             }
 
             let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
@@ -450,10 +465,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
                 loadError = error
             }
             self.invalidateFinancialStateAfterLoadFailure(loadError)
-            AppLog.error(
-                "Failed to load monthly requirements: \(error.localizedDescription)",
-                category: .monthlyPlanning
-            )
+            AppLog.error("Monthly requirements unavailable: \(error.localizedDescription)", category: .monthlyPlanning)
         }
     }
     
