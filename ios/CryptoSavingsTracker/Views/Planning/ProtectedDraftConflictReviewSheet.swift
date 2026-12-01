@@ -7,24 +7,19 @@ struct ProtectedDraftConflictReviewSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @State private var selectedBudget: UUID?
-    @State private var selectedPaymentDay: Int?
+    @ObservedObject private var planningSettings = MonthlyPlanningSettings.shared
     @State private var selectedEdits: [UUID: UUID] = [:]
     @State private var errorMessage: String?
 
-    init(
-        review: ProtectedDraftConflictResolution.Review,
-        onResolve: @escaping (UUID?, Int?, [UUID: UUID]) throws -> Void
-    ) {
-        self.review = review
-        self.onResolve = onResolve
-        _selectedPaymentDay = State(initialValue: review.suggestedPaymentDay(at: .now))
+    private var hasRequiredChoices: Bool {
+        (review.budgetChoices.count <= 1 || selectedBudget != nil)
+            && (review.budgets.isEmpty || hasAvailablePaymentDay)
+            && review.goals.allSatisfy { $0.edits.count <= 1 || selectedEdits[$0.id] != nil }
     }
 
-    private var hasRequiredChoices: Bool {
-        let validDay = selectedPaymentDay.map { review.paymentDays(at: .now)?.contains($0) == true } ?? false
-        return (review.budgetChoices.count <= 1 || selectedBudget != nil)
-            && (review.budgets.isEmpty || validDay)
-            && review.goals.allSatisfy { $0.edits.count <= 1 || selectedEdits[$0.id] != nil }
+    private var hasAvailablePaymentDay: Bool {
+        guard let day = planningSettings.configuredPaymentDay else { return false }
+        return review.paymentDays(at: .now)?.contains(day) == true
     }
 
     var body: some View {
@@ -53,7 +48,7 @@ struct ProtectedDraftConflictReviewSheet: View {
 
                 Section {
                     Text(review.preservesExistingRows
-                         ? "Keep the existing goal edits and use each goal’s current minimum setting with the selected payment schedule."
+                         ? "Keep the existing goal edits and use each goal’s current minimum setting with the payment day from Settings."
                          : "Replace the conflicting drafts with one draft using your current goals and the edits above.")
                         .foregroundStyle(.secondary)
                 }
@@ -88,7 +83,7 @@ struct ProtectedDraftConflictReviewSheet: View {
     private var budgetSection: some View {
         let choices = review.budgetChoices
         if let first = choices.first {
-            Section("Monthly Budget") {
+            Section {
                 if choices.count == 1 {
                     LabeledContent("Budget to keep", value: budgetLabel(first))
                 } else {
@@ -99,29 +94,33 @@ struct ProtectedDraftConflictReviewSheet: View {
                         }
                     }
                 }
-                paymentDayPicker
+                paymentDayRow
+            } header: {
+                Text("Monthly Budget")
+            } footer: {
+                if planningSettings.configuredPaymentDay == nil {
+                    Text("Set a payment day in Settings → Monthly Planning to resolve this draft.")
+                } else if !hasAvailablePaymentDay {
+                    Text("The payment day from Settings has passed for this month.")
+                }
             }
         }
     }
 
-    private var paymentDayPicker: some View {
-        let now = Date()
-        let dayFormat = Date.FormatStyle(
-            calendar: PlanningMonthContract.storageCalendar,
-            timeZone: PlanningMonthContract.storageTimeZone
-        ).month(.abbreviated).day()
-        return Picker("Payment day", selection: $selectedPaymentDay) {
-            Text("Choose a day").tag(nil as Int?)
-            if let days = review.paymentDays(at: now) {
-                ForEach(days, id: \.self) { day in
-                    if let date = try? PlanningMonthContract.nextPaymentDate(in: review.month, paymentDay: day, now: now) {
-                        Text(date, format: dayFormat)
-                            .tag(Optional(day))
-                    }
-                }
+    private var paymentDayRow: some View {
+        LabeledContent("Payment Day") {
+            if let day = planningSettings.configuredPaymentDay,
+               let start = try? PlanningMonthContract.startDate(for: review.month),
+               let date = try? PlanningMonthContract.nextPaymentDate(in: review.month, paymentDay: day, now: start) {
+                Text(date, format: Date.FormatStyle(
+                    calendar: PlanningMonthContract.storageCalendar,
+                    timeZone: PlanningMonthContract.storageTimeZone
+                ).month(.abbreviated).day())
+            } else {
+                Text("Not set")
             }
         }
-        .accessibilityIdentifier("protectedDraftPaymentDayPicker")
+        .accessibilityIdentifier("protectedDraftPaymentDay")
     }
 
     private var cancelButton: some View {
@@ -129,9 +128,10 @@ struct ProtectedDraftConflictReviewSheet: View {
     }
 
     private var replaceDraftsButton: some View {
-        Button(review.preservesExistingRows ? "Resolve Draft" : "Replace Drafts") {
+        let displayedDay = planningSettings.configuredPaymentDay
+        return Button(review.preservesExistingRows ? "Resolve Draft" : "Replace Drafts") {
             do {
-                try onResolve(selectedBudget, selectedPaymentDay, selectedEdits)
+                try onResolve(selectedBudget, displayedDay, selectedEdits)
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription

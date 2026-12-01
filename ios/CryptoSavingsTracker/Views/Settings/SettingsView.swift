@@ -14,6 +14,7 @@ struct SettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @AppStorage(AppAppearance.storageKey) private var appearance = "system"
+    @ObservedObject private var planningSettings = MonthlyPlanningSettings.shared
 
     private let supportURL = URL(string: "https://lueurxax.github.io/CryptoSavingsTracker/support/")!
     private let privacyPolicyURL = URL(string: "https://lueurxax.github.io/CryptoSavingsTracker/privacy/")!
@@ -63,6 +64,7 @@ struct SettingsView: View {
             HStack(alignment: .top, spacing: DesignSystemLayout.contentInset) {
                 VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
                     preferencesSection
+                    monthlyPlanningSection
                     aboutSection
                 }
                 .frame(maxWidth: .infinity)
@@ -79,6 +81,7 @@ struct SettingsView: View {
     private var stackedSections: some View {
         VStack(alignment: .leading, spacing: DesignSystemLayout.contentInset) {
             preferencesSection
+            monthlyPlanningSection
             syncSharingSection
             aboutSection
         }
@@ -100,6 +103,33 @@ struct SettingsView: View {
                 Text("System").tag("system")
                 Text("Light").tag("light")
                 Text("Dark").tag("dark")
+            }
+        }
+    }
+
+    private var monthlyPlanningSection: some View {
+        DesignSystemSettingsSection(
+            "Monthly Planning",
+            headerID: "settings.section.monthlyPlanning",
+            footer: "Used to calculate contributions and review drafts. You make the payments yourself."
+        ) {
+            preferenceMenu(
+                "Payment Day",
+                value: planningSettings.configuredPaymentDay.map { Text($0, format: .number) } ?? Text("Not set"),
+                selection: Binding(
+                    get: { planningSettings.configuredPaymentDay },
+                    set: { day in
+                        if let day { planningSettings.setConfiguredPaymentDay(day) }
+                    }
+                ),
+                id: "settings.monthlyPlanning.paymentDay"
+            ) {
+                if planningSettings.configuredPaymentDay == nil {
+                    Text("Not set").tag(nil as Int?).disabled(true)
+                }
+                ForEach(PlanningMonthContract.supportedPaymentDays, id: \.self) { day in
+                    Text(day, format: .number).tag(Optional(day))
+                }
             }
         }
     }
@@ -143,10 +173,10 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
-    private func preferenceMenu<Choices: View>(
+    private func preferenceMenu<Selection: Hashable, Choices: View>(
         _ title: LocalizedStringKey,
         value: Text,
-        selection: Binding<String>,
+        selection: Binding<Selection>,
         id: String,
         @ViewBuilder choices: @escaping () -> Choices
     ) -> some View {

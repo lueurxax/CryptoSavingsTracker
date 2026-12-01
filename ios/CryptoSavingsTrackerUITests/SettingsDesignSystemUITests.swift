@@ -88,6 +88,42 @@ final class SettingsDesignSystemUITests: XCTestCase {
     }
     #elseif os(iOS)
     @MainActor
+    func testPaymentDayPersistsAfterRelaunch() {
+        continueAfterFailure = false
+
+        let app = XCUIApplication()
+        let screen = openSettings(in: app)
+        let picker = element("settings.monthlyPlanning.paymentDay", in: screen)
+        reveal(picker, in: screen)
+        let day = paymentDayPicker(picker, displays: "25") ? "24" : "25"
+        openPreferenceMenu(picker)
+        let menu = app.collectionViews.containing(.button, identifier: "1").firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 5), "The day options should open in a scrollable menu.")
+        let option = menuOption(day, in: app)
+        for _ in 0..<4 where !option.isHittable { menu.swipeUp() }
+        XCTAssertTrue(option.isHittable, "The menu should let you reach day \(day).")
+        activate(option)
+        assertPaymentDay(day, in: picker)
+
+        app.terminate()
+        let reopened = openSettings(in: app)
+        let restoredPicker = element("settings.monthlyPlanning.paymentDay", in: reopened)
+        reveal(restoredPicker, in: reopened)
+        assertPaymentDay(day, in: restoredPicker)
+    }
+
+    private func assertPaymentDay(_ day: String, in picker: XCUIElement) {
+        let selection = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.paymentDayPicker(picker, displays: day)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [selection], timeout: 8), .completed)
+    }
+
+    private func paymentDayPicker(_ picker: XCUIElement, displays day: String) -> Bool {
+        picker.label.contains(day) || (picker.value as? String)?.contains(day) == true
+    }
+
+    @MainActor
     func testSettingsOnlyUsesTabAndDoesNotShowDone() {
         continueAfterFailure = false
 

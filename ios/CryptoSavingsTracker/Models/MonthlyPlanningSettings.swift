@@ -16,7 +16,15 @@ final class MonthlyPlanningSettings: ObservableObject {
     // MARK: - Singleton
     
     /// Shared instance for app-wide settings
-    static let shared = MonthlyPlanningSettings()
+    static let shared = MonthlyPlanningSettings(
+        synchronizePaymentDay: BootstrapLaunchContext.current().runsProductionFeatures
+    )
+
+    private let paymentDayDefaults: UserDefaults
+    private let cloudPaymentDayStore: NSUbiquitousKeyValueStore?
+    private var cloudPaymentDayChanges: AnyCancellable?
+    private var lastCloudPaymentDayWrite: Int?
+    private var cloudPaymentDayRetry: Task<Void, Never>?
     
     // MARK: - Published Properties
     
@@ -30,9 +38,12 @@ final class MonthlyPlanningSettings: ObservableObject {
     /// Day of month when payments are due (1-28 to avoid month-length issues)
     @Published var paymentDay: Int {
         didSet {
-            UserDefaults.standard.set(paymentDay, forKey: Keys.paymentDay)
+            paymentDayDefaults.set(paymentDay, forKey: Keys.paymentDay)
         }
     }
+
+    /// The day explicitly chosen in Settings, separate from the historical default of 1.
+    @Published private(set) var configuredPaymentDay: Int?
     
     /// Whether to show notifications for upcoming payment deadlines
     @Published var notificationsEnabled: Bool {
@@ -204,9 +215,14 @@ final class MonthlyPlanningSettings: ObservableObject {
     
     // MARK: - Initialization
     
-    init() {
+    init(paymentDayDefaults: UserDefaults = .standard, synchronizePaymentDay: Bool = false) {
+        self.paymentDayDefaults = paymentDayDefaults
+        cloudPaymentDayStore = synchronizePaymentDay ? .default : nil
         self.displayCurrency = UserDefaults.standard.string(forKey: Keys.displayCurrency) ?? "USD"
-        self.paymentDay = UserDefaults.standard.integer(forKey: Keys.paymentDay).clamped(to: 1...28, default: 1)
+        let configured = Self.validPaymentDay(paymentDayDefaults.object(forKey: Keys.configuredPaymentDay))
+        configuredPaymentDay = configured
+        paymentDay = configured ?? paymentDayDefaults.integer(forKey: Keys.paymentDay)
+            .clamped(to: PlanningMonthContract.supportedPaymentDays, default: 1)
         self.notificationsEnabled = UserDefaults.standard.bool(forKey: Keys.notificationsEnabled)
         self.notificationDays = UserDefaults.standard.integer(forKey: Keys.notificationDays).clamped(to: 1...7, default: 3)
 
@@ -226,6 +242,76 @@ final class MonthlyPlanningSettings: ObservableObject {
         self.budgetAppliedMonthLabel = UserDefaults.standard.string(forKey: Keys.budgetAppliedMonthLabel)
         self.budgetAppliedSignature = UserDefaults.standard.string(forKey: Keys.budgetAppliedSignature)
         self.hasSeenBudgetMigrationNotice = UserDefaults.standard.bool(forKey: Keys.hasSeenBudgetMigrationNotice)
+        observeCloudPaymentDay()
+    }
+
+    func setConfiguredPaymentDay(_ day: Int) {
+        guard PlanningMonthContract.supportedPaymentDays.contains(day) else { return }
+        applyConfiguredPaymentDay(day)
+        guard let store = cloudPaymentDayStore else { return }
+        cancelCloudPaymentDayRetry()
+        lastCloudPaymentDayWrite = day
+        store.set(Int64(day), forKey: Keys.configuredPaymentDay)
+    }
+
+    private func observeCloudPaymentDay() {
+        guard let store = cloudPaymentDayStore else { return }
+        cloudPaymentDayChanges = NotificationCenter.default.publisher(
+            for: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] notification in
+            let reason = notification.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int
+            let keys = notification.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String]
+            if reason == NSUbiquitousKeyValueStoreInitialSyncChange {
+                self?.reconcileInitialCloudPaymentDay()
+            } else if reason == NSUbiquitousKeyValueStoreAccountChange
+                        || keys?.contains(Keys.configuredPaymentDay) == true {
+                self?.cancelCloudPaymentDayRetry()
+                self?.readCloudPaymentDay(clearIfMissing: true)
+            }
+        }
+        store.synchronize()
+        readCloudPaymentDay()
+    }
+
+    private func reconcileInitialCloudPaymentDay() {
+        guard let day = lastCloudPaymentDayWrite else {
+            readCloudPaymentDay()
+            return
+        }
+        // iCloud can reject a write while downloading the initial values.
+        cloudPaymentDayRetry?.cancel()
+        cloudPaymentDayRetry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let self else { return }
+            self.cloudPaymentDayStore?.set(Int64(day), forKey: Keys.configuredPaymentDay)
+        }
+    }
+
+    private func cancelCloudPaymentDayRetry() {
+        cloudPaymentDayRetry?.cancel()
+        cloudPaymentDayRetry = nil
+        lastCloudPaymentDayWrite = nil
+    }
+
+    private func readCloudPaymentDay(clearIfMissing: Bool = false) {
+        let day = Self.validPaymentDay(cloudPaymentDayStore?.object(forKey: Keys.configuredPaymentDay))
+        if day != nil || clearIfMissing {
+            applyConfiguredPaymentDay(day)
+        }
+    }
+
+    private func applyConfiguredPaymentDay(_ day: Int?) {
+        paymentDayDefaults.set(day, forKey: Keys.configuredPaymentDay)
+        if configuredPaymentDay != day { configuredPaymentDay = day }
+        let effectiveDay = day ?? 1
+        if paymentDay != effectiveDay { paymentDay = effectiveDay }
+    }
+
+    private static func validPaymentDay(_ value: Any?) -> Int? {
+        guard let day = value as? Int, PlanningMonthContract.supportedPaymentDays.contains(day) else { return nil }
+        return day
     }
     
     // MARK: - Public Methods
@@ -233,7 +319,9 @@ final class MonthlyPlanningSettings: ObservableObject {
     /// Reset all settings to defaults
     func resetToDefaults() {
         displayCurrency = "USD"
-        paymentDay = 1
+        applyConfiguredPaymentDay(nil)
+        cancelCloudPaymentDayRetry()
+        cloudPaymentDayStore?.removeObject(forKey: Keys.configuredPaymentDay)
         notificationsEnabled = true
         notificationDays = 3
         autoStartEnabled = false
@@ -279,6 +367,7 @@ private extension MonthlyPlanningSettings {
     enum Keys {
         static let displayCurrency = "MonthlyPlanning.DisplayCurrency"
         static let paymentDay = "MonthlyPlanning.PaymentDay"
+        static let configuredPaymentDay = "MonthlyPlanning.ConfiguredPaymentDay"
         static let notificationsEnabled = "MonthlyPlanning.NotificationsEnabled"
         static let notificationDays = "MonthlyPlanning.NotificationDays"
         static let autoStartEnabled = "MonthlyPlanning.AutoStartEnabled"

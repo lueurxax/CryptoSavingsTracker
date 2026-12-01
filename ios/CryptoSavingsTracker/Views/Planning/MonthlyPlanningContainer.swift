@@ -132,7 +132,7 @@ private struct MonthlyPlanningContainerContent: View {
         .sheet(item: $draftConflictReview) { review in
             ProtectedDraftConflictReviewSheet(review: review) { budgetID, paymentDay, edits in
                 try ProtectedDraftConflictResolution.resolve(
-                    review, budgetID: budgetID, paymentDay: paymentDay, edits: edits, in: modelContext
+                    review, budgetID: budgetID, confirmingPaymentDay: paymentDay, edits: edits, in: modelContext
                 )
                 Task {
                     await loadExecutionRecord()

@@ -17,6 +17,12 @@ On iOS and macOS, Monthly Planning uses the shared Midnight and Amber cards, amo
 
 After **Start Tracking**, Monthly Execution shows this month's planned amount, total progress, and contributions by goal. **Finish** closes the month with the existing confirmation. **Plan History** in the Planning toolbar opens completed months and their recorded events, including completions that were undone. History shows planned and contributed amounts in each goal's saved currency, with separate totals for each currency.
 
+### Payment day on iOS and macOS
+
+Set **Payment Day** under **Settings → Monthly Planning**. Choose a day from the 1st through the 28th. The setting is shared through iCloud on devices signed in to the same Apple Account and is used when calculating a new plan.
+
+If a complete draft needs recovery, **Review Drafts** shows the date from Settings and lets you keep the budget and goal edits. The date must still be available in the draft's month. Existing consistent protected drafts, months in progress and closed months keep their recorded dates.
+
 ### Protected monthly minimum on iOS and macOS
 
 The goal editor can reserve a monthly minimum based on the remaining balance and available payment dates. Contributions recorded before Start count toward the open month. Each recalculation applies the latest credited contributions, reserves the amount still due and distributes available budget by deadline. Budget preview checks deadlines across the remaining schedule before saving. Each applied row stores its amount in the goal currency, and a started month freezes its minimum and full plan. Closed history reads the frozen values. Legacy history has no recorded minimum.
