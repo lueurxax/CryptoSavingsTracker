@@ -994,7 +994,8 @@ final class BudgetCalculatorService: ObservableObject {
         let amount = MoneyQuantizer.normalize(reserved, currency: currency, mode: .up)
         let current = MinimumMonthlyBudgetForecast.Payment(date: activePaymentDate ?? referenceDate, amount: amount)
         return MinimumMonthlyBudgetForecast(
-            payments: [current] + forecast.payments, includesUrgentGoals: forecast.includesUrgentGoals
+            payments: [current] + forecast.payments, includesUrgentGoals: forecast.includesUrgentGoals,
+            isEstimate: forecast.isEstimate
         )
     }
 

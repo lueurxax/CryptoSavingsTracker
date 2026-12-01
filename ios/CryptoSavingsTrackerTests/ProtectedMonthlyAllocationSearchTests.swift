@@ -33,13 +33,42 @@ final class ProtectedMonthlyAllocationSearchTests: XCTestCase {
         XCTAssertNil(unresolved.schedule.conflict?.shortfall)
         XCTAssertNil(unresolved.minimum)
         XCTAssertNil(problem.minimumBudget())
-        guard case .searchLimitReached? = problem.forecast().conflict?.reason else {
-            return XCTFail("An incomplete forecast must be marked unverified")
-        }
+        let estimated = problem.forecast()
+        XCTAssertTrue(estimated.isEstimate)
+        XCTAssertNil(estimated.conflict)
+        XCTAssertEqual(amounts(for: a.id, in: estimated).reduce(0, +), decimal("0.02"))
+        XCTAssertEqual(amounts(for: b.id, in: estimated).reduce(0, +), decimal("0.02"))
+        let dashboardForecast = MinimumMonthlyBudgetForecast.fromProtectedSchedule(estimated, currency: "EUR")
+        XCTAssertTrue(dashboardForecast.isEstimate)
+        XCTAssertFalse(dashboardForecast.includesUrgentGoals)
+        XCTAssertEqual(dashboardForecast.payments.map(\.amount.value), [2])
 
         let proven = problem.preview(budget: decimal("1.20"), firstOverrides: [:], firstSkippedGoalIDs: [])
         XCTAssertNil(proven.schedule.conflict)
         XCTAssertEqual(proven.schedule.payments.map(\.cost), [decimal("0.80"), decimal("1.20")])
+    }
+
+    func testForecastVerifiesIndividuallyRoundedMinimumsAtATightDeadline() throws {
+        let protectedGoal = goal("6923.93", currency: "USD", rate: decimal("0.872345"),
+                                 start: "2026-12-01", deadline: "2027-04-27", protected: true)
+        let december = goal("27706.33", start: "2026-12-01", deadline: "2026-12-27")
+        let january = goal("16895.90", start: "2026-12-01", deadline: "2027-01-27")
+        let secondJanuary = goal("21840.68", start: "2026-12-01", deadline: "2027-01-27")
+        let problem = try ProtectedMonthlyBudget(
+            goals: [protectedGoal, december, january, secondJanuary], currency: "EUR", month: "2026-12",
+            paymentDay: 25, now: date("2026-12-01")
+        )
+
+        let forecast = problem.forecast()
+
+        // The €1,208.02 protected minimum must be paid on both dates, in addition to the three EUR goals.
+        XCTAssertNil(forecast.conflict)
+        XCTAssertFalse(forecast.isEstimate)
+        XCTAssertEqual(forecast.payments.first?.cost, decimal("34429.48"))
+        XCTAssertEqual(problem.minimumBudget(), decimal("34429.48"))
+        guard case .insufficientBudget? = problem.schedule(budget: decimal("34429.47")).conflict?.reason else {
+            return XCTFail("The lower budget must be proven insufficient")
+        }
     }
 
     func testLongHorizonForecastReachesBothGoalDeadlines() throws {
