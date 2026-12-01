@@ -139,6 +139,24 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
         return problem
     }
 
+    /// An explicit planning refresh can read the bank on the device that owns the link.
+    @MainActor func refreshStaleBalanceForPlanning(assetID: UUID, currency: String) async -> String? {
+        await reload(assetID: assetID)
+        guard minorUnits(for: assetID, currency: currency) == nil else { return nil }
+
+        guard let source = source(for: assetID, currency: currency) else {
+            return "Check the Revolut connection in Goals and refresh from the device connected to Revolut."
+        }
+        guard source.isLocal else {
+            return "Refresh the Revolut balance in CryptoSavingsTracker on \(source.label), then tap Refresh here."
+        }
+        if let problem = await refreshLinkedBalance(assetID: assetID) { return problem }
+        guard minorUnits(for: assetID, currency: currency) != nil else {
+            return "A fresh Revolut balance is still unavailable. Check the Revolut connection in Goals."
+        }
+        return nil
+    }
+
     func minorUnits(for assetID: UUID, currency: String) -> Int64? {
         snapshot(for: assetID, currency: currency, fresh: true)?.minorUnits
     }

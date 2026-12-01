@@ -54,8 +54,15 @@ struct ErrorBannerView: View {
 
             if error.isRetryable, let onRetry {
                 if isRetrying {
+                    #if os(macOS)
+                    // A native progress view can re-enter AppKit accessibility inside a SwiftUI List row.
+                    Text("Retrying…")
+                        .font(.caption)
+                        .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
+                    #else
                     ProgressView("Retrying…")
                         .controlSize(.small)
+                    #endif
                 } else {
                     Button("Retry") {
                         isRetrying = true
