@@ -9,6 +9,22 @@ import Foundation
 
 @MainActor
 struct CommitDockPhaseTests {
+    @Test func headerIgnoresDeepScrollUntilProgressChangesOrResets() {
+        let motion = PlanningHeaderMotion()
+        #expect(motion.update(contentOffsetY: -10) == nil)
+        #expect(motion.update(contentOffsetY: 80) == 0.5)
+        #expect(motion.update(contentOffsetY: 160) == 1)
+        for offset in 161...400 {
+            #expect(motion.update(contentOffsetY: CGFloat(offset)) == nil)
+        }
+
+        motion.reset()
+        #expect(motion.progress == 0)
+        #expect(motion.update(contentOffsetY: 403) == 1)
+        #expect(motion.update(contentOffsetY: 80) == 0.5)
+        #expect(motion.update(contentOffsetY: 0) == 0)
+    }
+
 
     // MARK: - Hysteresis thresholds
 

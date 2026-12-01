@@ -51,6 +51,7 @@ struct ProtectedMonthlyBudget: Sendable {
     struct Schedule: Sendable {
         var payments: [Payment] = []
         var conflict: Conflict?
+        var isEstimate = false
     }
 
     struct SearchLimitReached: LocalizedError {
@@ -64,6 +65,21 @@ struct ProtectedMonthlyBudget: Sendable {
         let scale: Decimal
         let minorUnits: Int
         var remaining: Decimal
+    }
+
+    private struct FeasibleBudget {
+        let budget: Decimal
+        let payments: ArraySlice<Payment>
+    }
+
+    private enum MinimumBudgetResult {
+        case exact(FeasibleBudget)
+        case estimate(FeasibleBudget)
+
+        var exactBudget: Decimal? {
+            guard case .exact(let result) = self else { return nil }
+            return result.budget
+        }
     }
 
     private let calendar = PlanningMonthContract.storageCalendar
@@ -135,7 +151,7 @@ struct ProtectedMonthlyBudget: Sendable {
         minimumBudgetSchedule(
             remaining: goals, date: firstPayment, initial: true,
             overrides: firstOverrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: .now + searchTimeLimit
-        )?.budget
+        )?.exactBudget
     }
 
     func preview(
@@ -152,7 +168,7 @@ struct ProtectedMonthlyBudget: Sendable {
         let minimum = minimumBudgetSchedule(
             remaining: goals, date: firstPayment, initial: true,
             overrides: firstOverrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
-        )?.budget
+        )?.exactBudget
         return (schedule, minimum)
     }
 
@@ -161,14 +177,17 @@ struct ProtectedMonthlyBudget: Sendable {
         var state = goals
         var date = firstPayment
         var initial = true
+        var feasibleSuffix: FeasibleBudget?
         // A forecast can have many easy months, but one hard search cannot consume the entire forecast.
         let forecastDeadline = ContinuousClock.now + searchTimeLimit * 3
         while state.contains(where: { $0.remaining > 0 }) || (initial && hasCredit) {
             if Task.isCancelled { return cancelledSchedule(at: date, remaining: state) }
             let deadline = min(forecastDeadline, .now + searchTimeLimit)
             guard let minimum = minimumBudgetSchedule(
-                remaining: state, date: date, initial: initial, deadline: deadline
+                remaining: state, date: date, initial: initial, deadline: deadline,
+                feasibleUpperBound: feasibleSuffix, allowEstimate: true
             ) else {
+                if Task.isCancelled { return cancelledSchedule(at: date, remaining: state) }
                 if ContinuousClock.now >= deadline {
                     result.conflict = Conflict(date: date, goalIDs: [], reason: .searchLimitReached)
                 } else {
@@ -178,12 +197,21 @@ struct ProtectedMonthlyBudget: Sendable {
                 }
                 break
             }
-            guard let next = minimum.schedule.payments.first,
-                  let followingDate = PlanningMonthContract.addingOneMonth(to: date) else { break }
-            result.payments.append(next)
-            for (index, row) in next.lines.enumerated() { state[index].remaining = row.remainingAfterPayment }
-            initial = false
-            date = followingDate
+            switch minimum {
+            case .exact(let feasible):
+                guard let next = feasible.payments.first,
+                      let followingDate = PlanningMonthContract.addingOneMonth(to: date) else { return result }
+                result.payments.append(next)
+                for (index, row) in next.lines.enumerated() { state[index].remaining = row.remainingAfterPayment }
+                // The rest of the verified schedule can fund the next month's remaining balances.
+                feasibleSuffix = FeasibleBudget(budget: feasible.budget, payments: feasible.payments.dropFirst())
+                initial = false
+                date = followingDate
+            case .estimate(let feasible):
+                result.payments.append(contentsOf: feasible.payments)
+                result.isEstimate = true
+                return result
+            }
         }
         return result
     }
@@ -192,19 +220,28 @@ struct ProtectedMonthlyBudget: Sendable {
 
     private func minimumBudgetSchedule(
         remaining: [GoalState], date: Date, initial: Bool,
-        overrides: [UUID: Decimal] = [:], firstSkippedGoalIDs: Set<UUID> = [], deadline: ContinuousClock.Instant
-    ) -> (budget: Decimal, schedule: Schedule)? {
-        guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
-        // Paying every active balance on its first available date is a feasible upper bound.
-        let maximum = remaining.reduce(Decimal.zero) {
-            $0 + cost($1.remaining + credit(for: $1, initial: initial), at: $1.goal.rate)
+        overrides: [UUID: Decimal] = [:], firstSkippedGoalIDs: Set<UUID> = [], deadline: ContinuousClock.Instant,
+        feasibleUpperBound: FeasibleBudget? = nil, allowEstimate: Bool = false
+    ) -> MinimumBudgetResult? {
+        guard !Task.isCancelled, allowEstimate || ContinuousClock.now < deadline else { return nil }
+        var witness: FeasibleBudget
+        if let feasibleUpperBound {
+            witness = feasibleUpperBound
+        } else {
+            // Paying every active balance on its first available date gives a feasible upper bound.
+            let maximum = remaining.reduce(Decimal.zero) {
+                $0 + cost($1.remaining + credit(for: $1, initial: initial), at: $1.goal.rate)
+            }
+            guard !maximum.isNaN, maximum >= 0, maximum * budgetScale < Decimal(Int64.max) else { return nil }
+            let schedule = solve(
+                budget: maximum, remaining: remaining, date: date, initial: initial,
+                overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
+            )
+            guard schedule.conflict == nil else { return nil }
+            witness = FeasibleBudget(budget: maximum, payments: schedule.payments[...])
         }
-        guard !maximum.isNaN, maximum >= 0, maximum * budgetScale < Decimal(Int64.max) else { return nil }
-        var witness = solve(
-            budget: maximum, remaining: remaining, date: date, initial: initial,
-            overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
-        )
-        guard witness.conflict == nil else { return nil }
+        guard !Task.isCancelled else { return nil }
+        guard ContinuousClock.now < deadline else { return allowEstimate ? .estimate(witness) : nil }
         // Each deadline prefix must fit the dates up to that deadline. A goal's total
         // converted cost is an optimistic bound even when its monthly costs round up individually.
         var cumulativeCost = Decimal.zero
@@ -215,32 +252,39 @@ struct ProtectedMonthlyBudget: Sendable {
             let average = Self.round(cumulativeCost * budgetScale / Decimal(periods), .up)
             lower = max(lower, NSDecimalNumber(decimal: average).int64Value)
         }
-        var upper = NSDecimalNumber(decimal: maximum * budgetScale).int64Value
+        var upper = NSDecimalNumber(decimal: witness.budget * budgetScale).int64Value
+        guard lower <= upper else { return allowEstimate ? .estimate(witness) : nil }
         if lower < upper {
             let budget = Decimal(lower) / budgetScale
             let atLowerBound = simulate(
                 budget: budget, remaining: remaining, date: date, initial: initial, overrides: overrides,
                 firstSkippedGoalIDs: firstSkippedGoalIDs
             )
-            if atLowerBound.conflict == nil { return (budget, atLowerBound) }
+            if atLowerBound.conflict == nil {
+                return .exact(FeasibleBudget(budget: budget, payments: atLowerBound.payments[...]))
+            }
         }
         while lower < upper {
-            guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
+            guard !Task.isCancelled else { return nil }
+            guard ContinuousClock.now < deadline else { return allowEstimate ? .estimate(witness) : nil }
             let middle = lower + (upper - lower) / 2
             let budget = Decimal(middle) / budgetScale
             let candidate = solve(
                 budget: budget, remaining: remaining, date: date, initial: initial,
                 overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
             )
-            if case .searchLimitReached? = candidate.conflict?.reason { return nil }
+            if Task.isCancelled { return nil }
+            if case .searchLimitReached? = candidate.conflict?.reason {
+                return allowEstimate ? .estimate(witness) : nil
+            }
             if candidate.conflict == nil {
                 upper = middle
-                witness = candidate
+                witness = FeasibleBudget(budget: budget, payments: candidate.payments[...])
             } else {
                 lower = middle + 1
             }
         }
-        return (Decimal(lower) / budgetScale, witness)
+        return .exact(witness)
     }
 
     private func solve(
@@ -438,6 +482,32 @@ struct ProtectedMonthlyBudget: Sendable {
         func cost(_ amount: Decimal) -> Decimal {
             ProtectedMonthlyBudget.round(amount * rate, .up)
         }
+
+        func lowerCostsByPrefix(monthCount: Int) -> [Decimal] {
+            guard isProtected, credit == 0, !months.isEmpty else {
+                let fullCost = cost(target)
+                return (0..<monthCount).map { $0 + 1 >= months.upperBound ? fullCost : 0 }
+            }
+            let firstMinimum = ProtectedMonthlyBudget.round(target / Decimal(months.count), .up)
+            let firstCost = cost(firstMinimum)
+            var minimumPaid = firstMinimum
+            var overpaymentPaid = min(target, firstMinimum + 1)
+
+            // After a minimum payment, cumulative paid is nondecreasing in the previous
+            // cumulative paid. Track the cheapest continuations with the first payment
+            // exactly at its minimum or at least one native minor unit above it.
+            return (0..<monthCount).map { month in
+                if month < months.lowerBound { return 0 }
+                if month == months.lowerBound { return firstCost }
+                if months.contains(month) {
+                    let periodsLeft = Decimal(periods(at: month))
+                    minimumPaid += ProtectedMonthlyBudget.round((target - minimumPaid) / periodsLeft, .up)
+                    overpaymentPaid += ProtectedMonthlyBudget.round((target - overpaymentPaid) / periodsLeft, .up)
+                }
+                let costWithMinimum = firstCost + cost(minimumPaid - firstMinimum)
+                return firstMinimum < target ? min(costWithMinimum, cost(overpaymentPaid)) : costWithMinimum
+            }
+        }
     }
 
     private struct FundingRange: Equatable {
@@ -458,6 +528,7 @@ struct ProtectedMonthlyBudget: Sendable {
         private var canContinue: Bool { !Task.isCancelled && ContinuousClock.now < deadline }
 
         func solve() -> [FundingRange]? {
+            guard fitsDeadlinePrefixes() else { return nil }
             let initial = (0..<monthCount).flatMap { month in
                 goals.map { goal in
                     let lower = month == 0 ? goal.credit : 0
@@ -490,6 +561,19 @@ struct ProtectedMonthlyBudget: Sendable {
                 alternatives.append(ranges)
             }
             return nil
+        }
+
+        private func fitsDeadlinePrefixes() -> Bool {
+            var required = Array(repeating: Decimal.zero, count: monthCount)
+            for goal in goals {
+                guard canContinue else { return false }
+                let lowerCosts = goal.lowerCostsByPrefix(monthCount: monthCount)
+                for month in required.indices {
+                    required[month] += lowerCosts[month]
+                    if required[month] > budget * Decimal(month + 1) { return false }
+                }
+            }
+            return true
         }
 
         private func propagate(_ ranges: inout [FundingRange]) -> Bool {

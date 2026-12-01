@@ -290,6 +290,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var currentPlans: [MonthlyPlan] = []
     private var isApplyingBudgetMigration = false
+    private var isRefreshingCalculations = false
     private var latestBudgetPublicationRequestId: UUID?
     private var latestFlexRequestId: UUID?
     private var budgetPreviewTask: Task<Void, Never>?
@@ -348,6 +349,12 @@ final class MonthlyPlanningViewModel: ObservableObject {
     
     /// Load monthly requirements for all active goals in the selected planning month
     func loadMonthlyRequirements(for monthLabel: String? = nil) async {
+        await loadMonthlyRequirements(for: monthLabel, refreshingRevolut: false)
+    }
+
+    private func loadMonthlyRequirements(
+        for monthLabel: String? = nil, refreshingRevolut: Bool, priorRevolutRefreshIssue: String? = nil
+    ) async {
         latestFlexRequestId = nil
         let targetMonthLabel = resolvePlanningMonthLabel(preferred: monthLabel)
         let loadIdentity = PlanningLoadIdentity(
@@ -360,7 +367,8 @@ final class MonthlyPlanningViewModel: ObservableObject {
         planningMonthLabel = targetMonthLabel
         isLoading = true
         error = nil
-        
+        var revolutRefreshIssue = priorRevolutRefreshIssue
+
         do {
             // Fetch all active goals
             let descriptor = FetchDescriptor<Goal>(
@@ -372,7 +380,18 @@ final class MonthlyPlanningViewModel: ObservableObject {
             
             let goals = try modelContext.fetch(descriptor)
             let activeGoalIDs = Set(goals.map(\.id))
-            for _ in goals {
+            if refreshingRevolut {
+                revolutRefreshIssue = await refreshStaleRevolutBalances(for: goals)
+                guard isCurrentPlanningLoad(loadIdentity) else {
+                    // A newer load may have finished before the refreshed bank balance arrived.
+                    if planningMonthLabel == targetMonthLabel, !Task.isCancelled {
+                        await loadMonthlyRequirements(
+                            for: targetMonthLabel, refreshingRevolut: false,
+                            priorRevolutRefreshIssue: revolutRefreshIssue
+                        )
+                    }
+                    return
+                }
             }
 
             let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
@@ -438,17 +457,40 @@ final class MonthlyPlanningViewModel: ObservableObject {
             
         } catch {
             guard isCurrentPlanningLoad(loadIdentity) else { return }
-            self.invalidateFinancialStateAfterLoadFailure(error)
-            AppLog.error(
-                "Failed to load monthly requirements: \(error.localizedDescription)",
-                category: .monthlyPlanning
-            )
+            let loadError: Error
+            if let issue = revolutRefreshIssue, let planError = error as? PlanError,
+               case .dataUnavailable(let message) = planError {
+                loadError = PlanError.dataUnavailable("\(message) \(issue)")
+            } else {
+                loadError = error
+            }
+            self.invalidateFinancialStateAfterLoadFailure(loadError)
+            AppLog.error("Monthly requirements unavailable: \(error.localizedDescription)", category: .monthlyPlanning)
         }
     }
     
-    /// Refresh calculations (force cache clear)
+    /// Refresh linked balances on demand before recalculating the plan.
     func refreshCalculations() async {
-        await loadMonthlyRequirements()
+        guard !isRefreshingCalculations else { return }
+        isRefreshingCalculations = true
+        defer { isRefreshingCalculations = false }
+        await loadMonthlyRequirements(refreshingRevolut: true)
+    }
+
+    private func refreshStaleRevolutBalances(for goals: [Goal]) async -> String? {
+        var seen = Set<UUID>()
+        let assets: [(id: UUID, currency: String)] = goals.flatMap(\.allocationBreakdown).compactMap { asset, _ in
+            guard asset.isRevolutBacked, seen.insert(asset.id).inserted else { return nil }
+            return (asset.id, asset.currency)
+        }
+        var firstIssue: String?
+        for asset in assets {
+            let issue = await RevolutAssetBalances.shared.refreshStaleBalanceForPlanning(
+                assetID: asset.id, currency: asset.currency
+            )
+            firstIssue = firstIssue ?? issue
+        }
+        return firstIssue
     }
 
     /// Whether the current preview belongs to the supplied canonical budget input.

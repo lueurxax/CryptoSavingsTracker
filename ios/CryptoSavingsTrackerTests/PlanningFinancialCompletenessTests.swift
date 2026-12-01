@@ -247,6 +247,130 @@ struct PlanningFinancialCompletenessTests {
         #expect(viewModel.monthlyRequirements.isEmpty)
     }
 
+    @Test("Planning refresh uses the bank only on the Revolut source device", arguments: [true, false])
+    func refreshPlanningWithStaleRevolutBalance(isSource: Bool) async throws {
+        try await checkPlanningWithStaleRevolutBalance(isSource: isSource)
+    }
+
+    @Test("A passive load cannot discard the result of an explicit Revolut refresh")
+    func passiveLoadDuringExplicitRevolutRefresh() async throws {
+        try await checkPlanningWithStaleRevolutBalance(isSource: true, bankGate: PlanningBankRefreshGate())
+    }
+
+    private func checkPlanningWithStaleRevolutBalance(
+        isSource: Bool, bankGate: PlanningBankRefreshGate? = nil
+    ) async throws {
+        let schema = PersistenceStackFactory.schema
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let context = container.mainContext
+        let month = "2026-08"
+        let now = try PlanningMonthContract.startDate(for: month).addingTimeInterval(3_600)
+        let deadline = try PlanningMonthContract.startDate(for: "2026-09").addingTimeInterval(-1)
+        let holiday = Goal(name: "Holiday", currency: "EUR", targetAmount: 500, deadline: deadline, startDate: now)
+        let reserve = Goal(name: "Reserve", currency: "EUR", targetAmount: 500, deadline: deadline, startDate: now)
+        let bank = Asset(currency: "GBP")
+        bank.balanceSource = "revolut"
+        let cash = Asset(currency: "EUR")
+        let manualDeposit = Transaction(amount: 25, asset: cash, date: now)
+        let holidayBank = AssetAllocation(asset: bank, goal: holiday, amount: 100)
+        let reserveBank = AssetAllocation(asset: bank, goal: reserve, amount: 50)
+        let holidayCash = AssetAllocation(asset: cash, goal: holiday, amount: 25)
+        bank.allocations = [holidayBank, reserveBank]
+        cash.allocations = [holidayCash]
+        cash.transactions = [manualDeposit]
+        holiday.allocations = [holidayBank, holidayCash]
+        reserve.allocations = [reserveBank]
+        insertGraph(for: holiday, into: context)
+        insertGraph(for: reserve, into: context)
+
+        let holidayPlan = makePlan(goal: holiday, currency: "EUR")
+        holidayPlan.customAmount = 70
+        context.insert(holidayPlan)
+        context.insert(makePlan(goal: reserve, currency: "EUR"))
+        try context.saveWithRelationships()
+
+        let assetID = bank.id
+        let sourceID = UUID()
+        let generation = UUID()
+        let assignments = [holiday.id: Int64(10_000), reserve.id: Int64(5_000)]
+        var observedAt = now.addingTimeInterval(-7 * 60 * 60)
+        var bankRequests: [UUID] = []
+        let balances = RevolutAssetBalances(
+            now: { now },
+            refreshFromBank: { id in
+                bankRequests.append(id)
+                await bankGate?.suspend()
+                observedAt = now
+                return nil
+            },
+            read: { id in
+                guard id == assetID else { return (nil, false, false) }
+                let snapshot = RevolutCloudBalance(
+                    assetID: id, sourceID: sourceID, sourceLabel: "Example iPhone", generation: generation,
+                    currency: "GBP", minorUnits: 20_000, observedAt: observedAt,
+                    consentExpiresAt: now.addingTimeInterval(3_600), fundingQualified: true,
+                    assignments: assignments, changeTag: "current"
+                )
+                return (snapshot, isSource, false)
+            }
+        )
+        let settings = MonthlyPlanningSettings()
+        let originalSettings = PlanningSettingsSnapshot(settings)
+        defer { originalSettings.restore(to: settings) }
+        settings.displayCurrency = "EUR"
+        settings.monthlyBudget = nil
+        let rates = MockExchangeRateService()
+        rates.setRate(from: "GBP", to: "EUR", rate: 1.25)
+        let calculation = GoalCalculationService(
+            exchangeRateService: rates, tatumService: PlanningNoOpTatumService(), modelContext: context
+        )
+        let planService = MonthlyPlanService(modelContext: context, goalCalculationService: calculation, now: { now })
+        let viewModel = MonthlyPlanningViewModel(
+            modelContext: context, planService: planService, exchangeRateService: rates,
+            settings: settings, now: { now }, configureObservers: false
+        )
+
+        await RevolutAssetBalances.$shared.withValue(balances) {
+            await viewModel.loadMonthlyRequirements(for: month)
+            #expect(bankRequests.isEmpty)
+            #expect(viewModel.error != nil)
+            #expect(viewModel.monthlyRequirements.isEmpty)
+            #expect(holidayPlan.customAmount == 70)
+
+            if let bankGate {
+                let refresh = Task { @MainActor in
+                    await viewModel.refreshCalculations()
+                    bankGate.finish()
+                }
+                let didStart = await bankGate.waitForStart()
+                #expect(didStart)
+                if didStart {
+                    await viewModel.loadMonthlyRequirements(for: month)
+                    #expect(viewModel.error?.localizedDescription.contains("Current balance is unavailable") == true)
+                    #expect(viewModel.monthlyRequirements.isEmpty)
+                    bankGate.release()
+                }
+                await refresh.value
+            } else {
+                await viewModel.refreshCalculations()
+            }
+            if !isSource {
+                #expect(bankRequests.isEmpty)
+                #expect(viewModel.error?.localizedDescription.contains("Example iPhone") == true)
+                #expect(viewModel.monthlyRequirements.isEmpty)
+                observedAt = now
+                await viewModel.refreshCalculations()
+            }
+
+            #expect(bankRequests == (isSource ? [assetID] : []))
+            #expect(viewModel.error == nil)
+            let totals = Dictionary(uniqueKeysWithValues: viewModel.monthlyRequirements.map { ($0.goalId, $0.currentTotal) })
+            #expect(totals == [holiday.id: 150, reserve.id: 62.5])
+            #expect(holidayPlan.customAmount == 70)
+        }
+    }
+
     @Test("Planning load calculates each goal exactly once")
     func planningViewModelAvoidsRedundantDraftRefresh() async throws {
         let container = try TestContainer.create()
@@ -743,6 +867,42 @@ private struct PlanningSettingsSnapshot {
         settings.budgetCurrency = budgetCurrency
         settings.budgetAppliedMonthLabel = budgetAppliedMonthLabel
         settings.budgetAppliedSignature = budgetAppliedSignature
+    }
+}
+
+@MainActor
+private final class PlanningBankRefreshGate {
+    private var startWaiter: CheckedContinuation<Bool, Never>?
+    private var releaseWaiter: CheckedContinuation<Void, Never>?
+    private var didStart = false
+    private var finished = false
+
+    func suspend() async {
+        guard !didStart else { return }
+        didStart = true
+        await withCheckedContinuation { continuation in
+            releaseWaiter = continuation
+            startWaiter?.resume(returning: true)
+            startWaiter = nil
+        }
+    }
+
+    func waitForStart() async -> Bool {
+        if didStart { return true }
+        if finished { return false }
+        return await withCheckedContinuation { startWaiter = $0 }
+    }
+
+    func release() {
+        let waiter = releaseWaiter
+        releaseWaiter = nil
+        waiter?.resume()
+    }
+
+    func finish() {
+        finished = true
+        startWaiter?.resume(returning: false)
+        startWaiter = nil
     }
 }
 

@@ -17,9 +17,16 @@ struct DashboardMinimumBudgetCard: View {
 
     private let monthsPerPage = 6
 
+    private var title: Text {
+        if case .loaded(let forecast) = state, forecast.isEstimate {
+            return Text("Monthly Budget Estimate")
+        }
+        return Text("Minimum Monthly Budget")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Minimum Monthly Budget")
+            title
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
 
@@ -61,6 +68,13 @@ struct DashboardMinimumBudgetCard: View {
         let selected = selectedMonth.flatMap { paymentByMonth[$0] } ?? visiblePayments.first
 
         return VStack(alignment: .leading, spacing: 12) {
+            if forecast.isEstimate {
+                Label("Feasible estimate. The exact minimum could not be verified.",
+                      systemImage: "info.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
             if let selected {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(formattedAmount(selected.amount))
@@ -76,7 +90,7 @@ struct DashboardMinimumBudgetCard: View {
             Chart(visiblePayments) { payment in
                 BarMark(
                     x: .value("Month", PlanningMonthContract.storageLabel(for: payment.date)),
-                    y: .value("Minimum budget", payment.amount.doubleValue)
+                    y: .value("Monthly budget", payment.amount.doubleValue)
                 )
                 .foregroundStyle(tint.opacity(payment.id == selected?.id ? 1 : 0.6))
                 .cornerRadius(4)
@@ -103,7 +117,9 @@ struct DashboardMinimumBudgetCard: View {
                 }
             }
             .frame(height: 144)
-            .accessibilityLabel("Minimum budget forecast by month")
+            .accessibilityLabel(forecast.isEstimate
+                ? Text("Estimated feasible budget by month")
+                : Text("Minimum budget forecast by month"))
 
             if lastPage > 0 {
                 HStack {
@@ -130,9 +146,15 @@ struct DashboardMinimumBudgetCard: View {
                 .buttonStyle(.borderless)
             }
 
-            Text("Each month assumes you pay the previous minimum toward the goals due first, at today’s exchange rates.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Group {
+                if forecast.isEstimate {
+                    Text("Amounts follow a feasible payment schedule at today’s exchange rates.")
+                } else {
+                    Text("Each month assumes you pay the previous minimum toward the goals due first, at today’s exchange rates.")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
 
             if forecast.includesUrgentGoals {
                 Label("The first amount includes goals due before the next scheduled payment. Check their deadlines.",

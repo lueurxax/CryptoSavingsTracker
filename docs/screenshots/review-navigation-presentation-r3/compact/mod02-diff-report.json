@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-30T09:23:37+02:00",
-  "generator": "xctest-compact-current-main-comparison",
+  "generatedAt": "2026-12-01T21:49:48+02:00",
+  "generator": "xctest-compact-navigation-release-comparison",
   "maxAllowedDiffRatio": 0.02,
   "baselineCommit": "2ba437f1877730c1da8d2a185e5792470d76b94a",
   "baselineBuild": "1.1 (75)",
-  "candidateCommit": "cd0626d1948aab125166da51d469161046087995",
-  "candidateBuild": "1.1 (75)",
+  "candidateCommit": "3728e2fd3b8299e8c5572ee84538cfac3e52e97e",
+  "candidateBuild": "1.1 (82)",
   "simulator": {
     "model": "iPhone 16e",
     "os": "iOS 27.0",
@@ -14,39 +14,41 @@
     "pixelWidth": 1170,
     "pixelHeight": 2532
   },
-  "method": "XCTest native screenshots on the same iPhone 16e simulator, same planning fixtures, and identical status-bar overrides (9:41, full Wi-Fi, cellular and battery). The application clock was not overridden. Decode each full raster to 8-bit sRGB and compare all 2,962,440 pixel coordinates. diffRatio counts pixels with a maximum RGB channel delta greater than 8 out of 255, divided by the full raster area. rawDiffRatio counts any RGB channel delta greater than zero over the same area. No resizing, cropping, masking, or geometry alignment.",
-  "notes": "Both screenshots use the iOS action footer already on main in build 75. Recorded build 71 evidence remains available. The candidate contains the protected budget calculation and Planning load-error fixes.",
+  "method": "Native XCTest screenshots of both compact Planning scenarios on iPhone 16e, iOS 27.0, light appearance and the same planning fixtures as the retained build 75 baselines. Both use a 9:41 status-bar override with full Wi-Fi, cellular and battery. The application clock was not overridden. Decode the full 1170 × 2532 raster to 8-bit sRGB with Core Graphics and compare 2,962,440 pixel coordinates. diffRatio counts pixels with a maximum RGB channel delta larger than 8 out of 255. rawDiffRatio counts any RGB channel delta. No resizing, cropping, masking, or alignment.",
+  "notes": "The build 75 references remain the baselines designated by the MOD-02 manifest. The build 82 candidate was compiled from the recorded candidate commit with the Debug UI-test scheme; the earlier references were captured on November 30. Both focused UI tests passed.",
   "scenarios": [
     {
       "id": "monthly-budget-adjust-compact",
       "testIdentifier": "MonthlyPlanningUITests/testBudgetShortfallVisualState()",
       "status": "pass",
-      "diffRatio": 0,
-      "rawDiffRatio": 0,
-      "rawChangedPixels": 0,
+      "diffRatio": 0.00422860884946193,
+      "rawDiffRatio": 0.005203143354802123,
+      "rawChangedPixels": 15414,
       "totalPixels": 2962440,
       "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-75.png",
       "baselineSha256": "a1cc721873f23a2a9b02988326286c29ae31e2c202908aaf982a14e90d3cf590",
-      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-cd0626d1.png",
-      "candidateSha256": "a1cc721873f23a2a9b02988326286c29ae31e2c202908aaf982a14e90d3cf590",
-      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-71.png",
-      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-8ebd0811.png"
+      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-3728e2fd.png",
+      "candidateSha256": "be43b3d924eadf787115161b915c47fd6d80ea4ac8b2d7c7fe902946e093dde4",
+      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-75.png",
+      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-cd0626d1.png",
+      "changedPixels": 12527
     },
     {
       "id": "planning-flow-cancel-recovery-compact",
       "testIdentifier": "MonthlyPlanningUITests/testMonthlyPlanningShortfallAfterBudgetCancel()",
       "status": "pass",
-      "diffRatio": 0,
-      "rawDiffRatio": 0,
-      "rawChangedPixels": 0,
+      "diffRatio": 0.004881111516182606,
+      "rawDiffRatio": 0.0053324286736609015,
+      "rawChangedPixels": 15797,
       "totalPixels": 2962440,
       "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-75.png",
       "baselineSha256": "cc0000aabdace0d1b25b5eb6e5a93d3728778655b0ea72089b61639bf610ee67",
-      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-cd0626d1.png",
-      "candidateSha256": "cc0000aabdace0d1b25b5eb6e5a93d3728778655b0ea72089b61639bf610ee67",
-      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-71.png",
-      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-8ebd0811.png"
+      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-3728e2fd.png",
+      "candidateSha256": "0379ebfef4b8e2b3ced914dd510c16afeae2e90176d30bcc19bb0d1243443ceb",
+      "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-75.png",
+      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-cd0626d1.png",
+      "changedPixels": 14460
     }
   ],
-  "captureNotes": "Both applications used the same XCTest runner and fixture. Budget Plan was captured with the keyboard visible and Save disabled for a shortfall. Cancel recovery was captured after confirming the shortfall and Fix Budget Shortfall action remained available."
+  "captureNotes": "Budget Plan was captured with the keyboard visible, the shortfall warning present and Save disabled. Cancel recovery was captured after verifying the shortfall and Fix Budget Shortfall action remained available."
 }

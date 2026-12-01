@@ -121,13 +121,11 @@ struct IOSCompactPlanningView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedTab: Tab
     @State private var showingBudgetSheet = false
-    @State private var tabScrollOffset: CGFloat = 0
+    @State private var headerMotion = PlanningHeaderMotion()
     @State private var isCollapsedHeaderVisible = false
     /// Local dock phase computed from scroll offset. Exposed to the parent via DockPhasePreferenceKey.
     /// Using @State + PreferenceKey avoids layout-phase suppression that affects @Binding and @Published.
     @State private var localDockPhase: DockPhase = .expanded
-
-    private let collapseDistance: CGFloat = 160
 
     init(
         viewModel: MonthlyPlanningViewModel,
@@ -141,26 +139,6 @@ struct IOSCompactPlanningView: View {
         self.goalNamesByID = goalNamesByID
         self.onAddGoal = onAddGoal
         _selectedTab = State(initialValue: initialTab)
-    }
-
-    private var headerCollapseProgress: CGFloat {
-        min(max(-tabScrollOffset / collapseDistance, 0), 1)
-    }
-
-    private var headerCardScale: CGFloat {
-        guard !reduceMotion else { return 1 }
-        let clamped = min(max(headerCollapseProgress / 0.75, 0), 1)
-        return 1 - (clamped * 0.04)
-    }
-
-    private var headerCardOpacity: Double {
-        guard !reduceMotion else { return isCollapsedHeaderVisible ? 0 : 1 }
-        let fadeStart: CGFloat = 0.55
-        let fadeEnd: CGFloat = 0.85
-        if headerCollapseProgress <= fadeStart { return 1 }
-        if headerCollapseProgress >= fadeEnd { return 0 }
-        let normalized = (headerCollapseProgress - fadeStart) / (fadeEnd - fadeStart)
-        return Double(1 - normalized)
     }
 
     var body: some View {
@@ -180,7 +158,7 @@ struct IOSCompactPlanningView: View {
             // Apply programmatic reset immediately so it doesn't leak into the next scroll callback.
             let resetOrigin = ScrollOrigin.programmaticReset(.sheetDismiss)
             localDockPhase = reduceDockPhase(current: localDockPhase, progress: 0, origin: resetOrigin)
-            tabScrollOffset = 0
+            headerMotion.reset()
             isCollapsedHeaderVisible = false
         }
     }
@@ -231,12 +209,12 @@ struct IOSCompactPlanningView: View {
         .onChange(of: selectedTab) { _, _ in
             // Apply programmatic reset immediately — don't defer to next scroll callback.
             localDockPhase = reduceDockPhase(current: localDockPhase, progress: 0, origin: .programmaticReset(.tabSwitch))
-            tabScrollOffset = 0
+            headerMotion.reset()
             isCollapsedHeaderVisible = false
         }
         .onChange(of: viewModel.planningMonthLabel) { _, _ in
             localDockPhase = reduceDockPhase(current: localDockPhase, progress: 0, origin: .programmaticReset(.planReload))
-            tabScrollOffset = 0
+            headerMotion.reset()
             isCollapsedHeaderVisible = false
         }
     }
@@ -286,9 +264,7 @@ struct IOSCompactPlanningView: View {
             )
             compactConsolidatedHeader
         }
-        .scaleEffect(headerCardScale, anchor: .top)
-        .opacity(headerCardOpacity)
-        .allowsHitTesting(headerCollapseProgress < 0.88 || reduceMotion)
+        .modifier(PlanningHeaderScrollEffect(motion: headerMotion, isCollapsed: isCollapsedHeaderVisible))
         .zIndex(1)
     }
 
@@ -340,6 +316,7 @@ struct IOSCompactPlanningView: View {
     
     @ViewBuilder
     private var compactConsolidatedHeader: some View {
+        let statistics = viewModel.statistics
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -361,7 +338,7 @@ struct IOSCompactPlanningView: View {
 
                 Spacer()
 
-                if let deadline = viewModel.statistics.shortestDeadline {
+                if let deadline = statistics.shortestDeadline {
                     VStack(alignment: .trailing, spacing: 4) {
                         Text("Next due")
                             .font(.caption)
@@ -376,8 +353,8 @@ struct IOSCompactPlanningView: View {
                 }
             }
 
-            if viewModel.statistics.onTrackCount > 0 || viewModel.statistics.attentionCount > 0 || viewModel.statistics.criticalCount > 0 {
-                statusSummaryRow
+            if statistics.onTrackCount > 0 || statistics.attentionCount > 0 || statistics.criticalCount > 0 {
+                statusSummaryRow(statistics)
             }
         }
         .designSystemCard()
@@ -386,30 +363,30 @@ struct IOSCompactPlanningView: View {
     // MARK: - Status Summary Row (replaces legend)
 
     @ViewBuilder
-    private var statusSummaryRow: some View {
+    private func statusSummaryRow(_ statistics: PlanningStatistics) -> some View {
         HStack(spacing: 12) {
-            if viewModel.statistics.onTrackCount > 0 {
+            if statistics.onTrackCount > 0 {
                 statusPill(
                     icon: "checkmark",
-                    count: viewModel.statistics.onTrackCount,
+                    count: statistics.onTrackCount,
                     label: "On Track",
                     color: DesignSystemColors.success(colorScheme)
                 )
             }
 
-            if viewModel.statistics.attentionCount > 0 {
+            if statistics.attentionCount > 0 {
                 statusPill(
                     icon: "exclamationmark",
-                    count: viewModel.statistics.attentionCount,
+                    count: statistics.attentionCount,
                     label: "Attention",
                     color: DesignSystemColors.warning(colorScheme)
                 )
             }
 
-            if viewModel.statistics.criticalCount > 0 {
+            if statistics.criticalCount > 0 {
                 statusPill(
                     icon: "exclamationmark.triangle.fill",
-                    count: viewModel.statistics.criticalCount,
+                    count: statistics.criticalCount,
                     label: "Critical",
                     color: DesignSystemColors.error(colorScheme)
                 )
@@ -448,7 +425,7 @@ struct IOSCompactPlanningView: View {
                 planningHeaderSection
                     .padding(.bottom, 2)
 
-                ForEach(viewModel.monthlyRequirements) { requirement in
+                ForEach(viewModel.monthlyRequirements, id: \.goalId) { requirement in
                     CompactGoalRequirementRow(
                         requirement: requirement,
                         flexState: viewModel.getFlexState(for: requirement.goalId),
@@ -492,10 +469,7 @@ struct IOSCompactPlanningView: View {
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.y
         } action: { _, newValue in
-            let offset = -newValue
-            tabScrollOffset = offset
-            updateCollapsedHeaderVisibility(for: offset)
-            updateDockPhase(for: offset)
+            updateScrollPresentation(contentOffsetY: newValue)
         }
         .refreshable {
             await viewModel.refreshCalculations()
@@ -599,10 +573,7 @@ struct IOSCompactPlanningView: View {
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.y
         } action: { _, newValue in
-            let offset = -newValue
-            tabScrollOffset = offset
-            updateCollapsedHeaderVisibility(for: offset)
-            updateDockPhase(for: offset)
+            updateScrollPresentation(contentOffsetY: newValue)
         }
     }
 
@@ -629,10 +600,7 @@ struct IOSCompactPlanningView: View {
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             geometry.contentOffset.y
         } action: { _, newValue in
-            let offset = -newValue
-            tabScrollOffset = offset
-            updateCollapsedHeaderVisibility(for: offset)
-            updateDockPhase(for: offset)
+            updateScrollPresentation(contentOffsetY: newValue)
         }
     }
 
@@ -796,23 +764,22 @@ struct IOSCompactPlanningView: View {
         }
     }
 
-    /// Update dock phase from scroll offset.
-    /// Always uses `.userScroll` origin — programmatic resets are applied eagerly in onChange handlers.
-    private func updateDockPhase(for offset: CGFloat) {
-        let progress = min(max(-offset / collapseDistance, 0), 1)
+    private func updateScrollPresentation(contentOffsetY: CGFloat) {
+        let progress = headerMotion.update(contentOffsetY: contentOffsetY) ?? headerMotion.progress
+        updateCollapsedHeaderVisibility(for: progress)
         let newPhase = reduceDockPhase(current: localDockPhase, progress: progress, origin: .userScroll)
         if newPhase != localDockPhase {
             localDockPhase = newPhase
         }
     }
 
-    private func updateCollapsedHeaderVisibility(for offset: CGFloat) {
-        let progress = min(max(-offset / collapseDistance, 0), 1)
+    private func updateCollapsedHeaderVisibility(for progress: CGFloat) {
         let enterThreshold: CGFloat = 0.80
         let exitThreshold: CGFloat = 0.70
 
         if reduceMotion {
-            isCollapsedHeaderVisible = progress >= enterThreshold
+            let visible = progress >= enterThreshold
+            if isCollapsedHeaderVisible != visible { isCollapsedHeaderVisible = visible }
             return
         }
 
