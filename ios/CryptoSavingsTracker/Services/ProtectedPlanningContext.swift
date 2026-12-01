@@ -101,7 +101,7 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
     static func decode(_ data: Data) throws -> Self {
         guard data.count <= 1_048_576, let value = try? JSONDecoder().decode(Self.self, from: data),
               (try? PlanningMonthContract.startDate(for: value.month)) != nil,
-              (1...28).contains(value.paymentDay),
+              PlanningMonthContract.supportedPaymentDays.contains(value.paymentDay),
               (2...12).contains(value.currency.utf8.count),
               value.currency.utf8.allSatisfy({ (65...90).contains($0) || (48...57).contains($0) }),
               value.budget.map({ budget in
@@ -290,6 +290,7 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
         guard month == PlanningMonthContract.storageLabel(for: date),
               let conflict = try completeConflict(for: month, in: context),
               conflict.ordinaryHeads.isEmpty, conflict.ordinaryPlans.isEmpty,
+              conflict.splitDraft == nil || PlanningMonthContract.availablePaymentDays(in: month, now: date) == nil,
               let last = conflict.revisions.max(by: { lhs, rhs in
                   if lhs.paymentDay == rhs.paymentDay {
                       return (lhs.revisionID?.uuidString ?? "") < (rhs.revisionID?.uuidString ?? "")

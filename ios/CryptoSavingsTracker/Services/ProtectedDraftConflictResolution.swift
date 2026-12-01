@@ -14,6 +14,18 @@ enum ProtectedDraftConflictResolution {
         fileprivate let planSignature: String
 
         var id: String { month }
+
+        var budgetChoices: [Budget] {
+            budgets.reduce(into: []) { choices, budget in
+                if !choices.contains(where: { $0.amount == budget.amount && $0.currency == budget.currency }) {
+                    choices.append(budget)
+                }
+            }
+        }
+
+        func paymentDays(at date: Date) -> ClosedRange<Int>? {
+            PlanningMonthContract.availablePaymentDays(in: month, now: date)
+        }
     }
 
     struct Budget: Equatable, Identifiable {
@@ -53,6 +65,9 @@ enum ProtectedDraftConflictResolution {
         case unavailable
         case changed
         case incompleteSelection
+        case paymentDayNotConfigured
+        case paymentDayChanged
+        case invalidPaymentDay
 
         var errorDescription: String? {
             switch self {
@@ -62,8 +77,58 @@ enum ProtectedDraftConflictResolution {
                 return "Drafts or goals changed. Review the latest drafts before replacing them."
             case .incompleteSelection:
                 return "Choose the budget and the edits to keep before continuing."
+            case .paymentDayNotConfigured:
+                return "Set a payment day in Settings before resolving this draft."
+            case .paymentDayChanged:
+                return "The payment day changed in Settings. Review the new date before confirming."
+            case .invalidPaymentDay:
+                return "The payment day from Settings has passed for this month."
             }
         }
+    }
+
+    enum PaymentDayRecovery: Equatable {
+        case noChange
+        case requiresReview
+        case recovered
+    }
+
+    /// Invoked by the Settings picker. Receiving the preference from iCloud does not write drafts.
+    static func selectPaymentDay(
+        _ day: Int, in context: ModelContext, settings: MonthlyPlanningSettings = .shared, at date: Date = Date()
+    ) throws -> PaymentDayRecovery {
+        guard PlanningMonthContract.supportedPaymentDays.contains(day) else { return .noChange }
+        settings.setConfiguredPaymentDay(day)
+
+        let writer = ModelContext(context.container)
+        writer.autosaveEnabled = false
+        let month = PlanningMonthContract.storageLabel(for: date)
+        let current: State
+        do {
+            current = try load(for: month, in: writer, at: date)
+        } catch RecoveryError.unavailable {
+            return .noChange
+        }
+        let review = current.review
+        guard review.preservesExistingRows, review.budgetChoices.count == 1,
+              review.paymentDays(at: date)?.contains(day) == true,
+              review.goals.allSatisfy({ $0.edits.count <= 1 }),
+              canKeepAllEdits(in: current) else {
+            return .requiresReview
+        }
+        try applyResolution(current, budgetID: nil, confirmingPaymentDay: day, edits: [:],
+                            settings: settings, in: writer, at: date)
+        return .recovered
+    }
+
+    private static func canKeepAllEdits(in current: State) -> Bool {
+        guard let data = current.records.first?.protectedDraftContextData,
+              let head = try? ProtectedPlanningContext.decode(data) else { return false }
+        let active = current.review.goals.filter(\.isActive)
+        let protectedIDs = Set(active.filter(\.protectsMinimum).map(\.id))
+        return Set(head.goalIDs) == Set(active.map(\.id))
+            && Set(head.protectedGoalIDs ?? []) == protectedIDs
+            && !current.rows.contains(where: { $0.isSkipped && protectedIDs.contains($0.goalId) })
     }
 
     static func review(for month: String, in context: ModelContext, at date: Date = Date()) throws -> Review {
@@ -71,20 +136,32 @@ enum ProtectedDraftConflictResolution {
     }
 
     static func resolve(
-        _ review: Review, budgetID: UUID?, edits: [UUID: UUID], in context: ModelContext, at date: Date = Date()
+        _ review: Review, budgetID: UUID?, confirmingPaymentDay: Int?, edits: [UUID: UUID],
+        in context: ModelContext, settings: MonthlyPlanningSettings = .shared, at date: Date = Date()
     ) throws {
         let writer = ModelContext(context.container)
         writer.autosaveEnabled = false
         let current = try load(for: review.month, in: writer, at: date)
         guard current.review == review else { throw RecoveryError.changed }
+        try applyResolution(current, budgetID: budgetID, confirmingPaymentDay: confirmingPaymentDay, edits: edits,
+                            settings: settings, in: writer, at: date)
+    }
 
-        let budget = try selectedOption(review.budgets, id: budgetID)
+    private static func applyResolution(
+        _ current: State, budgetID: UUID?, confirmingPaymentDay: Int?, edits: [UUID: UUID],
+        settings: MonthlyPlanningSettings, in writer: ModelContext, at date: Date
+    ) throws {
+        let review = current.review
+        let budget = try selectedOption(review.budgetChoices, id: budgetID)
         let activeGoals = review.goals.filter(\.isActive)
         let activeIDs = activeGoals.map(\.id)
         let protectedIDs = activeGoals.filter(\.protectsMinimum).map(\.id)
-        let revision = budget.map {
-            ProtectedPlanningContext(
-                month: review.month, budget: $0.amount, currency: $0.currency, paymentDay: $0.paymentDay,
+        let revision = try budget.map {
+            guard let day = settings.configuredPaymentDay else { throw RecoveryError.paymentDayNotConfigured }
+            guard day == confirmingPaymentDay else { throw RecoveryError.paymentDayChanged }
+            guard review.paymentDays(at: date)?.contains(day) == true else { throw RecoveryError.invalidPaymentDay }
+            return ProtectedPlanningContext(
+                month: review.month, budget: $0.amount, currency: $0.currency, paymentDay: day,
                 goalIDs: activeIDs, protectedGoalIDs: protectedIDs
             ).revised()
         }
@@ -165,13 +242,14 @@ enum ProtectedDraftConflictResolution {
         let decisions = try goals.map { goal in
             try goalEdits(goal, rows: rowsByGoal[goal.id, default: []])
         }
-        let payable = try conflict.revisions.filter {
-            try month >= PlanningMonthContract.earliestProtectedDraftMonth(now: date, paymentDay: $0.paymentDay)
-        }
-        guard !payable.isEmpty else { throw RecoveryError.unavailable }
+        guard let days = PlanningMonthContract.availablePaymentDays(in: month, now: date),
+              split != nil || conflict.revisions.contains(where: { days.contains($0.paymentDay) })
+        else { throw RecoveryError.unavailable }
         var budgets: [Budget] = []
         if decisions.contains(where: { $0.isActive && $0.protectsMinimum }) {
-            for revision in payable.sorted(by: { ($0.revisionID?.uuidString ?? "") < ($1.revisionID?.uuidString ?? "") }) {
+            for revision in conflict.revisions.sorted(by: {
+                ($0.revisionID?.uuidString ?? "") < ($1.revisionID?.uuidString ?? "")
+            }) {
                 guard let id = revision.revisionID else { throw RecoveryError.unavailable }
                 if !budgets.contains(where: {
                     $0.amount == revision.budget && $0.currency == revision.currency && $0.paymentDay == revision.paymentDay

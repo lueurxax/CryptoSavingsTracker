@@ -14,23 +14,18 @@ import Foundation
 struct MonthlyPlanModelTests {
 
     var modelContainer: ModelContainer
+    // The test scenarios start after the first scheduled payment of the month.
+    private let calculationDate = PlanningMonthContract.storageCalendar.date(
+        from: DateComponents(year: 2026, month: 12, day: 2)
+    )!
 
     init() async throws {
         // Use shared TestContainer for consistent schema
         self.modelContainer = try TestContainer.create()
     }
 
-    /// Creates a deadline that reliably gives the expected months remaining.
-    /// Use the start of the target month to ensure full month counting.
     private func deadlineForMonths(_ months: Int) -> Date {
-        let calendar = Calendar.current
-        // Get first day of current month, then add months + go to last day
-        var components = calendar.dateComponents([.year, .month], from: Date())
-        components.day = 1
-        let startOfCurrentMonth = calendar.date(from: components)!
-        // Add months and set to end of that month to ensure we're past the boundary
-        let targetMonth = calendar.date(byAdding: .month, value: months, to: startOfCurrentMonth)!
-        return calendar.date(byAdding: .day, value: 28, to: targetMonth)!
+        PlanningMonthContract.storageCalendar.date(byAdding: .month, value: months, to: calculationDate)!
     }
     
     // MARK: - Initialization Tests
@@ -81,7 +76,8 @@ struct MonthlyPlanModelTests {
             targetAmount: targetAmount,
             currentTotal: currentTotal,
             deadline: deadline,
-            currency: currency
+            currency: currency,
+            now: calculationDate
         )
 
         // Then
@@ -102,8 +98,9 @@ struct MonthlyPlanModelTests {
             goalId: UUID(),
             targetAmount: 5000,
             currentTotal: 6000, // Over target
-            deadline: Date().addingTimeInterval(86400 * 30),
-            currency: "USD"
+            deadline: deadlineForMonths(1),
+            currency: "USD",
+            now: calculationDate
         )
         
         // Then
@@ -120,7 +117,8 @@ struct MonthlyPlanModelTests {
             targetAmount: 25000,
             currentTotal: 5000,
             deadline: deadlineForMonths(1),
-            currency: "USD"
+            currency: "USD",
+            now: calculationDate
         )
 
         // Then
@@ -136,7 +134,8 @@ struct MonthlyPlanModelTests {
             targetAmount: 18000,
             currentTotal: 6000,
             deadline: deadlineForMonths(2),
-            currency: "USD"
+            currency: "USD",
+            now: calculationDate
         )
 
         // Then

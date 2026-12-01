@@ -12,6 +12,8 @@ extension Notification.Name {
     nonisolated static let goalProgressRefreshed = Notification.Name("goalProgressRefreshed")
     nonisolated static let goalUpdated = Notification.Name("goalUpdated")
 
+    nonisolated static let protectedDraftRecovered = Notification.Name("protectedDraftRecovered")
+
     // MARK: - Freshness Pipeline (Shared Goals)
 
     /// Posted by `ExchangeRateService` after every successful rate fetch batch.
