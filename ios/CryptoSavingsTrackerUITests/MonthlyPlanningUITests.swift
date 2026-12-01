@@ -348,6 +348,26 @@ final class MonthlyPlanningUITests: XCTestCase {
     }
 
     #if os(iOS)
+    func testPlanningGoalsScrollPerformance() {
+        _ = launchScrollablePlan()
+        let goalsScrollView = app.scrollViews.firstMatch
+        XCTAssertTrue(goalsScrollView.waitForExistence(timeout: 5))
+
+        func scrollDownAndBack() {
+            goalsScrollView.swipeUp()
+            goalsScrollView.swipeUp()
+            goalsScrollView.swipeDown()
+            goalsScrollView.swipeDown()
+        }
+
+        // Warm the same rows and return to the start before recording the scroll gestures.
+        scrollDownAndBack()
+
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric, XCTClockMetric()]) {
+            scrollDownAndBack()
+        }
+    }
+
     func testFlexAdjustmentResponseTime() throws {
         openPlanningView()
         let slider = openPaymentAdjustment()
