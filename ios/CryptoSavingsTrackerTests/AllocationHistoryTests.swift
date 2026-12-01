@@ -96,14 +96,31 @@ final class AllocationHistoryTests: XCTestCase {
         await expectBankWriteRejected {
             try await service.updateRevolutAllocations(for: asset, newAllocations: [(first, 400)], receipt: updated)
         }
-        snapshot = RevolutCloudBalance(
-            assetID: asset.id, sourceID: snapshot.sourceID, sourceLabel: "Mac", generation: snapshot.generation, currency: "EUR",
-            minorUnits: 45_000, observedAt: now.addingTimeInterval(-RevolutAssetBalances.freshness),
-            consentExpiresAt: snapshot.consentExpiresAt, fundingQualified: true, assignments: snapshot.assignments
-        )
-        await cache.reload(assetID: asset.id)
-        XCTAssertNil(asset.bankFundingProjection(using: cache))
-        XCTAssertEqual(cache.lastAmount(for: asset.id, currency: asset.currency), 450)
+        writer = true
+        let funded = [first.id: Int64(27_000), second.id: Int64(18_000)]
+        let validConsent = now.addingTimeInterval(3_600)
+        let cacheCases: [(age: TimeInterval, expiry: Date, showsFunding: Bool)] = [
+            (1_800, validConsent, true),
+            (21_599, validConsent, true),
+            (21_600, validConsent, false),
+            (60, now, false)
+        ]
+        for testCase in cacheCases {
+            snapshot = RevolutCloudBalance(
+                assetID: asset.id, sourceID: snapshot.sourceID, sourceLabel: "Mac", generation: snapshot.generation,
+                currency: "EUR", minorUnits: 45_000, observedAt: now.addingTimeInterval(-testCase.age),
+                consentExpiresAt: testCase.expiry, fundingQualified: true, assignments: snapshot.assignments
+            )
+            await cache.reload(assetID: asset.id)
+
+            let projection = asset.bankFundingProjection(using: cache)
+            XCTAssertEqual(projection?.funded, testCase.showsFunding ? funded : nil, "Age \(testCase.age) seconds")
+            XCTAssertEqual(projection?.free, testCase.showsFunding ? 0 : nil, "Age \(testCase.age) seconds")
+            XCTAssertNil(RevolutAllocationReceipt(asset, balances: cache), "Age \(testCase.age) seconds")
+            if testCase.age == 21_600 {
+                XCTAssertEqual(cache.lastAmount(for: asset.id, currency: asset.currency), 450)
+            }
+        }
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<Transaction>()), 0)
         XCTAssertEqual(try context.fetchCount(FetchDescriptor<AllocationHistory>()), historyCount)
     }
