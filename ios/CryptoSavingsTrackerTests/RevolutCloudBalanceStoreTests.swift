@@ -236,7 +236,7 @@ struct RevolutCloudBalanceStoreTests {
         await #expect(throws: RevolutCloudBalanceError.sourceChanged) { try await commit(first) }
         await #expect(throws: RevolutCloudBalanceError.sourceChanged) { try await commit(first) }
         #expect(try await backend.store.read(assetID: next.assetID)?.assignments == nil)
-        backend.date = clock.addingTimeInterval(RevolutAssetBalances.freshness)
+        backend.date = clock.addingTimeInterval(30 * 60)
         await #expect(throws: RevolutCloudBalanceError.staleObservation) { try await commit(next) }
         backend.date = clock.addingTimeInterval(-1)
         await #expect(throws: RevolutCloudBalanceError.staleObservation) { try await commit(next) }

@@ -652,7 +652,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
     }
 
     @MainActor
-    func testStaleRevolutReaderChecksICloudWithoutEnablingAllocations() {
+    func testRevolutReaderUsesCachedBalanceWithoutEnablingAllocations() {
         openRevolutGBPAllocation(staleFlag: "UITEST_REVOLUT_STALE_READER")
         let source = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Test iPhone")).firstMatch
         let check = app.buttons["Check iCloud"]
@@ -680,7 +680,7 @@ final class CryptoSavingsTrackerUITests: XCTestCase {
         expandAssetRow(for: "GBP")
         let bankRow = app.buttons["assetRow-GBP"]
         XCTAssertTrue(bankRow.label.contains("459.77"))
-        XCTAssertTrue(bankRow.label.contains(staleFlag == nil ? "0.00 for this goal" : "Balance needs refresh"))
+        XCTAssertTrue(bankRow.label.contains("0.00 for this goal"))
         let allocate = app.buttons["manageAllocationButton"]
         XCTAssertTrue(allocate.waitForExistence(timeout: 5))
         allocate.tap()

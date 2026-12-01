@@ -6,7 +6,8 @@ import os
 /// A process-local projection of the signed-in owner's private bank snapshot.
 nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
     @TaskLocal static var shared = RevolutAssetBalances()
-    static let freshness: TimeInterval = 30 * 60
+    static let allocationFreshness: TimeInterval = 30 * 60
+    private static let balanceFreshness: TimeInterval = 6 * 60 * 60
 
     private struct Entry: Sendable {
         let snapshot: RevolutCloudBalance
@@ -111,19 +112,19 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
         }
     }
 
-    private func entry(for id: UUID, fresh: Bool = false) -> Entry? {
+    private func entry(for id: UUID, maximumAge: TimeInterval? = nil) -> Entry? {
         _ = version
         guard let entry = state.withLock({ $0.entries[id] }) else { return nil }
-        if fresh {
+        if let maximumAge {
             let date = now()
-            guard let time = entry.snapshot.observedAt, time <= date, date.timeIntervalSince(time) < Self.freshness,
+            guard let time = entry.snapshot.observedAt, time <= date, date.timeIntervalSince(time) < maximumAge,
                   date < entry.snapshot.consentExpiresAt else { return nil }
         }
         return entry
     }
 
-    private func snapshot(for assetID: UUID, currency: String, fresh: Bool = false) -> RevolutCloudBalance? {
-        guard let snapshot = entry(for: assetID, fresh: fresh)?.snapshot,
+    private func snapshot(for assetID: UUID, currency: String, maximumAge: TimeInterval? = nil) -> RevolutCloudBalance? {
+        guard let snapshot = entry(for: assetID, maximumAge: maximumAge)?.snapshot,
               snapshot.currency == currency.uppercased() else { return nil }
         return snapshot
     }
@@ -158,7 +159,7 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
     }
 
     func minorUnits(for assetID: UUID, currency: String) -> Int64? {
-        snapshot(for: assetID, currency: currency, fresh: true)?.minorUnits
+        snapshot(for: assetID, currency: currency, maximumAge: Self.balanceFreshness)?.minorUnits
     }
 
     func amount(for assetID: UUID, currency: String) -> Decimal? {
@@ -181,7 +182,7 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
 
     @MainActor func commitAllocations(assetID: UUID, revision: UUID,
                                       previous: [UUID: Int64], proposed: [UUID: Int64]) async throws {
-        guard let entry = entry(for: assetID, fresh: true), entry.isSource, entry.revision == revision else {
+        guard let entry = entry(for: assetID, maximumAge: Self.allocationFreshness), entry.isSource, entry.revision == revision else {
             throw RevolutCloudBalanceError.staleObservation
         }
         let next = proposed.filter { $0.value != 0 }
@@ -200,7 +201,7 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
     }
 
     private func confirms(_ previous: RevolutCloudBalance, assignments: [UUID: Int64]) -> Bool {
-        guard let current = entry(for: previous.assetID, fresh: true), current.isSource else { return false }
+        guard let current = entry(for: previous.assetID, maximumAge: Self.allocationFreshness), current.isSource else { return false }
         var expected = previous
         expected.assignments = assignments
         expected.changeTag = current.snapshot.changeTag
@@ -213,7 +214,7 @@ nonisolated final class RevolutAssetBalances: Observable, @unchecked Sendable {
     }
 
     func allocationRevision(for assetID: UUID, currency: String) -> UUID? {
-        guard let entry = entry(for: assetID, fresh: true), entry.isSource,
+        guard let entry = entry(for: assetID, maximumAge: Self.allocationFreshness), entry.isSource,
               entry.snapshot.currency == currency.uppercased() else { return nil }
         return entry.revision
     }

@@ -199,7 +199,7 @@ struct RevolutCloudBalanceStore {
         let date = now()
         guard current.fundingQualified, let capacity = current.minorUnits,
               current.observedAt == observedAt, date >= observedAt,
-              date.timeIntervalSince(observedAt) < RevolutAssetBalances.freshness,
+              date.timeIntervalSince(observedAt) < RevolutAssetBalances.allocationFreshness,
               date < current.consentExpiresAt else { throw RevolutCloudBalanceError.staleObservation }
         let next = try checkedAssignments(proposed, capacity: capacity)
         let prior = try checkedAssignments(previous)

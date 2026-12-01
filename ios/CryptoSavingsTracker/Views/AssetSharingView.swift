@@ -374,7 +374,7 @@ extension AssetSharingView {
         let balances = RevolutAssetBalances.shared
         await balances.reload(assetID: asset.id)
         if refresh != .iCloud, balances.source(for: asset.id, currency: asset.currency)?.isLocal != false,
-           refresh == .bank || balances.minorUnits(for: asset.id, currency: asset.currency) == nil {
+           refresh == .bank || balances.allocationRevision(for: asset.id, currency: asset.currency) == nil {
             bankRefreshError = await balances.refreshLinkedBalance(assetID: asset.id)
         }
         loadExistingAllocations()
