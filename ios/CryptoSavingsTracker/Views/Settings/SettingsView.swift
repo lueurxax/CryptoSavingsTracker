@@ -12,9 +12,11 @@ struct SettingsView: View {
     static let syncSectionFooterCopy = SettingsUXCopy.syncSectionFooter
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.modelContext) private var modelContext
     @AppStorage("mvp.settings.displayCurrency") private var displayCurrency = "USD"
     @AppStorage(AppAppearance.storageKey) private var appearance = "system"
     @ObservedObject private var planningSettings = MonthlyPlanningSettings.shared
+    @State private var draftRecoveryNotice: (day: Int, message: String)?
 
     private let supportURL = URL(string: "https://lueurxax.github.io/CryptoSavingsTracker/support/")!
     private let privacyPolicyURL = URL(string: "https://lueurxax.github.io/CryptoSavingsTracker/privacy/")!
@@ -111,7 +113,7 @@ struct SettingsView: View {
         DesignSystemSettingsSection(
             "Monthly Planning",
             headerID: "settings.section.monthlyPlanning",
-            footer: "Used to calculate contributions and review drafts. You make the payments yourself."
+            footer: monthlyPlanningFooter
         ) {
             preferenceMenu(
                 "Payment Day",
@@ -119,7 +121,7 @@ struct SettingsView: View {
                 selection: Binding(
                     get: { planningSettings.configuredPaymentDay },
                     set: { day in
-                        if let day { planningSettings.setConfiguredPaymentDay(day) }
+                        if let day { selectPaymentDay(day) }
                     }
                 ),
                 id: "settings.monthlyPlanning.paymentDay"
@@ -131,6 +133,32 @@ struct SettingsView: View {
                     Text(day, format: .number).tag(Optional(day))
                 }
             }
+        }
+    }
+
+    private var monthlyPlanningFooter: String {
+        if let notice = draftRecoveryNotice, notice.day == planningSettings.configuredPaymentDay {
+            return notice.message
+        }
+        return "Used to schedule contributions. You make the payments yourself."
+    }
+
+    private func selectPaymentDay(_ day: Int) {
+        let reviewNotice = "Payment day saved. Open Monthly Planning to review this month’s draft."
+        do {
+            switch try ProtectedDraftConflictResolution.selectPaymentDay(day, in: modelContext) {
+            case .noChange:
+                draftRecoveryNotice = nil
+            case .requiresReview:
+                draftRecoveryNotice = (day, reviewNotice)
+            case .recovered:
+                draftRecoveryNotice = (day, "This month’s draft was updated.")
+                NotificationCenter.default.post(name: .protectedDraftRecovered, object: modelContext.container)
+            }
+        } catch {
+            draftRecoveryNotice = (day, reviewNotice)
+            AppLog.error("Could not recover draft after setting payment day: \(error.localizedDescription)",
+                         category: .monthlyPlanning)
         }
     }
 

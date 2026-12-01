@@ -59,6 +59,88 @@ struct ProtectedDraftConflictResolutionTests {
         #expect(first == fixture.date.addingTimeInterval(24 * 86_400))
     }
 
+    @Test func selectingPaymentDayRepairsDecemberWithoutReviewAndKeepsTheSameRows() throws {
+        let fixture = try SplitFixture(daysAfterMonthStart: 5, rowPaymentDay: 1, budget: 3_000,
+                                       currency: "USD", month: "2026-12")
+        let context = fixture.container.mainContext
+
+        try Self.withPaymentDay(nil) { settings in
+            let result = try ProtectedDraftConflictResolution.selectPaymentDay(
+                25, in: context, settings: settings, at: fixture.date
+            )
+            #expect(result == .recovered)
+            #expect(settings.configuredPaymentDay == 25)
+
+            let reader = ModelContext(fixture.container)
+            let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+            let head = try #require(try reader.fetch(FetchDescriptor<MonthlyExecutionRecord>()).first)
+            let revision = try #require(try ProtectedPlanningContext.current(for: fixture.month, plans: rows, in: reader))
+            #expect(head.id == fixture.head.id)
+            #expect(Set(rows.map(\.id)) == Set(fixture.rows.map(\.id)))
+            #expect(revision.budget == 3_000)
+            #expect(revision.currency == "USD")
+            #expect(revision.paymentDay == 25)
+            #expect(rows.first { $0.goalId == fixture.goals[0].id }?.customAmount == 100)
+            #expect(rows.first { $0.goalId == fixture.goals[1].id }?.isProtected == true)
+            #expect(rows.first { $0.goalId == fixture.goals[2].id }?.isSkipped == true)
+
+            let repeatedSelection = try ProtectedDraftConflictResolution.selectPaymentDay(
+                25, in: context, settings: settings, at: fixture.date
+            )
+            #expect(repeatedSelection == .noChange)
+            let durableHead = try #require(try ModelContext(fixture.container)
+                .fetch(FetchDescriptor<MonthlyExecutionRecord>()).first)
+            #expect(durableHead.protectedDraftContextData == head.protectedDraftContextData)
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func selectingPaymentDayKeepsDraftForReviewWhenBudgetsDifferOrSkipWouldBeLost(skipProtected: Bool) throws {
+        let fixture = try SplitFixture(headBudget: skipProtected ? nil : 750)
+        let context = fixture.container.mainContext
+        if skipProtected {
+            fixture.rows[0].skipThisMonth()
+            try context.save()
+        }
+        let review = try fixture.review()
+
+        try Self.withPaymentDay(nil) { settings in
+            let result = try ProtectedDraftConflictResolution.selectPaymentDay(
+                25, in: context, settings: settings, at: fixture.date
+            )
+            #expect(result == .requiresReview)
+            #expect(settings.configuredPaymentDay == 25)
+        }
+        #expect(try fixture.review() == review)
+    }
+
+    @Test func selectingPaymentDayLeavesCompetingDraftsForReview() throws {
+        let fixture = try Fixture()
+        let review = try fixture.review()
+
+        try Self.withPaymentDay(nil) { settings in
+            let result = try ProtectedDraftConflictResolution.selectPaymentDay(
+                25, in: fixture.container.mainContext, settings: settings, at: fixture.date
+            )
+            #expect(result == .requiresReview)
+        }
+        #expect(try fixture.review() == review)
+    }
+
+    @Test func selectingAPastDayKeepsTheCurrentDraftForReview() throws {
+        let fixture = try SplitFixture(daysAfterMonthStart: 25, rowPaymentDay: 1)
+        let review = try fixture.review()
+
+        try Self.withPaymentDay(nil) { settings in
+            let result = try ProtectedDraftConflictResolution.selectPaymentDay(
+                25, in: fixture.container.mainContext, settings: settings, at: fixture.date
+            )
+            #expect(result == .requiresReview)
+            #expect(settings.configuredPaymentDay == 25)
+        }
+        #expect(try fixture.review() == review)
+    }
+
     @Test func paymentDayDistinguishesTheDefaultFromExplicitlyChoosingDayOne() throws {
         let suite = "ConfiguredPaymentDay.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -391,7 +473,7 @@ struct ProtectedDraftConflictResolutionTests {
 
         init(
             daysAfterMonthStart: Int = 0, rowPaymentDay: Int = 25, budget: Double = 500,
-            currency: String = "EUR", month: String = "2031-01"
+            currency: String = "EUR", month: String = "2031-01", headBudget: Double? = nil
         ) throws {
             container = try TestContainer.create()
             self.month = month
@@ -416,7 +498,7 @@ struct ProtectedDraftConflictResolutionTests {
             try ProtectedPlanningContext(month: month, budget: budget, currency: currency, paymentDay: rowPaymentDay,
                                          goalIDs: ids, protectedGoalIDs: [goals[1].id]).revised().store(on: rows, record: head)
             head.protectedDraftContextData = try ProtectedPlanningContext(
-                month: month, budget: budget, currency: currency, paymentDay: 5,
+                month: month, budget: headBudget ?? budget, currency: currency, paymentDay: 5,
                 goalIDs: ids, protectedGoalIDs: [goals[0].id]
             ).revised().encoded()
             rows[0].setCustomAmount(100)

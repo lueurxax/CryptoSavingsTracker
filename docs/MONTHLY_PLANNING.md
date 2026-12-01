@@ -21,7 +21,7 @@ After **Start Tracking**, Monthly Execution shows this month's planned amount, t
 
 Set **Payment Day** under **Settings → Monthly Planning**. Choose a day from the 1st through the 28th. The setting is shared through iCloud on devices signed in to the same Apple Account and is used when calculating a new plan.
 
-If a complete draft needs recovery, **Review Drafts** shows the date from Settings and lets you keep the budget and goal edits. The date must still be available in the draft's month. Existing consistent protected drafts, months in progress and closed months keep their recorded dates.
+Choosing the day can also recover this month's complete draft when its saved copies agree on the budget and the goal edits can all be kept. If you need to choose which values to keep, open **Review Drafts**. A recovered draft uses the day from Settings if it is still available in that month. Existing consistent protected drafts, months in progress and closed months keep their recorded dates.
 
 ### Protected monthly minimum on iOS and macOS
 

@@ -87,6 +87,50 @@ enum ProtectedDraftConflictResolution {
         }
     }
 
+    enum PaymentDayRecovery: Equatable {
+        case noChange
+        case requiresReview
+        case recovered
+    }
+
+    /// Invoked by the Settings picker. Receiving the preference from iCloud does not write drafts.
+    static func selectPaymentDay(
+        _ day: Int, in context: ModelContext, settings: MonthlyPlanningSettings = .shared, at date: Date = Date()
+    ) throws -> PaymentDayRecovery {
+        guard PlanningMonthContract.supportedPaymentDays.contains(day) else { return .noChange }
+        settings.setConfiguredPaymentDay(day)
+
+        let writer = ModelContext(context.container)
+        writer.autosaveEnabled = false
+        let month = PlanningMonthContract.storageLabel(for: date)
+        let current: State
+        do {
+            current = try load(for: month, in: writer, at: date)
+        } catch RecoveryError.unavailable {
+            return .noChange
+        }
+        let review = current.review
+        guard review.preservesExistingRows, review.budgetChoices.count == 1,
+              review.paymentDays(at: date)?.contains(day) == true,
+              review.goals.allSatisfy({ $0.edits.count <= 1 }),
+              canKeepAllEdits(in: current) else {
+            return .requiresReview
+        }
+        try applyResolution(current, budgetID: nil, confirmingPaymentDay: day, edits: [:],
+                            settings: settings, in: writer, at: date)
+        return .recovered
+    }
+
+    private static func canKeepAllEdits(in current: State) -> Bool {
+        guard let data = current.records.first?.protectedDraftContextData,
+              let head = try? ProtectedPlanningContext.decode(data) else { return false }
+        let active = current.review.goals.filter(\.isActive)
+        let protectedIDs = Set(active.filter(\.protectsMinimum).map(\.id))
+        return Set(head.goalIDs) == Set(active.map(\.id))
+            && Set(head.protectedGoalIDs ?? []) == protectedIDs
+            && !current.rows.contains(where: { $0.isSkipped && protectedIDs.contains($0.goalId) })
+    }
+
     static func review(for month: String, in context: ModelContext, at date: Date = Date()) throws -> Review {
         try load(for: month, in: ModelContext(context.container), at: date).review
     }
@@ -99,7 +143,15 @@ enum ProtectedDraftConflictResolution {
         writer.autosaveEnabled = false
         let current = try load(for: review.month, in: writer, at: date)
         guard current.review == review else { throw RecoveryError.changed }
+        try applyResolution(current, budgetID: budgetID, confirmingPaymentDay: confirmingPaymentDay, edits: edits,
+                            settings: settings, in: writer, at: date)
+    }
 
+    private static func applyResolution(
+        _ current: State, budgetID: UUID?, confirmingPaymentDay: Int?, edits: [UUID: UUID],
+        settings: MonthlyPlanningSettings, in writer: ModelContext, at date: Date
+    ) throws {
+        let review = current.review
         let budget = try selectedOption(review.budgetChoices, id: budgetID)
         let activeGoals = review.goals.filter(\.isActive)
         let activeIDs = activeGoals.map(\.id)

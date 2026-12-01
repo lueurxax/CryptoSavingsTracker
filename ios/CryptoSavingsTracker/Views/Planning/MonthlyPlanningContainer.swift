@@ -189,7 +189,9 @@ private struct MonthlyPlanningContainerContent: View {
             // Also load monthly requirements after execution record is loaded
             await planningViewModel.loadMonthlyRequirements()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .monthlyExecutionAutoStarted)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .monthlyExecutionAutoStarted).merge(
+            with: NotificationCenter.default.publisher(for: .protectedDraftRecovered, object: modelContext.container)
+        )) { _ in
             Task {
                 await loadExecutionRecord()
                 await planningViewModel.loadMonthlyRequirements()
