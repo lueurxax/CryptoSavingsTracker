@@ -130,8 +130,10 @@ private struct MonthlyPlanningContainerContent: View {
             PlanHistoryView()
         }
         .sheet(item: $draftConflictReview) { review in
-            ProtectedDraftConflictReviewSheet(review: review) { budgetID, edits in
-                try ProtectedDraftConflictResolution.resolve(review, budgetID: budgetID, edits: edits, in: modelContext)
+            ProtectedDraftConflictReviewSheet(review: review) { budgetID, paymentDay, edits in
+                try ProtectedDraftConflictResolution.resolve(
+                    review, budgetID: budgetID, paymentDay: paymentDay, edits: edits, in: modelContext
+                )
                 Task {
                     await loadExecutionRecord()
                     await planningViewModel.loadMonthlyRequirements()

@@ -2,36 +2,35 @@ import SwiftUI
 
 struct ProtectedDraftConflictReviewSheet: View {
     let review: ProtectedDraftConflictResolution.Review
-    let onResolve: (UUID?, [UUID: UUID]) throws -> Void
+    let onResolve: (UUID?, Int?, [UUID: UUID]) throws -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @State private var selectedBudget: UUID?
+    @State private var selectedPaymentDay: Int?
     @State private var selectedEdits: [UUID: UUID] = [:]
     @State private var errorMessage: String?
 
+    init(
+        review: ProtectedDraftConflictResolution.Review,
+        onResolve: @escaping (UUID?, Int?, [UUID: UUID]) throws -> Void
+    ) {
+        self.review = review
+        self.onResolve = onResolve
+        _selectedPaymentDay = State(initialValue: review.suggestedPaymentDay(at: .now))
+    }
+
     private var hasRequiredChoices: Bool {
-        (review.budgets.count <= 1 || selectedBudget != nil)
+        let validDay = selectedPaymentDay.map { review.paymentDays(at: .now)?.contains($0) == true } ?? false
+        return (review.budgetChoices.count <= 1 || selectedBudget != nil)
+            && (review.budgets.isEmpty || validDay)
             && review.goals.allSatisfy { $0.edits.count <= 1 || selectedEdits[$0.id] != nil }
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                if !review.budgets.isEmpty {
-                    Section("Monthly Budget") {
-                        if review.budgets.count == 1, let budget = review.budgets.first {
-                            Text(budgetLabel(budget))
-                        } else {
-                            Picker("Budget to keep", selection: $selectedBudget) {
-                                Text("Choose budget and payment day").tag(nil as UUID?)
-                                ForEach(review.budgets) { budget in
-                                    Text(budgetLabel(budget)).tag(Optional(budget.id))
-                                }
-                            }
-                        }
-                    }
-                }
+                budgetSection
 
                 let editedGoals = review.goals.filter { !$0.edits.isEmpty }
                 if !editedGoals.isEmpty {
@@ -85,6 +84,46 @@ struct ProtectedDraftConflictReviewSheet: View {
         }
     }
 
+    @ViewBuilder
+    private var budgetSection: some View {
+        let choices = review.budgetChoices
+        if let first = choices.first {
+            Section("Monthly Budget") {
+                if choices.count == 1 {
+                    LabeledContent("Budget to keep", value: budgetLabel(first))
+                } else {
+                    Picker("Budget to keep", selection: $selectedBudget) {
+                        Text("Choose a budget").tag(nil as UUID?)
+                        ForEach(choices) { budget in
+                            Text(budgetLabel(budget)).tag(Optional(budget.id))
+                        }
+                    }
+                }
+                paymentDayPicker
+            }
+        }
+    }
+
+    private var paymentDayPicker: some View {
+        let now = Date()
+        let dayFormat = Date.FormatStyle(
+            calendar: PlanningMonthContract.storageCalendar,
+            timeZone: PlanningMonthContract.storageTimeZone
+        ).month(.abbreviated).day()
+        return Picker("Payment day", selection: $selectedPaymentDay) {
+            Text("Choose a day").tag(nil as Int?)
+            if let days = review.paymentDays(at: now) {
+                ForEach(days, id: \.self) { day in
+                    if let date = try? PlanningMonthContract.nextPaymentDate(in: review.month, paymentDay: day, now: now) {
+                        Text(date, format: dayFormat)
+                            .tag(Optional(day))
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("protectedDraftPaymentDayPicker")
+    }
+
     private var cancelButton: some View {
         Button("Cancel", role: .cancel) { dismiss() }
     }
@@ -92,7 +131,7 @@ struct ProtectedDraftConflictReviewSheet: View {
     private var replaceDraftsButton: some View {
         Button(review.preservesExistingRows ? "Resolve Draft" : "Replace Drafts") {
             do {
-                try onResolve(selectedBudget, selectedEdits)
+                try onResolve(selectedBudget, selectedPaymentDay, selectedEdits)
                 dismiss()
             } catch {
                 errorMessage = error.localizedDescription
@@ -107,9 +146,8 @@ struct ProtectedDraftConflictReviewSheet: View {
     }
 
     private func budgetLabel(_ budget: ProtectedDraftConflictResolution.Budget) -> String {
-        let amount = budget.amount.map { formattedAmount($0, currency: budget.currency) }
+        budget.amount.map { formattedAmount($0, currency: budget.currency) }
             ?? "No budget limit (\(budget.currency))"
-        return "\(amount) · Payment day \(budget.paymentDay)"
     }
 
     private func editLabel(_ edit: ProtectedDraftConflictResolution.Edit, currency: String) -> String {

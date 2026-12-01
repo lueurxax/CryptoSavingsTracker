@@ -30,6 +30,7 @@ enum PlanningMonthContractError: LocalizedError, Equatable {
 /// record share one identity at local/UTC month boundaries.
 enum PlanningMonthContract {
     nonisolated static let storageTimeZone = TimeZone(secondsFromGMT: 0)!
+    nonisolated static let supportedPaymentDays = 1...28
 
     nonisolated static var storageCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
@@ -86,7 +87,7 @@ enum PlanningMonthContract {
         deadline: Date,
         now: Date
     ) throws -> Int {
-        guard (1...28).contains(paymentDay) else {
+        guard supportedPaymentDays.contains(paymentDay) else {
             throw PlanningMonthContractError.invalidPaymentDay(paymentDay)
         }
 
@@ -133,7 +134,7 @@ enum PlanningMonthContract {
         paymentDay: Int,
         now: Date
     ) throws -> Date {
-        guard (1...28).contains(paymentDay) else {
+        guard supportedPaymentDays.contains(paymentDay) else {
             throw PlanningMonthContractError.invalidPaymentDay(paymentDay)
         }
         var calendar = Calendar(identifier: .gregorian)
@@ -167,6 +168,15 @@ enum PlanningMonthContract {
     static func earliestProtectedDraftMonth(now: Date, paymentDay: Int) throws -> String {
         let currentMonth = storageLabel(for: now)
         return storageLabel(for: try nextPaymentDate(in: currentMonth, paymentDay: paymentDay, now: now))
+    }
+
+    static func availablePaymentDays(in month: String, now: Date) -> ClosedRange<Int>? {
+        let currentMonth = storageLabel(for: now)
+        if month > currentMonth { return supportedPaymentDays }
+        guard month == currentMonth else { return nil }
+        let day = storageCalendar.component(.day, from: now)
+        guard supportedPaymentDays.contains(day) else { return nil }
+        return day...supportedPaymentDays.upperBound
     }
 
     static func addingOneMonth(to date: Date) -> Date? {

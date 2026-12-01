@@ -5,6 +5,60 @@ import Testing
 
 @MainActor
 struct ProtectedDraftConflictResolutionTests {
+    @Test func splitDraftRemainsReviewableAfterBothSavedPaymentDaysHavePassed() throws {
+        let fixture = try SplitFixture(daysAfterMonthStart: 5, rowPaymentDay: 1)
+
+        let review = try fixture.review()
+
+        #expect(review.budgets.map(\.paymentDay).sorted() == [1, 5])
+        #expect(review.paymentDays(at: fixture.date) == 6...28)
+        #expect(review.suggestedPaymentDay(at: fixture.date) == nil)
+        #expect(review.preservesExistingRows)
+    }
+
+    @Test func choosingDecember25PreservesSharedBudgetAndExistingGoalEdits() throws {
+        let fixture = try SplitFixture(rowPaymentDay: 1, budget: 3_000, currency: "USD", month: "2026-12")
+        let review = try fixture.review()
+        #expect(review.budgetChoices.count == 1)
+        #expect(review.suggestedPaymentDay(at: fixture.date) == nil)
+        let december6 = fixture.date.addingTimeInterval(5 * 86_400)
+        try ProtectedDraftConflictResolution.resolve(
+            review, budgetID: nil, paymentDay: 25, edits: [:], in: fixture.container.mainContext, at: december6
+        )
+
+        let reader = ModelContext(fixture.container)
+        let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+        let record = try #require(try reader.fetch(FetchDescriptor<MonthlyExecutionRecord>()).first)
+        let revision = try #require(try ProtectedPlanningContext.current(for: fixture.month, plans: rows, in: reader))
+        #expect(record.id == fixture.head.id)
+        #expect(Set(rows.map(\.id)) == Set(fixture.rows.map(\.id)))
+        #expect(revision.budget == 3_000)
+        #expect(revision.currency == "USD")
+        #expect(revision.paymentDay == 25)
+        #expect(revision.protectedGoalIDs == [fixture.goals[0].id])
+        #expect(rows.first { $0.goalId == fixture.goals[0].id }?.customAmount == 100)
+        #expect(rows.first { $0.goalId == fixture.goals[1].id }?.isProtected == true)
+        #expect(rows.first { $0.goalId == fixture.goals[2].id }?.isSkipped == true)
+        let first = try PlanningMonthContract.nextPaymentDate(
+            in: fixture.month, paymentDay: revision.paymentDay, now: december6
+        )
+        #expect(first == fixture.date.addingTimeInterval(24 * 86_400))
+    }
+
+    @Test(arguments: [0, 5, 29])
+    func invalidOrPastCustomDaysLeaveDraftUnchanged(paymentDay: Int) throws {
+        let fixture = try SplitFixture(daysAfterMonthStart: 5, rowPaymentDay: 1)
+        let review = try fixture.review()
+
+        #expect(throws: ProtectedDraftConflictResolution.RecoveryError.invalidPaymentDay) {
+            try ProtectedDraftConflictResolution.resolve(
+                review, budgetID: nil, paymentDay: paymentDay, edits: [:],
+                in: fixture.container.mainContext, at: fixture.date
+            )
+        }
+        #expect(try fixture.review() == review)
+    }
+
     @Test func recoveryReconcilesOneCompleteRowRevisionAndAHeadWithDifferentSettings() async throws {
         let fixture = try SplitFixture()
         #expect(throws: ProtectedPlanningContext.DraftError.self) {
@@ -60,10 +114,14 @@ struct ProtectedDraftConflictResolutionTests {
         #expect(try ProtectedPlanningContext.routePastExpiredConflict(
             for: fixture.month, at: fixture.date, goalIDs: goals, protectedGoalIDs: protected, in: context
         ) == nil)
-        #expect(try fixture.review().budgets.map(\.paymentDay) == [25])
+        #expect(try fixture.review().suggestedPaymentDay(at: fixture.date) == 25)
         let afterBothDays = fixture.date.addingTimeInterval(16 * 86_400)
         #expect(try ProtectedPlanningContext.routePastExpiredConflict(
             for: fixture.month, at: afterBothDays, goalIDs: goals, protectedGoalIDs: protected, in: context
+        ) == nil)
+        let afterLastAllowedDay = fixture.date.addingTimeInterval(19 * 86_400)
+        #expect(try ProtectedPlanningContext.routePastExpiredConflict(
+            for: fixture.month, at: afterLastAllowedDay, goalIDs: goals, protectedGoalIDs: protected, in: context
         )?.nextMonth == "2031-02")
     }
 
@@ -269,14 +327,18 @@ struct ProtectedDraftConflictResolutionTests {
 
     @MainActor private struct SplitFixture {
         let container: ModelContainer
-        let month = "2031-01"
+        let month: String
         let date: Date
         let goals: [Goal]
         let head: MonthlyExecutionRecord
         let rows: [MonthlyPlan]
 
-        init(daysAfterMonthStart: Int = 0) throws {
+        init(
+            daysAfterMonthStart: Int = 0, rowPaymentDay: Int = 25, budget: Double = 500,
+            currency: String = "EUR", month: String = "2031-01"
+        ) throws {
             container = try TestContainer.create()
+            self.month = month
             let context = container.mainContext
             let start = try PlanningMonthContract.startDate(for: month)
             date = start.addingTimeInterval(Double(daysAfterMonthStart) * 86_400)
@@ -295,10 +357,10 @@ struct ProtectedDraftConflictResolutionTests {
                             remainingAmount: 100, monthsRemaining: 1, currency: "EUR")
             }
             rows.forEach(context.insert)
-            try ProtectedPlanningContext(month: month, budget: 500, currency: "EUR", paymentDay: 25,
+            try ProtectedPlanningContext(month: month, budget: budget, currency: currency, paymentDay: rowPaymentDay,
                                          goalIDs: ids, protectedGoalIDs: [goals[1].id]).revised().store(on: rows, record: head)
             head.protectedDraftContextData = try ProtectedPlanningContext(
-                month: month, budget: 500, currency: "EUR", paymentDay: 5,
+                month: month, budget: budget, currency: currency, paymentDay: 5,
                 goalIDs: ids, protectedGoalIDs: [goals[0].id]
             ).revised().encoded()
             rows[0].setCustomAmount(100)

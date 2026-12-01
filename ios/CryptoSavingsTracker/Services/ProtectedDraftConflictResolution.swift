@@ -14,6 +14,24 @@ enum ProtectedDraftConflictResolution {
         fileprivate let planSignature: String
 
         var id: String { month }
+
+        var budgetChoices: [Budget] {
+            budgets.reduce(into: []) { choices, budget in
+                if !choices.contains(where: { $0.amount == budget.amount && $0.currency == budget.currency }) {
+                    choices.append(budget)
+                }
+            }
+        }
+
+        func paymentDays(at date: Date) -> ClosedRange<Int>? {
+            PlanningMonthContract.availablePaymentDays(in: month, now: date)
+        }
+
+        func suggestedPaymentDay(at date: Date) -> Int? {
+            guard let days = paymentDays(at: date) else { return nil }
+            let saved = Set(budgets.map(\.paymentDay).filter(days.contains))
+            return saved.count == 1 ? saved.first : nil
+        }
     }
 
     struct Budget: Equatable, Identifiable {
@@ -53,6 +71,7 @@ enum ProtectedDraftConflictResolution {
         case unavailable
         case changed
         case incompleteSelection
+        case invalidPaymentDay
 
         var errorDescription: String? {
             switch self {
@@ -62,6 +81,8 @@ enum ProtectedDraftConflictResolution {
                 return "Drafts or goals changed. Review the latest drafts before replacing them."
             case .incompleteSelection:
                 return "Choose the budget and the edits to keep before continuing."
+            case .invalidPaymentDay:
+                return "Choose a payment day that is still available in this month."
             }
         }
     }
@@ -71,20 +92,24 @@ enum ProtectedDraftConflictResolution {
     }
 
     static func resolve(
-        _ review: Review, budgetID: UUID?, edits: [UUID: UUID], in context: ModelContext, at date: Date = Date()
+        _ review: Review, budgetID: UUID?, paymentDay: Int? = nil, edits: [UUID: UUID],
+        in context: ModelContext, at date: Date = Date()
     ) throws {
         let writer = ModelContext(context.container)
         writer.autosaveEnabled = false
         let current = try load(for: review.month, in: writer, at: date)
         guard current.review == review else { throw RecoveryError.changed }
 
-        let budget = try selectedOption(review.budgets, id: budgetID)
+        let options = budgetID == nil && paymentDay != nil ? review.budgetChoices : review.budgets
+        let budget = try selectedOption(options, id: budgetID)
         let activeGoals = review.goals.filter(\.isActive)
         let activeIDs = activeGoals.map(\.id)
         let protectedIDs = activeGoals.filter(\.protectsMinimum).map(\.id)
-        let revision = budget.map {
-            ProtectedPlanningContext(
-                month: review.month, budget: $0.amount, currency: $0.currency, paymentDay: $0.paymentDay,
+        let revision = try budget.map {
+            let day = paymentDay ?? $0.paymentDay
+            guard review.paymentDays(at: date)?.contains(day) == true else { throw RecoveryError.invalidPaymentDay }
+            return ProtectedPlanningContext(
+                month: review.month, budget: $0.amount, currency: $0.currency, paymentDay: day,
                 goalIDs: activeIDs, protectedGoalIDs: protectedIDs
             ).revised()
         }
@@ -165,13 +190,14 @@ enum ProtectedDraftConflictResolution {
         let decisions = try goals.map { goal in
             try goalEdits(goal, rows: rowsByGoal[goal.id, default: []])
         }
-        let payable = try conflict.revisions.filter {
-            try month >= PlanningMonthContract.earliestProtectedDraftMonth(now: date, paymentDay: $0.paymentDay)
-        }
-        guard !payable.isEmpty else { throw RecoveryError.unavailable }
+        guard let days = PlanningMonthContract.availablePaymentDays(in: month, now: date),
+              split != nil || conflict.revisions.contains(where: { days.contains($0.paymentDay) })
+        else { throw RecoveryError.unavailable }
         var budgets: [Budget] = []
         if decisions.contains(where: { $0.isActive && $0.protectsMinimum }) {
-            for revision in payable.sorted(by: { ($0.revisionID?.uuidString ?? "") < ($1.revisionID?.uuidString ?? "") }) {
+            for revision in conflict.revisions.sorted(by: {
+                ($0.revisionID?.uuidString ?? "") < ($1.revisionID?.uuidString ?? "")
+            }) {
                 guard let id = revision.revisionID else { throw RecoveryError.unavailable }
                 if !budgets.contains(where: {
                     $0.amount == revision.budget && $0.currency == revision.currency && $0.paymentDay == revision.paymentDay
