@@ -294,7 +294,7 @@ struct PlanningFinancialCompletenessTests {
         let sourceID = UUID()
         let generation = UUID()
         let assignments = [holiday.id: Int64(10_000), reserve.id: Int64(5_000)]
-        var observedAt = now.addingTimeInterval(-RevolutAssetBalances.freshness - 1)
+        var observedAt = now.addingTimeInterval(-7 * 60 * 60)
         var bankRequests: [UUID] = []
         let balances = RevolutAssetBalances(
             now: { now },
