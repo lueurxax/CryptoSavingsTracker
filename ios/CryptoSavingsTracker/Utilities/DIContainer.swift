@@ -365,13 +365,6 @@ class DIContainer: ObservableObject {
         return svc
     }
 
-    func makeCutoverCoordinator() -> CloudKitCutoverCoordinator {
-        CloudKitCutoverCoordinator(
-            stackFactory: PersistenceController.shared.stackFactory,
-            storageModeRegistry: UserDefaultsStorageModeRegistry()
-        )
-    }
-
     // MARK: - Family Sharing Services
 
     private var _familyShareNamespaceRegistry: FamilyShareNamespaceRegistry?

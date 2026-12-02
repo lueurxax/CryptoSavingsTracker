@@ -4,8 +4,8 @@
 
 | Metadata | Value |
 |----------|-------|
-| Status | ✅ Phase 1/1.5 Completed (CloudKit-only runtime); Phase 2A signed file bridge may start |
-| Last Updated | 2026-03-17 |
+| Status | Phase 1/1.5 complete. CloudKit is authoritative and the signed file bridge is available. |
+| Last Updated | 2026-12-02 |
 | Platform | iOS |
 | Audience | Developers |
 
@@ -19,34 +19,27 @@ Execution sequencing across multiple git worktrees for Phase 0, Phase 1, and Pha
 
 > **Architecture Note:** As of the contribution tracking redesign, the app no longer uses a persisted `Contribution` model. Contributions are now **timestamp-derived** from `Transaction.date` and `AllocationHistory.timestamp` during active execution, then frozen into `CompletedExecution` snapshots on completion. See `CONTRIBUTION_TRACKING_REDESIGN.md` for details.
 
-## Implemented Cutover Contract (2026-03-17)
+## CloudKit Startup Contract
 
-The migration architecture is no longer purely hypothetical. The current implementation has established these Phase 1 rules, and future work should treat them as the baseline:
+The accepted storage contract makes CloudKit authoritative for durable data. The startup plan runs cleanup before the cloud container opens. [Storage decision](design/ADR-CK-CUTOVER-001.md) · [Startup plan](../ios/CryptoSavingsTracker/Utilities/BootstrapPolicyResolver.swift)
 
-Authoritative architecture record:
-- [ADR-CK-CUTOVER-001](design/ADR-CK-CUTOVER-001.md)
+- The app honors the original `CloudKit.PendingStoreCleanup` and `CloudKit.PendingStagingStoreCleanup` markers for deferred `cloud-primary` and `cloud-primary-staging` cleanup. The marked store and its SQLite sidecars are removed before mount.
+- The app removes a retired local-primary store only after preserving a complete copy of the store and all its SQLite sidecars in `StoreBackups` under Application Support. If the backup fails, the original files remain available.
+- The app opens the CloudKit-backed runtime on a fresh launch or relaunch.
 
-- Migration does **not** bulk-copy directly into a live CloudKit-backed container.
-- The app now copies into a CloudKit-disabled staging store first, validates there, then promotes the validated sqlite files into the final `cloud-primary` location.
-- Successful migration persists `cloudKitPrimary` for the next launch and requires app relaunch before the CloudKit-backed runtime becomes active. No in-session hot-swap is part of the accepted contract.
-- Local diagnostics and repair are part of the production migration flow because real source stores may contain unresolved `AllocationHistory` or similar integrity blockers.
-- Failed-attempt cleanup uses deferred deletion for `cloud-primary` and `cloud-primary-staging` residue instead of unlinking sqlite files while they are still open.
-- Phase 1.5 hard cutover makes CloudKit the authoritative runtime. On launch, the app removes the retired local-primary store after saving a complete copy with its SQLite sidecars in `StoreBackups` under Application Support. If the backup fails, the app keeps the original files.
-- Phase 2A signed file bridge surface work is now unblocked by storage policy; QR/Multipeer transport hardening remains later work and no authoritative local-primary fallback is supported.
+The completed Phase 1 cutover validated and repaired source data, verified the copy in a CloudKit-disabled staging store, and promoted that store to `cloud-primary`. The process persisted `cloudKitPrimary` and activated it on relaunch. The original migration diagnostics and device logs document that deployment. Current releases exercise the startup contract above.
 
 ### Phase 1 Evidence and Release Gate (Repository Truth)
 
-The implemented cutover contract above is releaseable only with tracked evidence artifacts:
+The checklist and runbook cover current startup regressions and identify the archived cutover evidence.
 
 - [CloudKit Phase 1 Evidence Checklist](testing/cloudkit-phase1-evidence-checklist.md)
 - [CloudKit Cutover Release Gate Runbook](runbooks/cloudkit-cutover-release-gate.md)
 
-Minimum repository-truth expectations:
-
 - CI enforcement is wired through `.github/workflows/cloudkit-migration-gates.yml` and the CloudKit evidence scripts under `scripts/`.
-- targeted `CloudKitCutoverTests` and `PersistenceControllerTests` results are archived per release candidate
-- device migration logs and diagnostics JSON are archived under `docs/release/cloudkit/<release-id>/`
-- go/no-go uses the runbook contract and references [ADR-CK-CUTOVER-001](design/ADR-CK-CUTOVER-001.md)
+- Record `PersistenceControllerTests` results for startup mode, both deferred marker keys, complete backup before deletion, and preservation of originals after a failed copy.
+- Preserve the original migration logs and diagnostics JSON with the Phase 1 evidence under `docs/release/cloudkit/<release-id>/`.
+- Use the runbook for go/no-go and reference [ADR-CK-CUTOVER-001](design/ADR-CK-CUTOVER-001.md).
 
 ## Historical Planning Archive (Pre-Cutover)
 

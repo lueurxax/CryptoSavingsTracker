@@ -10,40 +10,20 @@ Runbook ID: `RUNBOOK-CK-CUTOVER-001`
 
 ## Scope
 
-Go/no-go governance for completed Phase 1/1.5 CloudKit cutover, plus regression gating before and during Phase 2 bridge-surface rollout.
+Go/no-go checks for current CloudKit startup, cleanup, and backup behavior. The archive retains the evidence from the completed Phase 1/1.5 cutover.
 
 ## Required Inputs
 
-1. Migration architecture contract:
-- `docs/design/ADR-CK-CUTOVER-001.md`
-- `docs/CLOUDKIT_MIGRATION_PLAN.md`
-
-2. Test evidence:
-- targeted `CloudKitCutoverTests` results
-- targeted `PersistenceControllerTests` results
-
-3. Diagnostics evidence:
-- `Migration Diagnostics` JSON output from a real migrated dataset
-- blocker classifications and repair/export artifacts (if any)
-
-4. Device run evidence:
-- migration attempt logs proving staging validation and promotion
-- relaunch log proving cloud runtime activation
-
-5. Cleanup evidence:
-- deferred cleanup logs for pending cloud/staging markers
-- no sqlite API-violation warnings
+1. Test results for production startup mode, deferred cleanup of both legacy markers, complete recovery backup, and failed-copy preservation. [`PersistenceControllerTests`](../../ios/CryptoSavingsTrackerTests/PersistenceControllerTests.swift)
+2. Device smoke evidence that an existing CloudKit test store opens and its records remain available after relaunch.
+3. Cleanup evidence from disposable cloud and staging fixtures. Record removal of marked SQLite files and marker keys before mount.
 
 ## Go/No-Go Checklist
 
-1. Preflight fail-closed is confirmed.
-2. Source integrity duplicate-ID blocking is confirmed.
-3. Staging copy + validation + promotion flow is confirmed.
-4. Successful cutover persists mode and ends in relaunch-required state.
-5. Relaunch activates cloud runtime deterministically.
-6. Deferred cleanup works for both cloud and staging markers.
-7. Retry from failed attempts does not accumulate target records.
-8. No wipe-on-failure behavior exists in active runtime paths.
+1. Startup and relaunch activate the CloudKit runtime.
+2. Startup honors both original pending cleanup marker keys before opening the store.
+3. Cleanup preserves a complete recovery backup before removing the retired local-primary store.
+4. A failed backup leaves the original store and all its sidecars available.
 
 ## Approval Ceremony
 
@@ -53,18 +33,11 @@ Required approvers:
 - Mobile Platform Team
 - Engineering Manager
 
-Escalation:
-
-- unresolved data-repair policy decisions (`ambiguous` vs `unrecoverable`) block release
-- unresolved runtime ownership ambiguity blocks Phase 1.5 promotion
+Escalate any startup, marker, or backup regression before approval.
 
 ## Evidence Archive
 
-Archive each release package under:
-
-- `docs/release/cloudkit/<release-id>/`
-
-Minimum files:
+The Phase 1 evidence validator reads the historical package at `docs/release/cloudkit/<release-id>/`. Preserve its migration logs, diagnostics, and established filenames.
 
 1. `go-no-go.md`
 2. `cloudkit-cutover-test-report.md`
@@ -72,8 +45,7 @@ Minimum files:
 4. `diagnostics-report.json`
 5. `cleanup-verification.md`
 
-Repository-truth rule:
-- The archived package must reference the exact commit SHA and the completed checklist/runbook versions used for approval.
+Record current startup regression results against the exact release candidate SHA. The original package continues to reference the commit and checklist used to approve the cutover.
 
 ## Phase 1.5 Readiness Gate
 
@@ -81,11 +53,4 @@ Phase 1.5 requires a CloudKit-only authoritative runtime and a Settings surface 
 
 ## Phase 2 Opening Gate (Post-Cutover)
 
-Bridge-surface implementation is permitted only when all are true:
-
-1. CloudKit runtime activation is deterministic after relaunch.
-2. Transitional migration/repair UI can be scoped for retirement.
-3. Local backward compatibility removal plan is accepted.
-4. Release evidence demonstrates stable CloudKit-only runtime behavior in production-like conditions.
-
-Current state (2026-03-17): this gate is satisfied and serves as an ongoing regression guard.
+The signed file bridge follows the Phase 1.5 storage contract. Verify CloudKit startup and relaunch when running bridge regressions on a release candidate.

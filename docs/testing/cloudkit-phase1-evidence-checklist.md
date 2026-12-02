@@ -11,66 +11,38 @@ Owner: Mobile Platform Team
 
 ## Purpose
 
-Operator checklist for proving the implemented Phase 1 contract:
+The original Phase 1 evidence documents this completed sequence.
 
 `backup -> diagnostics/repair -> staging copy -> validation -> promotion -> persist mode -> relaunch`
 
-Phase 1/1.5 cutover is complete; this checklist is now a regression and release-evidence artifact that protects the accepted CloudKit-only storage contract.
+The current release checklist verifies CloudKit startup, deferred cleanup of old stores, and recovery backups.
 
 ## Required Evidence
 
-1. Cutover preflight is fail-closed
-- CloudKit target probe blocks on non-empty/unknown target state.
-- Source integrity check blocks duplicate IDs.
-- Diagnostics report shows unresolved/ambiguous source relationships before copy.
+1. Startup and relaunch open the authoritative CloudKit runtime.
+2. Before mount, startup consumes the original pending cloud and staging cleanup markers. Verify cleanup of the marked stores and their SQLite sidecars with disposable fixtures.
+3. Before deleting a retired local-primary store or its sidecars, startup saves a complete recovery copy in `StoreBackups`. A failed copy preserves all original files.
 
-2. Staging-based migration is used
-- Logs show staging store creation and validation.
-- Validation proves source/target entity parity before promotion.
-- No direct bulk copy into a live CloudKit-backed store.
-
-3. Relaunch activation contract holds
-- Successful cutover persists `cloudKitPrimary`.
-- Session that ran migration does not require in-session container hot-swap.
-- Next launch comes up with cloud runtime as active mode.
-
-4. Deferred cleanup contract holds
-- Failed `cloud-primary` residue is cleaned on next launch.
-- `cloud-primary-staging` residue is cleaned on next launch.
-- No sqlite API-violation behavior from unlinking active files.
-
-5. Retry safety
-- After failed attempt, retry starts from clean target/staging residue.
-- Entity counts do not inflate across retries.
+The archived Phase 1 diagnostics and staging logs record preflight, duplicate-ID validation, staging validation, promotion, and the original relaunch.
 
 ## Minimum Test Coverage
 
-- `CloudKitCutoverTests`
-  - preflight fail-closed cases
-  - source integrity duplicate-ID blocking
-  - no in-session hot-swap after successful cutover
-  - deferred cleanup for both cloud and staging markers
-  - relaunch activation semantics
-- `PersistenceControllerTests`
-  - startup mode selection from persisted storage mode
-  - snapshot/runtime store-kind consistency for cloud mode
+- [`PersistenceControllerTests`](../../ios/CryptoSavingsTrackerTests/PersistenceControllerTests.swift)
+  - CloudKit startup mode and runtime store kind
+  - deferred cleanup for both historical marker keys, including clearing the keys
+  - complete recovery backup before removing originals and preservation of originals after a failed copy
 
 ## Device Validation Notes
 
-Required one-device smoke sequence:
-
-1. Run `Migration Diagnostics` and confirm actionable blocker surface.
-2. Perform migration and verify success state is relaunch-required.
-3. Relaunch app and verify cloud runtime status.
-4. Re-open diagnostics and verify no stale staging/failed-attempt residue behavior.
+1. Launch the release candidate with an existing CloudKit-backed test store.
+2. Verify it opens the CloudKit runtime and reads existing records.
+3. Relaunch and verify the same store and records are available.
 
 ## Exit Criteria
 
-Phase 1 evidence is acceptable only when all required evidence items and minimum coverage items are green in the same release candidate.
+Record the startup checks and test results for the same release candidate. Keep the original cutover evidence in its release archive.
 
 ## Repository-Truth Wiring
-
-This checklist is a tracked release-governance artifact, not ad-hoc notes.
 
 - It must remain indexed from [docs/README.md](../README.md).
 - It must remain linked from [CLOUDKIT_MIGRATION_PLAN.md](../CLOUDKIT_MIGRATION_PLAN.md) and the runbook.
