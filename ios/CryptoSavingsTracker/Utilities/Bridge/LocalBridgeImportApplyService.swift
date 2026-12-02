@@ -302,7 +302,7 @@ final class LocalBridgeImportApplyService {
             else {
                 return (snapshot.id, snapshot)
             }
-            return (snapshot.id, deleted(snapshot))
+            return (snapshot.id, snapshot.markingDeleted())
         })
 
         assetAllocations = Dictionary(uniqueKeysWithValues: assetAllocations.values.map { snapshot in
@@ -313,7 +313,7 @@ final class LocalBridgeImportApplyService {
                 activeAssetIDs.contains(assetId),
                 activeGoalIDs.contains(goalId)
             else {
-                return (snapshot.id, deleted(snapshot))
+                return (snapshot.id, snapshot.markingDeleted())
             }
             return (snapshot.id, snapshot)
         })
@@ -343,7 +343,7 @@ final class LocalBridgeImportApplyService {
         monthlyPlans = Dictionary(uniqueKeysWithValues: monthlyPlans.values.map { snapshot in
             guard snapshot.recordState == .active else { return (snapshot.id, snapshot) }
             guard activeGoalIDs.contains(snapshot.goalId) else {
-                return (snapshot.id, deleted(snapshot))
+                return (snapshot.id, snapshot.markingDeleted())
             }
             let normalizedExecutionRecordID = snapshot.executionRecordId.flatMap {
                 provisionalRecordIDs.contains($0) ? $0 : nil
@@ -405,14 +405,14 @@ final class LocalBridgeImportApplyService {
         executionSnapshots = Dictionary(uniqueKeysWithValues: executionSnapshots.values.map { snapshot in
             guard snapshot.recordState == .active else { return (snapshot.id, snapshot) }
             guard activeRecordIDs.contains(snapshot.executionRecordId) else {
-                return (snapshot.id, deleted(snapshot))
+                return (snapshot.id, snapshot.markingDeleted())
             }
             return (snapshot.id, snapshot)
         })
         completedExecutions = Dictionary(uniqueKeysWithValues: completedExecutions.values.map { snapshot in
             guard snapshot.recordState == .active else { return (snapshot.id, snapshot) }
             guard activeRecordIDs.contains(snapshot.executionRecordId) else {
-                return (snapshot.id, deleted(snapshot))
+                return (snapshot.id, snapshot.markingDeleted())
             }
             return (snapshot.id, snapshot)
         })
@@ -424,7 +424,7 @@ final class LocalBridgeImportApplyService {
                 activeRecordIDs.contains(snapshot.executionRecordId),
                 activeCompletedExecutionIDs.contains(snapshot.completionSnapshotId)
             else {
-                return (snapshot.eventId, deleted(snapshot))
+                return (snapshot.eventId, snapshot.markingDeleted())
             }
             return (snapshot.eventId, snapshot)
         })
@@ -1612,99 +1612,6 @@ final class LocalBridgeImportApplyService {
         }
         return merged
     }
-}
-
-private func deleted(_ snapshot: BridgeTransactionSnapshot) -> BridgeTransactionSnapshot {
-    BridgeTransactionSnapshot(
-        id: snapshot.id,
-        recordState: .deleted,
-        assetId: snapshot.assetId,
-        amount: snapshot.amount,
-        date: snapshot.date,
-        sourceRawValue: snapshot.sourceRawValue,
-        externalId: snapshot.externalId,
-        counterparty: snapshot.counterparty,
-        comment: snapshot.comment
-    )
-}
-
-private func deleted(_ snapshot: BridgeAssetAllocationSnapshot) -> BridgeAssetAllocationSnapshot {
-    BridgeAssetAllocationSnapshot(
-        id: snapshot.id,
-        recordState: .deleted,
-        assetId: snapshot.assetId,
-        goalId: snapshot.goalId,
-        amount: snapshot.amount,
-        createdDate: snapshot.createdDate,
-        lastModifiedDate: snapshot.lastModifiedDate
-    )
-}
-
-private func deleted(_ snapshot: BridgeMonthlyPlanSnapshot) -> BridgeMonthlyPlanSnapshot {
-    BridgeMonthlyPlanSnapshot(
-        id: snapshot.id,
-        recordState: .deleted,
-        goalId: snapshot.goalId,
-        monthLabel: snapshot.monthLabel,
-        requiredMonthly: snapshot.requiredMonthly,
-        remainingAmount: snapshot.remainingAmount,
-        monthsRemaining: snapshot.monthsRemaining,
-        currency: snapshot.currency,
-        statusRawValue: snapshot.statusRawValue,
-        stateRawValue: snapshot.stateRawValue,
-        executionRecordId: snapshot.executionRecordId,
-        flexStateRawValue: snapshot.flexStateRawValue,
-        customAmount: snapshot.customAmount,
-        isProtected: snapshot.isProtected,
-        isSkipped: snapshot.isSkipped,
-        createdDate: snapshot.createdDate,
-        lastModifiedDate: snapshot.lastModifiedDate,
-        protectedMonthlyMinimum: snapshot.protectedMonthlyMinimum,
-        protectedMonthContribution: snapshot.protectedMonthContribution,
-        isBudgetCalculatedZero: snapshot.isBudgetCalculatedZero,
-        protectedPlanningContextData: snapshot.protectedPlanningContextData,
-        budgetSuggestedAmount: snapshot.budgetSuggestedAmount
-    )
-}
-
-private func deleted(_ snapshot: BridgeExecutionSnapshotPayload) -> BridgeExecutionSnapshotPayload {
-    BridgeExecutionSnapshotPayload(
-        id: snapshot.id,
-        recordState: .deleted,
-        executionRecordId: snapshot.executionRecordId,
-        capturedAt: snapshot.capturedAt,
-        totalPlanned: snapshot.totalPlanned,
-        goalSnapshots: snapshot.goalSnapshots
-    )
-}
-
-private func deleted(_ snapshot: BridgeCompletedExecutionSnapshot) -> BridgeCompletedExecutionSnapshot {
-    BridgeCompletedExecutionSnapshot(
-        id: snapshot.id,
-        recordState: .deleted,
-        executionRecordId: snapshot.executionRecordId,
-        monthLabel: snapshot.monthLabel,
-        completedAt: snapshot.completedAt,
-        exchangeRatesSnapshot: snapshot.exchangeRatesSnapshot,
-        goalSnapshots: snapshot.goalSnapshots,
-        contributionSnapshots: snapshot.contributionSnapshots
-    )
-}
-
-private func deleted(_ snapshot: BridgeCompletionEventSnapshot) -> BridgeCompletionEventSnapshot {
-    BridgeCompletionEventSnapshot(
-        eventId: snapshot.eventId,
-        recordState: .deleted,
-        executionRecordId: snapshot.executionRecordId,
-        completionSnapshotId: snapshot.completionSnapshotId,
-        monthLabel: snapshot.monthLabel,
-        sequence: snapshot.sequence,
-        sourceDiscriminator: snapshot.sourceDiscriminator,
-        completedAt: snapshot.completedAt,
-        undoneAt: snapshot.undoneAt,
-        undoReason: snapshot.undoReason,
-        createdAt: snapshot.createdAt
-    )
 }
 
 private struct BridgeImportMatch<Model> {

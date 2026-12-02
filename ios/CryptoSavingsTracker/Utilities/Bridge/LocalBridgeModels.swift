@@ -425,9 +425,17 @@ struct BridgeAssetSnapshot: Codable, Equatable, Sendable {
     }
 }
 
+private func copyingAsDeleted<Snapshot>(
+    _ snapshot: Snapshot, state: WritableKeyPath<Snapshot, BridgeRecordState>
+) -> Snapshot {
+    var copy = snapshot
+    copy[keyPath: state] = .deleted
+    return copy
+}
+
 struct BridgeTransactionSnapshot: Codable, Equatable, Sendable {
     let id: UUID
-    let recordState: BridgeRecordState
+    private(set) var recordState: BridgeRecordState
     let assetId: UUID?
     let amount: Double
     let date: Date
@@ -457,11 +465,15 @@ struct BridgeTransactionSnapshot: Codable, Equatable, Sendable {
         self.counterparty = counterparty
         self.comment = comment
     }
+
+    func markingDeleted() -> Self {
+        copyingAsDeleted(self, state: \.recordState)
+    }
 }
 
 struct BridgeAssetAllocationSnapshot: Codable, Equatable, Sendable {
     let id: UUID
-    let recordState: BridgeRecordState
+    private(set) var recordState: BridgeRecordState
     let assetId: UUID?
     let goalId: UUID?
     let amount: Double
@@ -484,6 +496,10 @@ struct BridgeAssetAllocationSnapshot: Codable, Equatable, Sendable {
         self.amount = amount
         self.createdDate = createdDate
         self.lastModifiedDate = lastModifiedDate
+    }
+
+    func markingDeleted() -> Self {
+        copyingAsDeleted(self, state: \.recordState)
     }
 }
 
@@ -586,7 +602,7 @@ enum BridgeAllocationHistoryProvenanceValidator {
 
 struct BridgeMonthlyPlanSnapshot: Codable, Equatable, Sendable {
     let id: UUID
-    let recordState: BridgeRecordState
+    private(set) var recordState: BridgeRecordState
     let goalId: UUID
     let monthLabel: String
     let requiredMonthly: Double
@@ -660,6 +676,10 @@ struct BridgeMonthlyPlanSnapshot: Codable, Equatable, Sendable {
         self.protectedPlanningContextData = protectedPlanningContextData
         self.budgetSuggestedAmount = budgetSuggestedAmount
     }
+
+    func markingDeleted() -> Self {
+        copyingAsDeleted(self, state: \.recordState)
+    }
 }
 
 struct BridgeMonthlyExecutionRecordSnapshot: Codable, Equatable, Sendable {
@@ -713,7 +733,7 @@ struct BridgeMonthlyExecutionRecordSnapshot: Codable, Equatable, Sendable {
 
 struct BridgeCompletedExecutionSnapshot: Codable, Equatable, Sendable {
     let id: UUID
-    let recordState: BridgeRecordState
+    private(set) var recordState: BridgeRecordState
     let executionRecordId: UUID
     let monthLabel: String
     let completedAt: Date
@@ -740,11 +760,15 @@ struct BridgeCompletedExecutionSnapshot: Codable, Equatable, Sendable {
         self.goalSnapshots = goalSnapshots
         self.contributionSnapshots = contributionSnapshots
     }
+
+    func markingDeleted() -> Self {
+        copyingAsDeleted(self, state: \.recordState)
+    }
 }
 
 struct BridgeExecutionSnapshotPayload: Codable, Equatable, Sendable {
     let id: UUID
-    let recordState: BridgeRecordState
+    private(set) var recordState: BridgeRecordState
     let executionRecordId: UUID
     let capturedAt: Date
     let totalPlanned: Double
@@ -765,11 +789,15 @@ struct BridgeExecutionSnapshotPayload: Codable, Equatable, Sendable {
         self.totalPlanned = totalPlanned
         self.goalSnapshots = goalSnapshots
     }
+
+    func markingDeleted() -> Self {
+        copyingAsDeleted(self, state: \.recordState)
+    }
 }
 
 struct BridgeCompletionEventSnapshot: Codable, Equatable, Sendable {
     let eventId: UUID
-    let recordState: BridgeRecordState
+    private(set) var recordState: BridgeRecordState
     let executionRecordId: UUID
     let completionSnapshotId: UUID
     let monthLabel: String
@@ -804,6 +832,10 @@ struct BridgeCompletionEventSnapshot: Codable, Equatable, Sendable {
         self.undoneAt = undoneAt
         self.undoReason = undoReason
         self.createdAt = createdAt
+    }
+
+    func markingDeleted() -> Self {
+        copyingAsDeleted(self, state: \.recordState)
     }
 }
 
