@@ -516,14 +516,14 @@ final class PersistenceController: ObservableObject {
         )
     }
 
-    static func performDeferredCloudStoreCleanupIfNeeded() {
+    static func performDeferredCloudStoreCleanupIfNeeded(userDefaults: UserDefaults = .standard) {
         let cleanupTargets = [
             (pendingCloudCleanupKey, "cloud store"),
             (pendingStagingCleanupKey, "staging store")
         ]
 
         for (key, label) in cleanupTargets {
-            guard let storePath = UserDefaults.standard.string(forKey: key) else { continue }
+            guard let storePath = userDefaults.string(forKey: key) else { continue }
             let suffixes = ["", "-shm", "-wal", "-journal"]
             var removed = 0
             for suffix in suffixes {
@@ -533,7 +533,7 @@ final class PersistenceController: ObservableObject {
                     removed += 1
                 }
             }
-            UserDefaults.standard.removeObject(forKey: key)
+            userDefaults.removeObject(forKey: key)
             AppLog.info(
                 "Deferred \(label) cleanup: removed \(removed) file(s) at \(storePath)",
                 category: .swiftData

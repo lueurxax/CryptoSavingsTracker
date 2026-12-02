@@ -83,18 +83,23 @@ struct AppBootstrapPlan: Sendable {
         let shouldPerformLegacyLocalCleanup: Bool
 
         @MainActor
-        func run() {
+        func run(
+            userDefaults: UserDefaults = .standard,
+            stackFactory: PersistenceStackFactory? = nil
+        ) {
             guard shouldPerformDeferredCloudCleanup || shouldPerformLegacyLocalCleanup else {
                 return
             }
 
             // Cleanup must run before any cloud-backed container opens.
             if shouldPerformDeferredCloudCleanup {
-                PersistenceController.performDeferredCloudStoreCleanupIfNeeded()
+                PersistenceController.performDeferredCloudStoreCleanupIfNeeded(userDefaults: userDefaults)
             }
 
             if shouldPerformLegacyLocalCleanup {
-                PersistenceController.performLegacyLocalStoreCleanupIfNeeded()
+                PersistenceController.performLegacyLocalStoreCleanupIfNeeded(
+                    stackFactory: stackFactory ?? PersistenceStackFactory()
+                )
             }
         }
     }

@@ -73,15 +73,39 @@ struct PersistenceControllerTests {
         #expect(snapshot.cloudKitEnabled == false)
     }
 
-    @Test("Legacy cleanup copies the SQLite store and every sidecar before removing them")
+    @Test("Production bootstrap consumes old cleanup markers and backs up every legacy store file")
     func legacyCleanupBacksUpAllStoreFiles() throws {
         let temporaryDirectory = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
         let fixtures = try writeLegacyStoreFiles(in: temporaryDirectory)
 
-        PersistenceController.performLegacyLocalStoreCleanupIfNeeded(
-            stackFactory: makeLegacyCleanupFactory(at: temporaryDirectory)
-        )
+        let suiteName = "PersistenceControllerTests.Cleanup.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let stores = [
+            "CloudKit.PendingStoreCleanup": "cloud-primary.store",
+            "CloudKit.PendingStagingStoreCleanup": "cloud-primary-staging.store"
+        ]
+        let suffixes = ["", "-shm", "-wal", "-journal"]
+        for (marker, store) in stores {
+            defaults.set(temporaryDirectory.appendingPathComponent(store).path, forKey: marker)
+            for suffix in suffixes {
+                try Data("stale".utf8).write(to: temporaryDirectory.appendingPathComponent(store + suffix))
+            }
+        }
+
+        let bootstrap = BootstrapPolicyResolver.resolve(
+            launchContext: BootstrapLaunchContext(arguments: [], environment: [:])
+        ).persistenceBootstrap
+        let factory = makeLegacyCleanupFactory(at: temporaryDirectory)
+        bootstrap.run(userDefaults: defaults, stackFactory: factory)
+
+        for (marker, store) in stores {
+            #expect(defaults.object(forKey: marker) == nil)
+            for suffix in suffixes {
+                #expect(!FileManager.default.fileExists(atPath: temporaryDirectory.appendingPathComponent(store + suffix).path))
+            }
+        }
 
         let backups = try FileManager.default.contentsOfDirectory(
             at: temporaryDirectory.appendingPathComponent("StoreBackups"),
@@ -93,6 +117,11 @@ struct PersistenceControllerTests {
             #expect(!FileManager.default.fileExists(atPath: temporaryDirectory.appendingPathComponent(name).path))
             #expect(try Data(contentsOf: backup.appendingPathComponent(name)) == contents)
         }
+
+        let reopenedStore = temporaryDirectory.appendingPathComponent("cloud-primary.store")
+        try Data("new store".utf8).write(to: reopenedStore)
+        bootstrap.run(userDefaults: defaults, stackFactory: factory)
+        #expect(try Data(contentsOf: reopenedStore) == Data("new store".utf8))
     }
 
     @Test("Failure to copy the WAL preserves the original legacy store and all its sidecars")
