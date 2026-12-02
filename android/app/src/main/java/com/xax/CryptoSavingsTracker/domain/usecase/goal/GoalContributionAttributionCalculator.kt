@@ -3,11 +3,10 @@ package com.xax.CryptoSavingsTracker.domain.usecase.goal
 import com.xax.CryptoSavingsTracker.domain.model.Allocation
 import com.xax.CryptoSavingsTracker.domain.model.AllocationHistory
 import com.xax.CryptoSavingsTracker.domain.model.Transaction
+import com.xax.CryptoSavingsTracker.domain.usecase.allocation.matchesLatestAllocationHistory
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.FundedDeltaAttribution
 import com.xax.CryptoSavingsTracker.domain.usecase.execution.FundedDeltaAttributionCalculator
 import javax.inject.Inject
-import kotlin.math.abs
-import kotlin.math.max
 
 /**
  * Selects the complete shared-asset allocation graph needed to prove a
@@ -83,41 +82,9 @@ class GoalContributionAttributionCalculator @Inject constructor(
             throw UnprovenGoalContributionAttributionException()
         }
 
-        val allocationsByKey = currentAllocations.groupBy { it.assetId to it.goalId }
-        if (allocationsByKey.any { (_, values) -> values.size != 1 }) {
+        if (!matchesLatestAllocationHistory(currentAllocations, allocationHistory)) {
             throw UnprovenGoalContributionAttributionException()
         }
-        val latestHistoryByKey = allocationHistory
-            .groupBy { it.assetId to it.goalId }
-            .mapValues { (_, histories) ->
-                histories.maxWith(
-                    compareBy<AllocationHistory>({ it.timestamp }, { it.createdAt }, { it.id })
-                )
-            }
-
-        for ((key, allocations) in allocationsByKey) {
-            val current = allocations.single()
-            val latest = latestHistoryByKey[key]
-                ?: throw UnprovenGoalContributionAttributionException()
-            if (!amountsEqual(current.amount, latest.amount)) {
-                throw UnprovenGoalContributionAttributionException()
-            }
-        }
-        for ((key, latest) in latestHistoryByKey) {
-            val current = allocationsByKey[key]?.singleOrNull()
-            if (latest.amount > ATTRIBUTION_EPSILON && current == null) {
-                throw UnprovenGoalContributionAttributionException()
-            }
-        }
-    }
-
-    private fun amountsEqual(first: Double, second: Double): Boolean {
-        val scale = max(1.0, max(abs(first), abs(second)))
-        return abs(first - second) <= ATTRIBUTION_EPSILON * scale
-    }
-
-    private companion object {
-        const val ATTRIBUTION_EPSILON = 1e-9
     }
 }
 

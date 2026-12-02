@@ -3,8 +3,7 @@ package com.xax.CryptoSavingsTracker.domain.usecase.execution
 import com.xax.CryptoSavingsTracker.domain.model.Allocation
 import com.xax.CryptoSavingsTracker.domain.model.AllocationHistory
 import com.xax.CryptoSavingsTracker.domain.model.ExecutionAssetRate
-import kotlin.math.abs
-import kotlin.math.max
+import com.xax.CryptoSavingsTracker.domain.usecase.allocation.matchesLatestAllocationHistory
 
 internal object ExecutionAttributionScopeValidator {
     fun requiredAssetIds(
@@ -145,37 +144,9 @@ internal object ExecutionAttributionScopeValidator {
             throw UnprovenExecutionContributionAttributionException()
         }
 
-        val allocationsByKey = currentAllocations.groupBy { it.assetId to it.goalId }
-        if (allocationsByKey.any { (_, values) -> values.size != 1 }) {
+        if (!matchesLatestAllocationHistory(currentAllocations, allocationHistory)) {
             throw UnprovenExecutionContributionAttributionException()
         }
-        val latestHistoryByKey = allocationHistory
-            .groupBy { it.assetId to it.goalId }
-            .mapValues { (_, histories) ->
-                histories.maxWith(
-                    compareBy<AllocationHistory>({ it.timestamp }, { it.createdAt }, { it.id })
-                )
-            }
-
-        for ((key, allocations) in allocationsByKey) {
-            val current = allocations.single()
-            val latest = latestHistoryByKey[key]
-                ?: throw UnprovenExecutionContributionAttributionException()
-            if (!amountsEqual(current.amount, latest.amount)) {
-                throw UnprovenExecutionContributionAttributionException()
-            }
-        }
-        for ((key, latest) in latestHistoryByKey) {
-            val current = allocationsByKey[key]?.singleOrNull()
-            if (latest.amount > ATTRIBUTION_EPSILON && current == null) {
-                throw UnprovenExecutionContributionAttributionException()
-            }
-        }
-    }
-
-    private fun amountsEqual(first: Double, second: Double): Boolean {
-        val scale = max(1.0, max(abs(first), abs(second)))
-        return abs(first - second) <= ATTRIBUTION_EPSILON * scale
     }
 
     private const val ATTRIBUTION_EPSILON = 1e-9

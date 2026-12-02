@@ -54,6 +54,28 @@ class GoalContributionAttributionCalculatorTest {
         assertThat(failure).hasMessageThat().contains("attribution")
     }
 
+    @Test
+    fun `latest history uses timestamp creation time and ID and matches within relative tolerance`() {
+        val latest = history(id = "history-b", goalId = "goal-a", amount = 1_000.0, timestamp = 2_000L)
+        val histories = listOf(
+            latest,
+            latest.copy(id = "history-z", timestamp = 1_000L, createdAt = 3_000L, amount = 40.0),
+            latest.copy(id = "history-y", createdAt = 1_900L, amount = 50.0),
+            latest.copy(id = "history-a", amount = 60.0)
+        )
+
+        fun calculate(amount: Double) = calculator.calculate(
+            goalId = "goal-a",
+            currentAllocations = listOf(allocation(id = "allocation-a", goalId = "goal-a", amount = amount)),
+            transactions = emptyList(),
+            allocationHistory = histories,
+            nowMillis = 3_000L
+        )
+
+        assertThat(calculate(1_000.0000005)).isEmpty()
+        assertThrows<UnprovenGoalContributionAttributionException> { calculate(1_000.000002) }
+    }
+
     private fun allocation(id: String, goalId: String, amount: Double) = Allocation(
         id = id,
         assetId = "shared-asset",
