@@ -4149,82 +4149,41 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testUTXODurableAliasPreventsIdentityDowngradeAndLaterDuplicate() throws {
+        let fixture = try UTXOAliasFixture.load("durableAlias", count: 3)
         let trackedAddress = "bc1qdurablealias"
         let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
-
-        func movement(
-            hash: String,
-            aliases: [String]? = nil
-        ) -> TatumTransaction {
-            TatumFixture.bitcoinReceipt(hash: hash, address: trackedAddress, amount: "1", providerHashAliases: aliases)
-        }
-
+        let movements = fixture.movements(address: trackedAddress)
         let service = OnChainTransactionImportService(modelContext: context)
-        XCTAssertEqual(
-            try service.upsert(
-                transactions: [movement(hash: "witness-hash")],
-                for: asset
-            ),
-            1
-        )
+        XCTAssertEqual(try service.upsert(transactions: [movements[0]], for: asset), 1)
         let originalID = try XCTUnwrap(asset.transactions?.first?.id)
 
-        XCTAssertEqual(
-            try service.upsert(
-                transactions: [
-                    movement(
-                        hash: "canonical-txid",
-                        aliases: ["witness-hash"]
-                    )
-                ],
-                for: asset
-            ),
-            1
-        )
+        XCTAssertEqual(try service.upsert(transactions: [movements[1]], for: asset), 1)
         let strengthenedExternalID = try XCTUnwrap(asset.transactions?.first?.externalId)
-        XCTAssertTrue(strengthenedExternalID.contains("canonical-txid"))
-        XCTAssertTrue(strengthenedExternalID.contains("witness-hash"))
+        let txid = try XCTUnwrap(fixture.txids[1])
+        XCTAssertTrue(strengthenedExternalID.contains(txid))
+        XCTAssertTrue(strengthenedExternalID.contains(fixture.hash))
 
-        XCTAssertEqual(
-            try service.upsert(
-                transactions: [movement(hash: "witness-hash")],
-                for: asset
-            ),
-            0
-        )
+        XCTAssertEqual(try service.upsert(transactions: [movements[2]], for: asset), 0)
         XCTAssertEqual(asset.transactions?.count, 1)
         XCTAssertEqual(asset.transactions?.first?.id, originalID)
         XCTAssertEqual(asset.transactions?.first?.externalId, strengthenedExternalID)
     }
 
     func testUTXOPageOverlapCollapsesWeakHashIntoEnrichedTxidIdentity() async throws {
-        func transaction(_ json: String) throws -> TatumUTXOTransaction {
-            try TransactionService.decodeProviderResponse(
+        let fixture = try UTXOAliasFixture.load("pageOverlap", count: 2)
+        let transactions = try fixture.txids.map { txid in
+            var payload: [String: Any] = [
+                "hash": fixture.hash,
+                "time": 1_700_000_000,
+                "vin": [["coinbase": "01"]],
+                "vout": [["value": "1", "address": "bc1qtracked"]]
+            ]
+            if let txid { payload["txid"] = txid }
+            return try TransactionService.decodeProviderResponse(
                 TatumUTXOTransaction.self,
-                from: try XCTUnwrap(json.data(using: .utf8))
+                from: JSONSerialization.data(withJSONObject: payload)
             )
         }
-        let weak = try transaction(
-            """
-            {
-              "hash":"witness-hash",
-              "time":1700000000,
-              "vin":[{"coinbase":"01"}],
-              "vout":[{"value":"1","address":"bc1qtracked"}]
-            }
-            """
-        )
-        let enriched = try transaction(
-            """
-            {
-              "txid":"canonical-txid",
-              "hash":"witness-hash",
-              "time":1700000000,
-              "vin":[{"coinbase":"01"}],
-              "vout":[{"value":"1","address":"bc1qtracked"}]
-            }
-            """
-        )
         var page = 0
 
         let collected = try await TransactionService.collectUTXOTransactionPages(
@@ -4233,33 +4192,22 @@ final class TatumTransactionParsingTests: XCTestCase {
             maxPages: 3
         ) { _, _ in
             defer { page += 1 }
-            return page == 0 ? ([weak], true) : ([enriched], false)
+            return page == 0 ? ([transactions[0]], true) : ([transactions[1]], false)
         }
 
         XCTAssertEqual(collected.count, 1)
-        XCTAssertEqual(collected.first?.hash, "canonical-txid")
-        XCTAssertEqual(collected.first?.providerHashAliases, ["witness-hash"])
+        XCTAssertEqual(collected.first?.hash, fixture.txids[1])
+        XCTAssertEqual(collected.first?.providerHashAliases, [fixture.hash])
     }
 
     func testFreshUTXOBatchWithSharedAliasFailsBeforeAnyWrite() throws {
+        let fixture = try UTXOAliasFixture.load("freshCollision", count: 2)
         let trackedAddress = "bc1qsharedalias"
         let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
 
-        func movement(hash: String) -> TatumTransaction {
-            TatumFixture.bitcoinReceipt(
-                hash: hash,
-                address: trackedAddress,
-                amount: "1",
-                providerHashAliases: ["shared-witness-hash"]
-            )
-        }
-
         XCTAssertThrowsError(
             try OnChainTransactionImportService(modelContext: context).upsert(
-                transactions: [
-                    movement(hash: "canonical-txid-a"),
-                    movement(hash: "canonical-txid-b")
-                ],
+                transactions: fixture.movements(address: trackedAddress),
                 for: asset
             )
         )
@@ -4550,34 +4498,17 @@ final class TatumTransactionParsingTests: XCTestCase {
     }
 
     func testCrossRefreshSharedUTXOAliasCannotRewriteInstalledCanonicalIdentity() throws {
+        let fixture = try UTXOAliasFixture.load("crossRefreshConflict", count: 2)
         let trackedAddress = "bc1qcrossrefreshalias"
         let (context, asset) = try TatumFixture.savedAsset(currency: "BTC", address: trackedAddress, chainID: "BTC")
-
-        func movement(hash: String) -> TatumTransaction {
-            TatumFixture.bitcoinReceipt(
-                hash: hash,
-                address: trackedAddress,
-                amount: "1",
-                providerHashAliases: ["shared-witness-hash"]
-            )
-        }
-
+        let movements = fixture.movements(address: trackedAddress)
         let service = OnChainTransactionImportService(modelContext: context)
-        XCTAssertEqual(
-            try service.upsert(
-                transactions: [movement(hash: "canonical-txid-1")],
-                for: asset
-            ),
-            1
-        )
+        XCTAssertEqual(try service.upsert(transactions: [movements[0]], for: asset), 1)
         let installed = try XCTUnwrap(asset.transactions?.first)
         let installedExternalID = installed.externalId
 
         XCTAssertThrowsError(
-            try service.upsert(
-                transactions: [movement(hash: "canonical-txid-2")],
-                for: asset
-            )
+            try service.upsert(transactions: [movements[1]], for: asset)
         )
         XCTAssertEqual(asset.transactions?.count, 1)
         XCTAssertEqual(asset.transactions?.first?.id, installed.id)
@@ -5209,6 +5140,31 @@ final class TatumTransactionParsingTests: XCTestCase {
         XCTAssertNotEqual(stored.externalId, legacyExternalID)
         XCTAssertTrue(stored.externalId?.contains("|record_v1|") == true)
         XCTAssertFalse(context.hasChanges)
+    }
+}
+
+private struct UTXOAliasFixture: Decodable {
+    let hash: String
+    let txids: [String?]
+
+    static func load(_ scenario: String, count: Int) throws -> Self {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("shared-test-fixtures/onchain/utxo-aliases.json")
+        let fixtures = try JSONDecoder().decode([String: Self].self, from: Data(contentsOf: url))
+        let fixture = try XCTUnwrap(fixtures[scenario], "Missing UTXO fixture \(scenario)")
+        return try XCTUnwrap(fixture.txids.count == count ? fixture : nil, "Wrong step count in \(scenario)")
+    }
+
+    func movements(address: String) -> [TatumTransaction] {
+        txids.map { txid in
+            TatumFixture.bitcoinReceipt(
+                hash: txid ?? hash, address: address, amount: "1",
+                providerHashAliases: txid.map { _ in [hash] }
+            )
+        }
     }
 }
 

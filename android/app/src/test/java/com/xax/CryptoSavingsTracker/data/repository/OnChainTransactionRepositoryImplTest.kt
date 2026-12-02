@@ -34,6 +34,8 @@ import io.mockk.coVerify
 import io.mockk.confirmVerified
 import io.mockk.every
 import io.mockk.mockk
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
@@ -41,6 +43,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Named
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -2902,26 +2908,14 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `UTXO durable aliases prevent weak response from duplicating an enriched txid`() = runTest {
-        val witnessHash = "durable-witness-hash"
-        val transactionId = "durable-canonical-txid"
-        val weak = utxoTransaction(hash = witnessHash, trackedAddress = "wallet")
-        val enriched = weak.copy(txid = transactionId)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getBitcoinTransactions("wallet", pageSize = 20, offset = 0)
-            } returnsMany listOf(listOf(weak), listOf(enriched), listOf(weak))
-        }
+        val responses = utxoAliasTransactions("durableAlias")
+        val enriched = responses[1]
         val storedByExternalId = linkedMapOf<String, Transaction>()
         val repository = repository(
-            api = api,
+            api = sequentialUtxoAliasApi(responses),
             transactionRepository = statefulTransactionRepository(storedByExternalId)
         )
-        val trackedAsset = asset(
-            id = "durable-alias-asset",
-            currency = "BTC",
-            address = "wallet",
-            chainId = "bitcoin"
-        )
+        val trackedAsset = utxoAliasAsset("durable-alias-asset")
 
         assertThat(repository.refresh(trackedAsset, forceRefresh = true).getOrThrow())
             .isEqualTo(1)
@@ -2929,8 +2923,8 @@ class OnChainTransactionRepositoryImplTest {
         assertThat(repository.refresh(trackedAsset, forceRefresh = true).getOrThrow())
             .isEqualTo(0)
         val strengthenedExternalId = checkNotNull(storedByExternalId.values.single().externalId)
-        assertThat(strengthenedExternalId).contains(transactionId)
-        assertThat(strengthenedExternalId).contains(witnessHash)
+        assertThat(strengthenedExternalId).contains(checkNotNull(enriched.txid))
+        assertThat(strengthenedExternalId).contains(enriched.hash)
 
         assertThat(repository.refresh(trackedAsset, forceRefresh = true).getOrThrow())
             .isEqualTo(0)
@@ -2942,30 +2936,14 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `UTXO shared alias cannot replace one durable canonical txid with another`() = runTest {
-        val witnessHash = "cross-refresh-shared-witness"
-        val firstCanonical = "first-canonical-txid"
-        val conflictingCanonical = "second-canonical-txid"
-        val first = utxoTransaction(hash = witnessHash, trackedAddress = "wallet")
-            .copy(txid = firstCanonical)
-        val conflicting = first.copy(txid = conflictingCanonical)
-        val api = mockk<TatumApi> {
-            coEvery {
-                getBitcoinTransactions("wallet", pageSize = 20, offset = 0)
-            } returnsMany listOf(listOf(first), listOf(conflicting))
-        }
         val storedByExternalId = linkedMapOf<String, Transaction>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val repository = repository(
-            api = api,
+            api = sequentialUtxoAliasApi(utxoAliasTransactions("crossRefreshConflict")),
             transactionRepository = statefulTransactionRepository(storedByExternalId),
             cacheWrites = cacheWrites
         )
-        val trackedAsset = asset(
-            id = "cross-refresh-alias-asset",
-            currency = "BTC",
-            address = "wallet",
-            chainId = "bitcoin"
-        )
+        val trackedAsset = utxoAliasAsset("cross-refresh-alias-asset")
         assertThat(repository.refresh(trackedAsset, forceRefresh = true).getOrThrow())
             .isEqualTo(1)
         val durableRow = storedByExternalId.values.single()
@@ -2981,10 +2959,8 @@ class OnChainTransactionRepositoryImplTest {
 
     @Test
     fun `UTXO page overlap collapses a weak hash into its enriched txid`() = runTest {
-        val witnessHash = "overlap-witness-hash"
-        val transactionId = "overlap-canonical-txid"
-        val weak = utxoTransaction(hash = witnessHash, trackedAddress = "wallet")
-        val enriched = weak.copy(txid = transactionId)
+        val (weak, enriched) = utxoAliasTransactions("pageOverlap")
+        val transactionId = checkNotNull(enriched.txid)
         val firstPage = (0 until 19).map { index ->
             utxoTransaction(hash = "unrelated-$index", trackedAddress = "wallet")
         } + weak
@@ -3005,12 +2981,7 @@ class OnChainTransactionRepositoryImplTest {
             api = api,
             transactionRepository = transactionRepository(inserted)
         ).refresh(
-            asset = asset(
-                id = "page-overlap-asset",
-                currency = "BTC",
-                address = "wallet",
-                chainId = "bitcoin"
-            ),
+            asset = utxoAliasAsset("page-overlap-asset"),
             limit = 20,
             forceRefresh = true
         )
@@ -3020,22 +2991,19 @@ class OnChainTransactionRepositoryImplTest {
         val enrichedRow = inserted.single {
             it.externalId?.contains(transactionId) == true
         }
-        assertThat(enrichedRow.externalId).contains(witnessHash)
+        assertThat(enrichedRow.externalId).contains(enriched.hash)
         assertThat(requestedOffsets).containsExactly(0, 20).inOrder()
     }
 
     @Test
     fun `fresh UTXO batch with two canonical txids sharing one alias fails before writes`() = runTest {
-        val sharedWitnessHash = "shared-witness-hash"
-        val first = utxoTransaction(hash = sharedWitnessHash, trackedAddress = "wallet")
-            .copy(txid = "canonical-txid-a")
-        val second = first.copy(txid = "canonical-txid-b")
+        val transactions = utxoAliasTransactions("freshCollision")
         val inserted = mutableListOf<Transaction>()
         val cacheWrites = mutableListOf<Pair<String, String>>()
         val api = pagedUtxoApi(
             requestedOffsets = mutableListOf(),
             pageForOffset = { offset ->
-                if (offset == 0) listOf(first, second) else emptyList()
+                if (offset == 0) transactions else emptyList()
             }
         )
 
@@ -3044,12 +3012,7 @@ class OnChainTransactionRepositoryImplTest {
             transactionRepository = transactionRepository(inserted),
             cacheWrites = cacheWrites
         ).refresh(
-            asset = asset(
-                id = "shared-alias-asset",
-                currency = "BTC",
-                address = "wallet",
-                chainId = "bitcoin"
-            ),
+            asset = utxoAliasAsset("shared-alias-asset"),
             limit = 20,
             forceRefresh = true
         )
@@ -3059,6 +3022,21 @@ class OnChainTransactionRepositoryImplTest {
         assertThat(inserted).isEmpty()
         assertThat(cacheWrites).isEmpty()
     }
+
+    private fun utxoAliasTransactions(scenario: String): List<TatumUTXOTransaction> {
+        val relative = Path.of("shared-test-fixtures/onchain/utxo-aliases.json")
+        val file = listOf(relative, Path.of("..").resolve(relative), Path.of("../..").resolve(relative))
+            .firstOrNull { Files.isRegularFile(it) } ?: error("Missing fixture: $relative")
+        val input = Json.parseToJsonElement(file.toFile().readText()).jsonObject.getValue(scenario).jsonObject
+        val weak = utxoTransaction(hash = input.getValue("hash").jsonPrimitive.content, trackedAddress = "wallet")
+        return input.getValue("txids").jsonArray.map { weak.copy(txid = it.jsonPrimitive.contentOrNull) }
+    }
+
+    private fun sequentialUtxoAliasApi(responses: List<TatumUTXOTransaction>) = mockk<TatumApi> {
+        coEvery { getBitcoinTransactions("wallet", pageSize = 20, offset = 0) } returnsMany responses.map { listOf(it) }
+    }
+
+    private fun utxoAliasAsset(id: String) = asset(currency = "BTC", chainId = "bitcoin", id = id, address = "wallet")
 
     @Test
     fun `blank UTXO provider hashes fail before writes`() = runTest {

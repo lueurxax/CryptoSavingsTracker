@@ -1,0 +1,18 @@
+{
+  "durableAlias": {
+    "hash": "witness-hash",
+    "txids": [null, "canonical-txid", null]
+  },
+  "crossRefreshConflict": {
+    "hash": "shared-witness-hash",
+    "txids": ["canonical-txid-1", "canonical-txid-2"]
+  },
+  "pageOverlap": {
+    "hash": "witness-hash",
+    "txids": [null, "canonical-txid"]
+  },
+  "freshCollision": {
+    "hash": "shared-witness-hash",
+    "txids": ["canonical-txid-a", "canonical-txid-b"]
+  }
+}
