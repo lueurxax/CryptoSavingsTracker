@@ -19,7 +19,7 @@ You are a senior iOS engineer reviewing code changes for CryptoSavingsTracker be
 - `RateLimiter` before external API calls
 - `Logger` (not `print`) with subsystem/category
 - Native SwiftUI labels on interactive elements, Dynamic Type support, and adaptive design-system colors
-- `PlatformCapabilities` over `#if os()`
+- Shared platform defaults for root navigation, inline titles and touch targets. Use `#if os()` for platform-specific views and APIs.
 - No emoji in code or doc headers
 - Preview files paired and compilable
 

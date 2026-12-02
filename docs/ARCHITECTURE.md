@@ -42,36 +42,20 @@ Current persistence migration note:
 
 ### Platform Abstraction Strategy
 
-The app uses **conditional platform abstraction** with a hybrid approach:
-
-```swift
-// Primary abstraction through ContentView platform switching
-struct ContentView: View {
-    @Environment(\.platformCapabilities) private var platform
-    
-    var body: some View {
-        Group {
-            switch platform.navigationStyle {
-            case .stack: iOSContentView()
-            case .splitView: macOSContentView()
-            case .tabs: // Future implementation
-            }
-        }
-    }
-}
-```
+`ContentView` reads the navigation preference from the SwiftUI environment. Both `.stack` and `.tabs` select `IOSContentView`. The `.splitView` branch selects `MacOSContentView` on macOS and `IOSContentView` on the other Apple platforms. [ContentView.swift](../ios/CryptoSavingsTracker/Views/ContentView.swift)
 
 ### Platform Capabilities System
 
-Location: `/CryptoSavingsTracker/Utilities/PlatformCapabilities.swift`
+`PlatformCapabilities` provides the default navigation preference, inline title policy and minimum touch target. [PlatformCapabilities.swift](../ios/CryptoSavingsTracker/Utilities/PlatformCapabilities.swift)
 
-```swift
-enum NavigationStylePreference {
-    case stack     // iOS compact
-    case splitView // macOS, iPad
-    case tabs      // Future: tvOS, watchOS
-}
-```
+| Platform | Default preference | Root view | Minimum target |
+|---|---|---|---|
+| iPhone | `.stack` | `IOSContentView` | 44 × 44 pt |
+| iPad | `.splitView` | `IOSContentView` | 44 × 44 pt |
+| macOS | `.splitView` | `MacOSContentView` | 32 × 32 pt |
+| visionOS | `.splitView` | `IOSContentView` | 48 × 48 pt |
+
+`InlineNavBarModifier` applies the inline title to goal details on iPhone and iPad. macOS and visionOS use their default title presentation. `.platformTouchTarget()` applies the minimum width and height to the controls that use it.
 
 ---
 
@@ -136,7 +120,7 @@ When you need to modify goal display logic:
 | ✅ **Unified (Phase 1)** | Goal row display logic | `UnifiedGoalRowView` with `GoalRowViewModel` |
 | ✅ **Unified** | Progress calculation | Uses GoalCalculationService |
 | ✅ **Unified** | Emoji/description data | Shared Goal model properties |
-| ✅ **Enhanced (Phase 2)** | Platform abstraction | Enhanced `PlatformCapabilities` with modal styles, haptics, window management |
+| ✅ **Shared** | Platform capabilities | Root navigation preference, inline title policy and minimum touch targets |
 | ✅ **Remediated (Phase 4)** | Goal Detail Summary | `AdaptiveSummaryRow` with multiline 320pt fallback |
 
 ---
@@ -350,7 +334,7 @@ Goal Model ←── AssetAllocation ──→ Asset Model
 1. **`GoalCalculationService`** → `AssetAllocation` (to determine how much of an asset contributes to a goal).
 2. **All goal displays** → `GoalCalculationService` (for currency conversion and progress calculation).
 3. **`AllocationService`** → `Asset`, `Goal`, `AssetAllocation` (to manage relationships).
-4. **Platform views** → `PlatformCapabilities` (abstraction).
+4. **Root navigation, goal-detail titles and touch targets** → `PlatformCapabilities`.
 
 ---
 
@@ -475,7 +459,7 @@ The application correctly implements several key architectural patterns:
 2.  **Testability:** The use of protocols for services (`BalanceServiceProtocol`, etc.) and the DI container are excellent architectural choices that make the codebase highly testable. Mocking dependencies for unit tests is straightforward.
 3.  **Scalability:** The current architecture can easily accommodate new features. The recent addition of the `AssetAllocation` model and `AllocationService` was integrated without requiring a fundamental redesign, proving the architecture's flexibility.
 4.  **Modern Technology Stack:** The use of SwiftUI, SwiftData, and modern concurrency (`async/await`) makes the app performant and future-proof.
-5.  **Platform Abstraction:** The `PlatformCapabilities` system provides a solid foundation for managing platform-specific UI and logic, reducing the need for `#if os()` directives in the view layer.
+5.  **Platform Capabilities.** Shared views use the platform defaults for root navigation, goal-detail titles and touch targets.
 
 ---
 

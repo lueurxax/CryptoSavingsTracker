@@ -95,11 +95,9 @@ SwiftUI View
 
 ### Platform abstraction
 
-`PlatformCapabilities` (env value) drives navigation style:
-- iOS compact → `NavigationStack` (`.stack`)
-- macOS / iPad → `NavigationSplitView` (`.splitView`)
+`ContentView` reads `PlatformCapabilities.navigationStyle` from the environment. The `.stack` and `.tabs` preferences open `IOSContentView`. The `.splitView` preference opens `MacOSContentView` on macOS and `IOSContentView` elsewhere. iPhone defaults to `.stack`, while iPad, macOS and visionOS default to `.splitView`.
 
-`ContentView` switches between `iOSContentView` and `macOSContentView` based on this value. Avoid `#if os()` guards elsewhere; prefer capability checks.
+`InlineNavBarModifier` applies inline goal-detail titles on iPhone and iPad. `.platformTouchTarget()` sets the minimum target to 44 × 44 pt on iPhone and iPad, 32 × 32 pt on macOS and 48 × 48 pt on visionOS.
 
 ### Dependency injection
 
@@ -172,7 +170,7 @@ Visual capture snapshots live in `docs/screenshots/` and `artifacts/visual-syste
 - **Accessibility** — label interactive elements with native SwiftUI semantics, support Dynamic Type, and use adaptive design-system colors
 - **Logging** — use `Logger` (not `print`); include subsystem/category
 - **Preview files** — each view has a paired `*Preview.swift` file; keep them compilable
-- **Platform guards** — prefer `PlatformCapabilities` over `#if os()`; use `#if` only when unavoidable (e.g., AppKit APIs)
+- **Platform guards** — reuse the shared platform defaults for root navigation, inline titles and touch targets. Use `#if os()` for platform-specific views and APIs.
 
 ### Documentation style
 

@@ -110,6 +110,8 @@ class GoalRowViewModel: ObservableObject {
 
 ### Phase 2: Complete Platform Abstraction
 
+This section records the earlier design. The modal, haptic and window wrappers listed in the Phase 2 checklist have since been removed. The current platform architecture covers root navigation, inline titles and touch targets. [Platform architecture](ARCHITECTURE.md#platform-architecture)
+
 #### 2.1 Enhanced PlatformCapabilities
 
 **Goal**: Remove all `#if os()` conditionals from views.
@@ -319,7 +321,7 @@ If issues arise:
 - [x] Add comprehensive unit tests - Components compile and work correctly
 - [x] Test on both iOS and macOS - Platform-specific factory methods working
 
-#### Phase 2: Platform Abstraction ✅ COMPLETED
+#### Phase 2: Platform Abstraction (historical)
 - [x] Enhance `PlatformCapabilities.swift` - Added modal styles, haptic abstraction, window management
 - [x] Create platform providers - `HapticStyle`, `ModalPresentationStyle`, `WindowCapabilities`
 - [x] Create platform-abstracted extensions - `platformModal()`, `platformHaptic()` methods
