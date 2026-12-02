@@ -6,7 +6,6 @@ import com.xax.CryptoSavingsTracker.domain.model.AllocationHistory
 import com.xax.CryptoSavingsTracker.domain.model.Asset
 import com.xax.CryptoSavingsTracker.domain.model.ExecutionAssetRate
 import com.xax.CryptoSavingsTracker.domain.model.ExecutionRecord
-import com.xax.CryptoSavingsTracker.domain.model.ExecutionSnapshot
 import com.xax.CryptoSavingsTracker.domain.model.ExecutionStatus
 import com.xax.CryptoSavingsTracker.domain.model.Transaction
 import com.xax.CryptoSavingsTracker.domain.model.TransactionSource
@@ -71,20 +70,7 @@ class ExecutionAttributionRecoveryPolicyTest {
             createdAtMillis = startedAt,
             updatedAtMillis = startedAt
         )
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = record.id,
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = record.id, startedAt = startedAt)
         val allocation = Allocation(
             id = "allocation-1",
             assetId = "asset-1",

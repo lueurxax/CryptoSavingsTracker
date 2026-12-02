@@ -47,20 +47,7 @@ class GetExecutionSessionUseCaseTest {
         val executionRates = mockk<ExecutionAssetRateRepository>()
         val legacyRateSnapshotBackfill = mockk<LegacyExecutionRateSnapshotBackfill>()
         val startedAt = 1_000L
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = "record-1",
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = "record-1", startedAt = startedAt)
 
         coEvery { snapshots.getByRecordId("record-1") } returns flowOf(listOf(snapshot))
         coEvery { transactions.getAllTransactions() } returns flowOf(
@@ -168,20 +155,7 @@ class GetExecutionSessionUseCaseTest {
             updatedAtMillis = startedAt + 1,
             legacyRateSnapshotPending = true
         )
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = record.id,
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = record.id, startedAt = startedAt)
         val history = AllocationHistory(
             id = "allocation-1",
             assetId = "btc-asset",
@@ -265,20 +239,7 @@ class GetExecutionSessionUseCaseTest {
 
         coEvery { snapshots.getByRecordId("record-1") } returns flowOf(
             listOf(
-                ExecutionSnapshot(
-                    id = "snapshot-1",
-                    executionRecordId = "record-1",
-                    goalId = "goal-1",
-                    goalName = "USD goal",
-                    currency = "USD",
-                    targetAmount = 100.0,
-                    currentTotalAtStart = 0.0,
-                    requiredAmount = 100.0,
-                    isProtected = false,
-                    isSkipped = false,
-                    customAmount = null,
-                    createdAtMillis = startedAt
-                )
+                executionSnapshotFixture(executionRecordId = "record-1", startedAt = startedAt)
             )
         )
         coEvery { transactions.getAllTransactions() } returns flowOf(
@@ -355,20 +316,7 @@ class GetExecutionSessionUseCaseTest {
         val allocations = mockk<AllocationRepository>()
         val allocationHistory = mockk<AllocationHistoryRepository>()
         val executionRates = mockk<ExecutionAssetRateRepository>()
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = "record-1",
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = "record-1", startedAt = startedAt)
         val history = AllocationHistory(
             id = "allocation-1",
             assetId = "btc-asset",
@@ -432,20 +380,7 @@ class GetExecutionSessionUseCaseTest {
         val allocations = mockk<AllocationRepository>()
         val allocationHistory = mockk<AllocationHistoryRepository>()
         val executionRates = mockk<ExecutionAssetRateRepository>()
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = "record-1",
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = "record-1", startedAt = startedAt)
         val allocation = Allocation(
             id = "allocation-1",
             assetId = "btc-asset",
@@ -495,20 +430,7 @@ class GetExecutionSessionUseCaseTest {
         val allocations = mockk<AllocationRepository>()
         val allocationHistory = mockk<AllocationHistoryRepository>()
         val executionRates = mockk<ExecutionAssetRateRepository>()
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = "record-1",
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = "record-1", startedAt = startedAt)
         val snapshotAllocation = Allocation(
             id = "allocation-1",
             assetId = "shared-asset",

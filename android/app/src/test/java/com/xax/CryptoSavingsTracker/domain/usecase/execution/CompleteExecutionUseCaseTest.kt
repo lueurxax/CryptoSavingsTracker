@@ -57,20 +57,7 @@ class CompleteExecutionUseCaseTest {
             updatedAtMillis = startedAt,
             legacyRateSnapshotPending = false
         )
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = record.id,
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = record.id, startedAt = startedAt)
 
         coEvery { records.getRecordById(record.id) } returns record
         every { snapshots.getByRecordId(record.id) } returns flowOf(listOf(snapshot))
@@ -489,20 +476,7 @@ class CompleteExecutionUseCaseTest {
             createdAtMillis = startedAt,
             updatedAtMillis = startedAt
         )
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = record.id,
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = record.id, startedAt = startedAt)
         val allocation = Allocation(
             id = "allocation-1",
             assetId = "btc-asset",
@@ -573,20 +547,7 @@ class CompleteExecutionUseCaseTest {
             createdAtMillis = startedAt,
             updatedAtMillis = startedAt
         )
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = record.id,
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = record.id, startedAt = startedAt)
         val snapshotAllocation = Allocation(
             id = "allocation-1",
             assetId = "shared-asset",
@@ -680,20 +641,7 @@ class CompleteExecutionUseCaseTest {
             createdAtMillis = startedAt,
             updatedAtMillis = startedAt
         )
-        val snapshot = ExecutionSnapshot(
-            id = "snapshot-1",
-            executionRecordId = record.id,
-            goalId = "goal-1",
-            goalName = "USD goal",
-            currency = "USD",
-            targetAmount = 100.0,
-            currentTotalAtStart = 0.0,
-            requiredAmount = 100.0,
-            isProtected = false,
-            isSkipped = false,
-            customAmount = null,
-            createdAtMillis = startedAt
-        )
+        val snapshot = executionSnapshotFixture(executionRecordId = record.id, startedAt = startedAt)
         val history = AllocationHistory(
             id = "allocation-1",
             assetId = "btc-asset",
