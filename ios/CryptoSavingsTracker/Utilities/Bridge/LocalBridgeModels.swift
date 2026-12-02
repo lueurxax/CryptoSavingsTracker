@@ -1129,83 +1129,16 @@ struct SnapshotEnvelope: Codable, Equatable, Sendable {
     }
 
     func normalizedForCanonicalEncoding() -> SnapshotEnvelope {
-        SnapshotEnvelope(
-            manifest: manifest,
-            goals: goals.sorted { $0.id.uuidString < $1.id.uuidString },
-            assets: assets.sorted {
-                if $0.currency.uppercased() != $1.currency.uppercased() {
-                    return $0.currency.uppercased() < $1.currency.uppercased()
-                }
-                if ($0.chainId ?? "").lowercased() != ($1.chainId ?? "").lowercased() {
-                    return ($0.chainId ?? "").lowercased() < ($1.chainId ?? "").lowercased()
-                }
-                if ($0.address ?? "").lowercased() != ($1.address ?? "").lowercased() {
-                    return ($0.address ?? "").lowercased() < ($1.address ?? "").lowercased()
-                }
-                return $0.id.uuidString < $1.id.uuidString
-            },
-            transactions: transactions.sorted {
-                let lhsAsset = $0.assetId?.uuidString ?? ""
-                let rhsAsset = $1.assetId?.uuidString ?? ""
-                if lhsAsset != rhsAsset { return lhsAsset < rhsAsset }
-                if $0.date != $1.date { return $0.date < $1.date }
-                if $0.amount != $1.amount { return $0.amount < $1.amount }
-                if $0.sourceRawValue != $1.sourceRawValue { return $0.sourceRawValue < $1.sourceRawValue }
-                if ($0.externalId ?? "") != ($1.externalId ?? "") { return ($0.externalId ?? "") < ($1.externalId ?? "") }
-                return $0.id.uuidString < $1.id.uuidString
-            },
-            assetAllocations: assetAllocations.sorted {
-                let lhsGoal = $0.goalId?.uuidString ?? ""
-                let rhsGoal = $1.goalId?.uuidString ?? ""
-                if lhsGoal != rhsGoal { return lhsGoal < rhsGoal }
-                let lhsAsset = $0.assetId?.uuidString ?? ""
-                let rhsAsset = $1.assetId?.uuidString ?? ""
-                if lhsAsset != rhsAsset { return lhsAsset < rhsAsset }
-                return $0.id.uuidString < $1.id.uuidString
-            },
-            allocationHistories: allocationHistories.sorted {
-                if $0.timestamp != $1.timestamp { return $0.timestamp < $1.timestamp }
-                let lhsAsset = $0.assetId?.uuidString ?? ""
-                let rhsAsset = $1.assetId?.uuidString ?? ""
-                if lhsAsset != rhsAsset { return lhsAsset < rhsAsset }
-                let lhsGoal = $0.goalId?.uuidString ?? ""
-                let rhsGoal = $1.goalId?.uuidString ?? ""
-                if lhsGoal != rhsGoal { return lhsGoal < rhsGoal }
-                if $0.createdAt != $1.createdAt { return $0.createdAt < $1.createdAt }
-                return $0.id.uuidString < $1.id.uuidString
-            },
-            monthlyPlans: monthlyPlans.sorted {
-                if $0.monthLabel != $1.monthLabel { return $0.monthLabel < $1.monthLabel }
-                let lhsGoal = $0.goalId.uuidString
-                let rhsGoal = $1.goalId.uuidString
-                if lhsGoal != rhsGoal { return lhsGoal < rhsGoal }
-                return $0.id.uuidString < $1.id.uuidString
-            },
-            monthlyExecutionRecords: monthlyExecutionRecords.sorted {
-                if $0.monthLabel != $1.monthLabel { return $0.monthLabel < $1.monthLabel }
-                return $0.id.uuidString < $1.id.uuidString
-            },
-            completedExecutions: completedExecutions.sorted {
-                if $0.monthLabel != $1.monthLabel { return $0.monthLabel < $1.monthLabel }
-                return $0.id.uuidString < $1.id.uuidString
-            },
-            executionSnapshots: executionSnapshots.sorted {
-                if $0.capturedAt != $1.capturedAt { return $0.capturedAt < $1.capturedAt }
-                return $0.id.uuidString < $1.id.uuidString
-            },
-            completionEvents: completionEvents.sorted {
-                if $0.monthLabel != $1.monthLabel { return $0.monthLabel < $1.monthLabel }
-                if $0.sequence != $1.sequence { return $0.sequence < $1.sequence }
-                return $0.eventId.uuidString < $1.eventId.uuidString
-            }
-        )
+        sortedEnvelope(manifest: manifest)
     }
 
     func normalizedForFingerprinting() -> SnapshotEnvelope {
+        sortedEnvelope(manifest: manifest.normalizedForDatasetFingerprinting().withBaseDatasetFingerprint(""))
+    }
+
+    private func sortedEnvelope(manifest: SnapshotManifest) -> SnapshotEnvelope {
         SnapshotEnvelope(
-            manifest: manifest
-                .normalizedForDatasetFingerprinting()
-                .withBaseDatasetFingerprint(""),
+            manifest: manifest,
             goals: goals.sorted { $0.id.uuidString < $1.id.uuidString },
             assets: assets.sorted {
                 if $0.currency.uppercased() != $1.currency.uppercased() {
