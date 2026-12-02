@@ -224,43 +224,9 @@ fun LocalDate.plusFrequency(frequency: ReminderFrequency): LocalDate = when (fre
 
 ### 🟠 iOS Parity Gaps (Missing Features)
 
-#### Gap 1: AutomationScheduler (HIGH PRIORITY)
+#### Android month transitions
 
-**iOS Has**: `AutomationScheduler.swift` for auto-start/auto-complete monthly executions
-- Auto-start tracking on 1st of month
-- Auto-complete on last day of month
-- Configurable grace period (`0`/no undo, 24h, 48h, or 168h)
-- Background task scheduling
-
-**Android Missing**: No equivalent background automation
-
-**Fix Required**:
-```kotlin
-// New files needed:
-// 1. domain/usecase/automation/AutomationScheduler.kt
-// 2. work/MonthlyExecutionWorker.kt (WorkManager)
-// 3. Models: AutomationSettings.kt
-
-class MonthlyExecutionWorker(
-    context: Context,
-    params: WorkerParameters,
-    private val startExecutionUseCase: StartExecutionUseCase,
-    private val completeExecutionUseCase: CompleteExecutionUseCase
-) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val dayOfMonth = LocalDate.now().dayOfMonth
-        val settings = // load from DataStore
-
-        if (dayOfMonth == 1 && settings.autoStartEnabled) {
-            startExecutionUseCase()
-        }
-        if (dayOfMonth == LocalDate.now().lengthOfMonth() && settings.autoCompleteEnabled) {
-            // complete if grace period allows
-        }
-        return Result.success()
-    }
-}
-```
+Android starts, closes and undoes month tracking from Planning and Execution. After an upgrade, the app cancels persisted work for the three retired automation classes by work ID. Goal reminders continue to use WorkManager. [Planning and Execution](MONTHLY_PLANNING.md#high-level-architecture)
 
 ---
 
@@ -364,8 +330,7 @@ Compare the Android portfolio balance trend in Vico and the goal dashboard forec
 
 **Phase 2 - High Priority Gaps (Days 2-4)**
 1. Add `MonthlyPlanningSettings` model + DataStore persistence
-2. Implement `AutomationScheduler` with WorkManager
-3. Add settings UI for payment day, notifications, automation
+2. Verify settings UI for payment day and notifications
 
 **Phase 3 - Medium Priority Gaps (Days 5-7)**
 1. Verify the inline flex adjustment on both planning screens
