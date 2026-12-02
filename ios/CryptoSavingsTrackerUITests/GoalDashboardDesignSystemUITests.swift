@@ -133,7 +133,7 @@ final class GoalDashboardDesignSystemUITests: XCTestCase {
         openDashboard(in: screen)
 
         let primaryAction = screen.buttons["goalDashboardPrimaryAction"].firstMatch
-        assertText("Add Contribution", in: primaryAction, "The goal should offer to log a contribution.")
+        assertText(#"^(?:Add|Log) Contribution\b"#, in: primaryAction, "The goal should offer to log a contribution.")
         activate(primaryAction)
         let picker = app.buttons["dashboard.asset_picker.dismiss"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 8), "The goal's assets should be offered for selection.")

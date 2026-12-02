@@ -295,7 +295,7 @@ struct GoalDashboardSceneAssembler {
         dashboardViewModel: DashboardViewModel,
         freshness: DataFreshnessState
     ) -> ContributionActivitySlice {
-        if dashboardViewModel.isLoadingHeatmap {
+        if dashboardViewModel.isLoadingActivity {
             return ContributionActivitySlice(
                 moduleState: .loading,
                 monthContributionSum: 0,

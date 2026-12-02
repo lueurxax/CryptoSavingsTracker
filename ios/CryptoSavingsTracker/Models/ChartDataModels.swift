@@ -31,31 +31,6 @@ struct AssetComposition: Identifiable {
     let color: Color
 }
 
-// MARK: - Progress Data
-struct ProgressData {
-    let current: Double
-    let target: Double
-    let percentage: Double
-    let daysRemaining: Int
-    let averageDailyRequired: Double
-    let projectedCompletion: Date?
-    
-    var progressColor: Color {
-        switch percentage {
-        case 0..<0.25:
-            return .red
-        case 0.25..<0.5:
-            return .orange
-        case 0.5..<0.75:
-            return .yellow
-        case 0.75..<1.0:
-            return .green
-        default:
-            return .blue
-        }
-    }
-}
-
 // MARK: - Forecast Data
 struct ForecastPoint: Identifiable {
     let id = UUID()
@@ -63,46 +38,6 @@ struct ForecastPoint: Identifiable {
     let optimistic: Double
     let realistic: Double
     let pessimistic: Double
-}
-
-// MARK: - Heatmap Data
-struct HeatmapDay: Identifiable {
-    let id = UUID()
-    let date: Date
-    let value: Double
-    let intensity: Double // 0.0 to 1.0
-    let transactionCount: Int // Number of transactions on this day
-    
-    var displayValue: String { "\(transactionCount) txns" }
-    var accessibilityLabel: String {
-        "\(date.formatted(.dateTime.month().day())): \(transactionCount) transactions, \(String(format: "%.1f", value)) volume"
-    }
-    
-    var color: Color {
-        if transactionCount == 0 {
-            return Color.gray.opacity(0.1)
-        }
-        
-        // Use color based on transaction count with intensity scaling
-        let baseColor: Color
-        switch transactionCount {
-        case 1:
-            baseColor = .blue
-        case 2:
-            baseColor = .green
-        case 3:
-            baseColor = .orange
-        case 4:
-            baseColor = .purple
-        case 5...9:
-            baseColor = .red
-        default: // 10+
-            baseColor = .yellow
-        }
-        
-        // Scale opacity based on intensity (0.3 minimum for visibility, up to 1.0)
-        return baseColor.opacity(0.3 + (intensity * 0.7))
-    }
 }
 
 // MARK: - Dashboard Widget Types
@@ -168,30 +103,4 @@ struct DashboardWidget: Identifiable, Codable, Equatable {
     }
 
     // Manual Codable init provided above for stable encoding; synthesized decoding works.
-}
-
-// MARK: - Chart Time Range
-enum ChartTimeRange: String, CaseIterable {
-    case week = "1W"
-    case month = "1M"
-    case threeMonths = "3M"
-    case sixMonths = "6M"
-    case year = "1Y"
-    case all = "All"
-    
-    var days: Int? {
-        switch self {
-        case .week: return 7
-        case .month: return 30
-        case .threeMonths: return 90
-        case .sixMonths: return 180
-        case .year: return 365
-        case .all: return nil
-        }
-    }
-    
-    func filterDate(from endDate: Date) -> Date? {
-        guard let days = days else { return nil }
-        return Calendar.current.date(byAdding: .day, value: -days, to: endDate)
-    }
 }

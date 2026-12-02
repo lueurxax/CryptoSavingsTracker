@@ -15,24 +15,21 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
     @Published var balanceHistory: [BalanceHistoryPoint] = []
     @Published var assetComposition: [AssetComposition] = []
     @Published var forecastData: [ForecastPoint] = []
-    @Published var heatmapData: [HeatmapDay] = []
-    @Published var transactionCount: Int = 0
     @Published var recentTransactions: [Transaction] = []
     @Published var daysRemaining: Int = 0
     @Published var dailyTarget: Double = 0
-    @Published var streak: Int = 0
 
     // Loading states
     @Published var isLoading: Bool = false
     @Published var balanceHistoryState: ChartLoadingState = .idle
     @Published var assetCompositionState: ChartLoadingState = .idle
     @Published var forecastState: ChartLoadingState = .idle
-    @Published var heatmapState: ChartLoadingState = .idle
+    @Published var activityState: ChartLoadingState = .idle
     @Published var viewState: ViewState = .idle
     var lastSuccessfulLoad: Date?
 
     var firstChartError: ChartErrorState? {
-        for state in [balanceHistoryState, assetCompositionState, forecastState, heatmapState] {
+        for state in [balanceHistoryState, assetCompositionState, forecastState, activityState] {
             if case .error(let chartError) = state {
                 return chartError
             }
@@ -40,11 +37,8 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
         return nil
     }
     
-    // Computed loading states for backward compatibility
-    var isLoadingBalanceHistory: Bool { balanceHistoryState.isLoading }
-    var isLoadingAssetComposition: Bool { assetCompositionState.isLoading }
     var isLoadingForecast: Bool { forecastState.isLoading }
-    var isLoadingHeatmap: Bool { heatmapState.isLoading }
+    var isLoadingActivity: Bool { activityState.isLoading }
     
     private let exchangeRateService: ExchangeRateServiceProtocol
     private let balanceService: BalanceServiceProtocol
@@ -89,7 +83,7 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
         viewState = .loading
         balanceHistoryState = .loading
         assetCompositionState = .loading
-        heatmapState = .loading
+        activityState = .loading
         
         await withTaskGroup(of: Void.self) { group in
             group.addTask { 
@@ -99,7 +93,7 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
                 await self.loadAssetComposition(for: goal)
             }
             group.addTask { 
-                await self.loadTransactionData(for: goal, modelContext: modelContext)
+                await self.loadRecentTransactions(for: goal)
             }
             group.addTask { await self.calculateMetrics(for: goal) }
         }
@@ -284,57 +278,15 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
             assetCompositionState = .loaded
     }
     
-    private func loadTransactionData(for goal: Goal, modelContext: ModelContext) async {
-        var totalTransactions = 0
-        var activityData: [HeatmapDay] = []
-        
-        // Collect all transactions from all assets
-        let allTransactions = goal.allocatedAssets.flatMap { $0.transactions ?? [] }
-        totalTransactions = allTransactions.count
-        // Recent transactions (latest 5)
-        let recent = allTransactions
+    private func loadRecentTransactions(for goal: Goal) {
+        let recent = goal.allocatedAssets
+            .flatMap { $0.transactions ?? [] }
             .sorted { $0.date > $1.date }
             .prefix(5)
         recentTransactions = Array(recent)
-        
-        // Generate heatmap data for the last year
-        let calendar = Calendar.current
-        let endDate = Date()
-        let startDate = calendar.date(byAdding: .year, value: -1, to: endDate) ?? endDate
-        
-        var currentDate = startDate
-        while currentDate <= endDate {
-            let dayTransactions = allTransactions.filter { 
-                calendar.isDate($0.date, inSameDayAs: currentDate) 
-            }
-            
-            let dayValue = dayTransactions.reduce(0) { $0 + abs($1.amount) }
-            let transactionCount = dayTransactions.count
-            
-            // Calculate intensity based on both transaction count and value
-            // Use transaction count as primary factor, value as secondary
-            let countIntensity = min(Double(transactionCount) / 5.0, 1.0) // Scale to 5 transactions = 100% intensity
-            let valueIntensity = min(dayValue / 1000.0, 1.0) // Scale to 1000 value = 100% intensity
-            let combinedIntensity = max(countIntensity, valueIntensity * 0.5) // Favor count over value
-            
-            activityData.append(HeatmapDay(
-                date: currentDate,
-                value: dayValue,
-                intensity: combinedIntensity,
-                transactionCount: transactionCount
-            ))
-            
-            currentDate = calendar.date(byAdding: .day, value: 1, to: currentDate) ?? endDate
-        }
-        
-        transactionCount = totalTransactions
-        heatmapData = activityData
-        
-            // Calculate streak
-            calculateStreak(from: activityData)
-            heatmapState = .loaded
+        activityState = .loaded
     }
-    
+
     private func calculateMetrics(for goal: Goal) async {
         let calendar = Calendar.current
         let now = Date()
@@ -403,27 +355,6 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
         return days > 0 ? (last - first) / days : 0
     }
     
-    private func calculateStreak(from heatmapData: [HeatmapDay]) {
-        let activeDays = heatmapData
-            .filter { $0.value > 0 }
-            .sorted { $0.date > $1.date } // Most recent first
-        
-        var currentStreak = 0
-        let calendar = Calendar.current
-        var expectedDate = Date()
-        
-        for day in activeDays {
-            if calendar.isDate(day.date, inSameDayAs: expectedDate) {
-                currentStreak += 1
-                expectedDate = calendar.date(byAdding: .day, value: -1, to: expectedDate) ?? expectedDate
-            } else {
-                break
-            }
-        }
-        
-        streak = currentStreak
-    }
-    
     private func getAssetValueInGoalCurrency(asset: Asset, goalCurrency: String) async -> Double {
         let assetBalance = await AssetViewModel.getCurrentAmount(for: asset)
         
@@ -444,26 +375,5 @@ class DashboardViewModel: ObservableObject, ErrorAwareViewModel {
             )
             return 0
         }
-    }
-    
-    // MARK: - Retry Methods
-    func retryBalanceHistory(for goal: Goal, modelContext: ModelContext) async {
-        balanceHistoryState = .loading
-        await loadBalanceHistory(for: goal, modelContext: modelContext)
-    }
-    
-    func retryAssetComposition(for goal: Goal) async {
-        assetCompositionState = .loading
-        await loadAssetComposition(for: goal)
-    }
-    
-    func retryHeatmapData(for goal: Goal, modelContext: ModelContext) async {
-        heatmapState = .loading
-        await loadTransactionData(for: goal, modelContext: modelContext)
-    }
-    
-    func retryForecastData(for goal: Goal) async {
-        forecastState = .loading
-        await generateForecastData(for: goal)
     }
 }
