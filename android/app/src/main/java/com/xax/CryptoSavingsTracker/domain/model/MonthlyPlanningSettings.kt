@@ -84,27 +84,7 @@ class MonthlyPlanningSettings @Inject constructor(
             notifyChange()
         }
 
-    // MARK: - Automation Settings
-
-    /**
-     * Automatically start tracking on the 1st of each month
-     */
-    var autoStartEnabled: Boolean
-        get() = prefs.getBoolean(Keys.AUTO_START_ENABLED, false)
-        set(value) {
-            prefs.edit().putBoolean(Keys.AUTO_START_ENABLED, value).apply()
-            notifyChange()
-        }
-
-    /**
-     * Automatically mark month complete on the last day of the month
-     */
-    var autoCompleteEnabled: Boolean
-        get() = prefs.getBoolean(Keys.AUTO_COMPLETE_ENABLED, false)
-        set(value) {
-            prefs.edit().putBoolean(Keys.AUTO_COMPLETE_ENABLED, value).apply()
-            notifyChange()
-        }
+    // MARK: - Execution Settings
 
     /**
      * Hours available for undo grace period (24, 48, 168 for 7 days, or 0 for no undo)
@@ -235,8 +215,6 @@ class MonthlyPlanningSettings @Inject constructor(
         paymentDay = 1
         notificationsEnabled = true
         notificationDays = 3
-        autoStartEnabled = false
-        autoCompleteEnabled = false
         undoGracePeriodHours = 24
         // Budget settings
         monthlyBudget = null
@@ -300,8 +278,6 @@ class MonthlyPlanningSettings @Inject constructor(
         const val PAYMENT_DAY = "MonthlyPlanning.PaymentDay"
         const val NOTIFICATIONS_ENABLED = "MonthlyPlanning.NotificationsEnabled"
         const val NOTIFICATION_DAYS = "MonthlyPlanning.NotificationDays"
-        const val AUTO_START_ENABLED = "MonthlyPlanning.AutoStartEnabled"
-        const val AUTO_COMPLETE_ENABLED = "MonthlyPlanning.AutoCompleteEnabled"
         const val UNDO_GRACE_PERIOD_HOURS = "MonthlyPlanning.UndoGracePeriodHours"
         // Budget settings
         const val MONTHLY_BUDGET = "MonthlyPlanning.FixedBudget.MonthlyBudget"
