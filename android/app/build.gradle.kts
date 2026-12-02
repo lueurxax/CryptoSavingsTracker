@@ -140,6 +140,7 @@ dependencies {
     // WorkManager (reminders)
     implementation(libs.work.runtime.ktx)
     implementation(libs.hilt.work)
+    ksp(libs.hilt.androidx.compiler)
 
     // Charts
     implementation(libs.vico.compose.m3)
