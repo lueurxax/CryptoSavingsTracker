@@ -51,25 +51,35 @@ struct PersistenceMutationServicesTests {
         let context = ModelContext(container)
         let service = GoalMutationService(modelContext: context, accessGuard: AllowAllFamilyShareAccessGuard())
         let goal = TestDataFactory.createSampleGoal(name: "Reminder Goal")
+        let weeklyTime = Date(timeIntervalSince1970: 32_400)
+        let weeklyFirstDate = Date(timeIntervalSince1970: 1_800_000_000)
         goal.reminderFrequency = ReminderFrequency.weekly.rawValue
-        goal.reminderTime = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
-        goal.firstReminderDate = Date().addingTimeInterval(3600)
+        goal.reminderTime = weeklyTime
+        goal.firstReminderDate = weeklyFirstDate
 
         try await service.createGoal(goal)
 
-        #expect(goal.reminderFrequency == ReminderFrequency.weekly.rawValue)
-        #expect(goal.reminderTime != nil)
-        #expect(goal.firstReminderDate != nil)
+        let createReader = ModelContext(container)
+        let savedGoals = try createReader.fetch(FetchDescriptor<Goal>())
+        #expect(savedGoals.count == 1)
+        let created = try #require(savedGoals.first)
+        #expect(created.reminderFrequency == ReminderFrequency.weekly.rawValue)
+        #expect(created.reminderTime == weeklyTime)
+        #expect(created.firstReminderDate == weeklyFirstDate)
 
+        let monthlyTime = Date(timeIntervalSince1970: 64_800)
+        let monthlyFirstDate = Date(timeIntervalSince1970: 1_802_592_000)
         goal.reminderFrequency = ReminderFrequency.monthly.rawValue
-        goal.reminderTime = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: Date())
-        goal.firstReminderDate = Date().addingTimeInterval(7200)
+        goal.reminderTime = monthlyTime
+        goal.firstReminderDate = monthlyFirstDate
 
         try await service.saveGoal(goal)
 
-        #expect(goal.reminderFrequency == ReminderFrequency.monthly.rawValue)
-        #expect(goal.reminderTime != nil)
-        #expect(goal.firstReminderDate != nil)
+        let updateReader = ModelContext(container)
+        let updated = try #require(updateReader.fetch(FetchDescriptor<Goal>()).first)
+        #expect(updated.reminderFrequency == ReminderFrequency.monthly.rawValue)
+        #expect(updated.reminderTime == monthlyTime)
+        #expect(updated.firstReminderDate == monthlyFirstDate)
     }
 
     @Test("GoalMutationService preserves reminder fields during restore")

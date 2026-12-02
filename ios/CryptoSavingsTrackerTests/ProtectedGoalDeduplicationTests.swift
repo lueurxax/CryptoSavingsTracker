@@ -24,7 +24,7 @@ struct ProtectedGoalDeduplicationTests {
         for _ in 1...2 {
             try await deduplicator.runFullDeduplication(in: context)
             let reader = ModelContext(container)
-            let goals = try await GoalRepository(modelContext: reader).fetchGoals()
+            let goals = try reader.fetch(GoalListQuery.activeDescriptor())
             let activeGoal = try #require(goals.first)
             #expect(goals.count == 1)
             #expect(activeGoal.id == originalID)

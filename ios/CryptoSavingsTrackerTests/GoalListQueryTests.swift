@@ -4,12 +4,11 @@ import Testing
 @testable import CryptoSavingsTracker
 
 @MainActor
-struct GoalRepositoryTests {
-    @Test("GoalRepository active list excludes every inactive lifecycle state")
-    func goalRepositoryFetchesOnlyActiveGoals() async throws {
+struct GoalListQueryTests {
+    @Test("Active goal query excludes every inactive lifecycle state")
+    func activeGoalQueryExcludesInactiveGoals() throws {
         let container = try TestContainer.create()
         let context = ModelContext(container)
-        let repository = GoalRepository(modelContext: context)
         let active = TestDataFactory.createSampleGoal(name: "Active")
         let archived = TestDataFactory.createSampleGoal(name: "Archived")
         let cancelled = TestDataFactory.createSampleGoal(name: "Cancelled")
@@ -24,7 +23,7 @@ struct GoalRepositoryTests {
         context.insert(active)
         try context.save()
 
-        let goals = try await repository.fetchGoals()
+        let goals = try context.fetch(GoalListQuery.activeDescriptor())
 
         #expect(goals.map(\.id) == [active.id])
     }
@@ -73,24 +72,5 @@ struct GoalRepositoryTests {
         )
 
         #expect(selection == nil)
-    }
-
-    @Test("GoalRepository preserves reminder settings on save")
-    func goalRepositoryPreservesReminderFieldsOnSave() async throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        let repository = GoalRepository(modelContext: context)
-        let goal = TestDataFactory.createSampleGoal(name: "Repository Save Goal")
-        goal.reminderFrequency = ReminderFrequency.weekly.rawValue
-        goal.reminderTime = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date())
-        goal.firstReminderDate = Date().addingTimeInterval(3600)
-
-        try await repository.save(goal)
-
-        let savedGoals = try context.fetch(FetchDescriptor<Goal>())
-        #expect(savedGoals.count == 1)
-        #expect(savedGoals.first?.reminderFrequency == ReminderFrequency.weekly.rawValue)
-        #expect(savedGoals.first?.reminderTime == goal.reminderTime)
-        #expect(savedGoals.first?.firstReminderDate == goal.firstReminderDate)
     }
 }
