@@ -397,7 +397,7 @@ struct LocalBridgeImportApplyServiceTests {
         #expect(try decodedFinal.computedDatasetFingerprint() == signed.editedDatasetFingerprint)
 
         guard protected else { return }
-        let legacyPackage = try makeSignedPackage(
+        let legacyPackage = try makePhase2BridgeSignedPackage(
             from: base, baseDatasetFingerprint: base.manifest.baseDatasetFingerprint,
             trustedDevice: peer, signingService: signer
         )
@@ -455,7 +455,7 @@ struct LocalBridgeImportApplyServiceTests {
         #expect(throws: LocalBridgeSnapshotExportError.self) {
             try validator.makeSignedPackage(from: incomplete, trustedDevice: peer)
         }
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: incomplete, baseDatasetFingerprint: base.manifest.baseDatasetFingerprint,
             trustedDevice: peer, signingService: signer
         )
@@ -501,7 +501,7 @@ struct LocalBridgeImportApplyServiceTests {
         let malformed = try makeSnapshot(from: base, goals: [duplicate, duplicate])
         let signing = TestBridgeSigningService()
         let peer = signing.makeTrustedDevice(displayName: "Bridge Mac")
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: malformed, baseDatasetFingerprint: base.manifest.baseDatasetFingerprint,
             trustedDevice: peer, signingService: signing,
             signatureOverride: credential == .invalidSignature ? Data("invalid".utf8).base64EncodedString() : nil
@@ -624,7 +624,7 @@ struct LocalBridgeImportApplyServiceTests {
 
         let signing = TestBridgeSigningService()
         let peer = signing.makeTrustedDevice(displayName: "Bridge Mac")
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: malformed, baseDatasetFingerprint: base.manifest.baseDatasetFingerprint,
             trustedDevice: peer, signingService: signing
         )
@@ -718,7 +718,7 @@ struct LocalBridgeImportApplyServiceTests {
 
         let baseSnapshot = try exportService.exportSnapshot(from: ModelContext(container))
         let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot)
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -784,7 +784,7 @@ struct LocalBridgeImportApplyServiceTests {
             transactions: baseSnapshot.transactions,
             allocationHistories: [editedHistory]
         )
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -922,7 +922,7 @@ struct LocalBridgeImportApplyServiceTests {
                 transactions: testCase.transactions,
                 allocationHistories: [testCase.history]
             )
-            let package = try makeSignedPackage(
+            let package = try makePhase2BridgeSignedPackage(
                 from: editedSnapshot,
                 baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
                 trustedDevice: trustedDevice,
@@ -983,7 +983,7 @@ struct LocalBridgeImportApplyServiceTests {
             )
         }
         let editedSnapshot = try replacingAssets(in: baseSnapshot, with: editedAssets)
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1053,7 +1053,7 @@ struct LocalBridgeImportApplyServiceTests {
             )
         }
         let editedSnapshot = try replacingAssets(in: baseSnapshot, with: editedAssets)
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1112,7 +1112,7 @@ struct LocalBridgeImportApplyServiceTests {
                 )
             ]
         )
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1160,7 +1160,7 @@ struct LocalBridgeImportApplyServiceTests {
 
         let baseSnapshot = try exportService.exportSnapshot(from: ModelContext(container))
         let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot)
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1200,7 +1200,7 @@ struct LocalBridgeImportApplyServiceTests {
         let exportService = LocalBridgeSnapshotExportService()
 
         let snapshot = try exportService.exportSnapshot(from: context)
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: snapshot,
             baseDatasetFingerprint: snapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1273,7 +1273,7 @@ struct LocalBridgeImportApplyServiceTests {
             executionSnapshots: baseSnapshot.executionSnapshots,
             completionEvents: baseSnapshot.completionEvents
         ).withComputedFingerprint()
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1326,7 +1326,7 @@ struct LocalBridgeImportApplyServiceTests {
             from: baseSnapshot,
             goals: baseSnapshot.goals + [insertedGoal]
         )
-        let insertedPackage = try makeSignedPackage(
+        let insertedPackage = try makePhase2BridgeSignedPackage(
             from: augmentedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1353,7 +1353,7 @@ struct LocalBridgeImportApplyServiceTests {
             from: expandedSnapshot,
             goals: omittedGoals
         )
-        let omittedPackage = try makeSignedPackage(
+        let omittedPackage = try makePhase2BridgeSignedPackage(
             from: omittedSnapshot,
             baseDatasetFingerprint: expandedSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1397,7 +1397,7 @@ struct LocalBridgeImportApplyServiceTests {
         )
 
         let baseSnapshot = try exportService.exportSnapshot(from: ModelContext(container))
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: baseSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1441,7 +1441,7 @@ struct LocalBridgeImportApplyServiceTests {
 
         let baseSnapshot = try exportService.exportSnapshot(from: ModelContext(container))
         let editedSnapshot = try makeRekeyedAssetSnapshot(from: baseSnapshot)
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1520,7 +1520,7 @@ struct LocalBridgeImportApplyServiceTests {
             capabilityManifest: .current(),
             signingService: signingService
         )
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: editedSnapshot,
             baseDatasetFingerprint: currentSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1596,7 +1596,7 @@ struct LocalBridgeImportApplyServiceTests {
             capabilityManifest: .current(),
             signingService: signingService
         )
-        let package = try makeSignedPackage(
+        let package = try makePhase2BridgeSignedPackage(
             from: schemaV1Snapshot,
             baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1663,7 +1663,7 @@ struct LocalBridgeImportApplyServiceTests {
             capabilityManifest: .current(),
             signingService: signingService
         )
-        let signedPackage = try makeSignedPackage(
+        let signedPackage = try makePhase2BridgeSignedPackage(
             from: schemaV1Snapshot,
             baseDatasetFingerprint: currentSnapshot.manifest.baseDatasetFingerprint,
             trustedDevice: trustedDevice,
@@ -1771,25 +1771,6 @@ struct LocalBridgeImportApplyServiceTests {
         approvedReview.operatorDecision = .approved
         approvedReview.requiresOperatorReview = false
         return approvedReview
-    }
-
-    private func injectSerializedCompletionPayload(
-        _ payload: Data,
-        into package: SignedImportPackage
-    ) throws -> SignedImportPackage {
-        let encodedPackage = try JSONEncoder().encode(package)
-        var packageObject = try #require(
-            JSONSerialization.jsonObject(with: encodedPackage) as? [String: Any]
-        )
-        var envelopeObject = try #require(packageObject["snapshotEnvelope"] as? [String: Any])
-        var goalObjects = try #require(envelopeObject["goals"] as? [[String: Any]])
-        #expect(goalObjects.isEmpty == false)
-        goalObjects[0]["completionSnapshotData"] = payload.base64EncodedString()
-        envelopeObject["goals"] = goalObjects
-        packageObject["snapshotEnvelope"] = envelopeObject
-
-        let injectedData = try JSONSerialization.data(withJSONObject: packageObject, options: [.sortedKeys])
-        return try JSONDecoder().decode(SignedImportPackage.self, from: injectedData)
     }
 
     private func replacingAssets(
@@ -1992,65 +1973,6 @@ struct LocalBridgeImportApplyServiceTests {
             emoji: "🧭",
             goalDescription: "Standalone bridge omission test goal",
             link: nil
-        )
-    }
-
-    private func makeSignedPackage(
-        from snapshot: SnapshotEnvelope,
-        baseDatasetFingerprint: String,
-        trustedDevice: TrustedBridgeDevice,
-        signingService: TestBridgeSigningService,
-        signatureOverride: String? = nil
-    ) throws -> SignedImportPackage {
-        guard
-            let signingKeyID = trustedDevice.signingKeyID,
-            let publicKeyRepresentation = trustedDevice.publicKeyRepresentation,
-            let signingAlgorithm = trustedDevice.signingAlgorithm
-        else {
-            throw NSError(domain: "LocalBridgeImportApplyServiceTests", code: 1)
-        }
-
-        let unsignedPackage = SignedImportPackage(
-            packageID: "",
-            snapshotID: snapshot.manifest.snapshotID,
-            canonicalEncodingVersion: snapshot.manifest.canonicalEncodingVersion,
-            baseDatasetFingerprint: baseDatasetFingerprint,
-            editedDatasetFingerprint: snapshot.manifest.baseDatasetFingerprint,
-            snapshotEnvelope: snapshot,
-            signingKeyID: signingKeyID,
-            signingAlgorithm: signingAlgorithm,
-            signerPublicKeyRepresentation: publicKeyRepresentation,
-            signedAt: Date(timeIntervalSince1970: 1_700_000_500),
-            signature: ""
-        )
-        let packageID = BudgetSnapshotIdentity.sha256(String(decoding: try unsignedPackage.canonicalPackageBodyData(), as: UTF8.self))
-        let bodyPackage = SignedImportPackage(
-            packageID: packageID,
-            snapshotID: unsignedPackage.snapshotID,
-            canonicalEncodingVersion: unsignedPackage.canonicalEncodingVersion,
-            baseDatasetFingerprint: unsignedPackage.baseDatasetFingerprint,
-            editedDatasetFingerprint: unsignedPackage.editedDatasetFingerprint,
-            snapshotEnvelope: unsignedPackage.snapshotEnvelope,
-            signingKeyID: unsignedPackage.signingKeyID,
-            signingAlgorithm: unsignedPackage.signingAlgorithm,
-            signerPublicKeyRepresentation: unsignedPackage.signerPublicKeyRepresentation,
-            signedAt: unsignedPackage.signedAt,
-            signature: ""
-        )
-        let signature = try signatureOverride ?? signingService.sign(bodyPackage.signingPayloadData(), keyID: signingKeyID)
-
-        return SignedImportPackage(
-            packageID: packageID,
-            snapshotID: bodyPackage.snapshotID,
-            canonicalEncodingVersion: bodyPackage.canonicalEncodingVersion,
-            baseDatasetFingerprint: bodyPackage.baseDatasetFingerprint,
-            editedDatasetFingerprint: bodyPackage.editedDatasetFingerprint,
-            snapshotEnvelope: bodyPackage.snapshotEnvelope,
-            signingKeyID: bodyPackage.signingKeyID,
-            signingAlgorithm: bodyPackage.signingAlgorithm,
-            signerPublicKeyRepresentation: bodyPackage.signerPublicKeyRepresentation,
-            signedAt: bodyPackage.signedAt,
-            signature: signature
         )
     }
 }

@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import SwiftData
 import Testing
 @testable import CryptoSavingsTracker
@@ -8,25 +7,13 @@ import Testing
 struct BridgeImportValidationServiceTests {
     @Test("Validation returns review-required status for package built from authoritative snapshot")
     func trustedSignedPackageProducesReview() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
+        let fixture = try makeFixture()
+        let package = try fixture.makePlaceholderPackage()
 
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let snapshot = try exporter.exportSnapshot(from: context)
-        let trusted = try makeTrustedDevice(displayName: "MacBook Pro", signingService: signingService)
-        let service = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let package = try service.makePlaceholderPackage(from: snapshot, trustedDevice: trusted)
-
-        let status = try service.review(
+        let status = try fixture.service.review(
             package: package,
-            trustedDevice: trusted,
-            currentSnapshot: snapshot
+            trustedDevice: fixture.trustedDevice,
+            currentSnapshot: fixture.snapshot
         )
 
         #expect(status.requiresOperatorReview)
@@ -40,26 +27,17 @@ struct BridgeImportValidationServiceTests {
 
     @Test("Validation marks packages as signer-untrusted when the trusted device does not match")
     func signerMismatchIsUntrusted() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let snapshot = try exporter.exportSnapshot(from: context)
-        let signingTrustedDevice = try makeTrustedDevice(displayName: "Signing Mac", signingService: signingService)
-        let reviewerTrustedDevice = try makeTrustedDevice(displayName: "Review Mac", signingService: signingService)
-        let service = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
+        let fixture = try makeFixture(displayName: "Signing Mac")
+        let reviewerTrustedDevice = try makeTrustedDevice(
+            displayName: "Review Mac",
+            signingService: fixture.signingService
         )
-        let package = try service.makePlaceholderPackage(from: snapshot, trustedDevice: signingTrustedDevice)
+        let package = try fixture.makePlaceholderPackage()
 
-        let status = try service.review(
+        let status = try fixture.service.review(
             package: package,
             trustedDevice: reviewerTrustedDevice,
-            currentSnapshot: snapshot
+            currentSnapshot: fixture.snapshot
         )
 
         #expect(status.validationStatus == .failed)
@@ -69,21 +47,9 @@ struct BridgeImportValidationServiceTests {
 
     @Test("Validation rejects legacy v1 canonical encoding after the provenance schema upgrade")
     func legacyCanonicalEncodingFailsValidation() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let snapshot = try exporter.exportSnapshot(from: context)
-        let trusted = try makeTrustedDevice(displayName: "MacBook Pro", signingService: signingService)
-        let service = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let basePackage = try service.makePlaceholderPackage(from: snapshot, trustedDevice: trusted)
-        let package = try reSign(
+        let fixture = try makeFixture()
+        let basePackage = try fixture.makePlaceholderPackage()
+        let package = try signBridgeTestPackage(
             SignedImportPackage(
                 packageID: basePackage.packageID,
                 snapshotID: basePackage.snapshotID,
@@ -97,13 +63,13 @@ struct BridgeImportValidationServiceTests {
                 signedAt: basePackage.signedAt,
                 signature: ""
             ),
-            signingService: signingService
+            signingService: fixture.signingService
         )
 
-        let status = try service.review(
+        let status = try fixture.service.review(
             package: package,
-            trustedDevice: trusted,
-            currentSnapshot: snapshot
+            trustedDevice: fixture.trustedDevice,
+            currentSnapshot: fixture.snapshot
         )
 
         #expect(status.validationStatus == .failed)
@@ -112,25 +78,14 @@ struct BridgeImportValidationServiceTests {
 
     @Test("schema v2 is rejected by legacy max-v1 clients and future schemas remain rejected")
     func unsupportedSnapshotSchemasFailValidation() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let currentSnapshot = try exporter.exportSnapshot(from: context)
-        let trusted = try makeTrustedDevice(displayName: "MacBook Pro", signingService: signingService)
-        let currentService = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let schemaV2Package = try currentService.makePlaceholderPackage(
+        let fixture = try makeFixture()
+        let currentSnapshot = fixture.snapshot
+        let schemaV2Package = try fixture.service.makePlaceholderPackage(
             from: currentSnapshot,
-            trustedDevice: trusted
+            trustedDevice: fixture.trustedDevice
         )
         let legacyService = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
+            snapshotExportService: fixture.exporter,
             capabilityManifest: BridgeCapabilityManifest(
                 bridgeProtocolVersion: 1,
                 minimumSupportedCanonicalEncodingVersion: "bridge-snapshot-v1",
@@ -140,12 +95,12 @@ struct BridgeImportValidationServiceTests {
                 appModelSchemaVersion: "cloudkit-model-v1",
                 appBuild: "legacy"
             ),
-            signingService: signingService
+            signingService: fixture.signingService
         )
 
         let legacyStatus = try legacyService.review(
             package: schemaV2Package,
-            trustedDevice: trusted,
+            trustedDevice: fixture.trustedDevice,
             currentSnapshot: currentSnapshot
         )
         #expect(legacyStatus.validationStatus == .failed)
@@ -153,13 +108,13 @@ struct BridgeImportValidationServiceTests {
 
         let futureVersion = BridgeCapabilityManifest.current().maximumSupportedSnapshotSchemaVersion + 1
         let futureSnapshot = try snapshot(currentSnapshot, withSchemaVersion: futureVersion)
-        let futurePackage = try currentService.makePlaceholderPackage(
+        let futurePackage = try fixture.service.makePlaceholderPackage(
             from: futureSnapshot,
-            trustedDevice: trusted
+            trustedDevice: fixture.trustedDevice
         )
-        let futureStatus = try currentService.review(
+        let futureStatus = try fixture.service.review(
             package: futurePackage,
-            trustedDevice: trusted,
+            trustedDevice: fixture.trustedDevice,
             currentSnapshot: currentSnapshot
         )
         #expect(futureStatus.validationStatus == .failed)
@@ -168,25 +123,13 @@ struct BridgeImportValidationServiceTests {
 
     @Test("Validation rejects an unsigned completion payload injected into a signed schema v1 package")
     func schemaV1InjectedCompletionPayloadFailsValidation() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let currentSnapshot = try exporter.exportSnapshot(from: context)
-        let schemaV1Snapshot = try snapshot(currentSnapshot, withSchemaVersion: 1)
+        let fixture = try makeFixture()
+        let schemaV1Snapshot = try snapshot(fixture.snapshot, withSchemaVersion: 1)
         #expect(schemaV1Snapshot.goals.allSatisfy { $0.completionSnapshotData == nil })
 
-        let trusted = try makeTrustedDevice(displayName: "MacBook Pro", signingService: signingService)
-        let service = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let signedPackage = try service.makePlaceholderPackage(
+        let signedPackage = try fixture.service.makePlaceholderPackage(
             from: schemaV1Snapshot,
-            trustedDevice: trusted
+            trustedDevice: fixture.trustedDevice
         )
         let injectedPackage = try injectSerializedCompletionPayload(
             Data("unsigned-completion-payload".utf8),
@@ -198,9 +141,9 @@ struct BridgeImportValidationServiceTests {
         #expect(injectedPackage.editedDatasetFingerprint == signedPackage.editedDatasetFingerprint)
         #expect(injectedPackage.snapshotEnvelope.goals.contains { $0.completionSnapshotData != nil })
 
-        let status = try service.review(
+        let status = try fixture.service.review(
             package: injectedPackage,
-            trustedDevice: trusted,
+            trustedDevice: fixture.trustedDevice,
             currentSnapshot: schemaV1Snapshot
         )
 
@@ -213,21 +156,9 @@ struct BridgeImportValidationServiceTests {
 
     @Test("Validation detects drift when base fingerprint differs from current authoritative snapshot")
     func driftConflictDetected() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let snapshot = try exporter.exportSnapshot(from: context)
-        let trusted = try makeTrustedDevice(displayName: "MacBook Pro", signingService: signingService)
-        let service = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let basePackage = try service.makePlaceholderPackage(from: snapshot, trustedDevice: trusted)
-        let package = try reSign(
+        let fixture = try makeFixture()
+        let basePackage = try fixture.makePlaceholderPackage()
+        let package = try signBridgeTestPackage(
             SignedImportPackage(
                 packageID: basePackage.packageID,
                 snapshotID: basePackage.snapshotID,
@@ -241,13 +172,13 @@ struct BridgeImportValidationServiceTests {
                 signedAt: basePackage.signedAt,
                 signature: ""
             ),
-            signingService: signingService
+            signingService: fixture.signingService
         )
 
-        let status = try service.review(
+        let status = try fixture.service.review(
             package: package,
-            trustedDevice: trusted,
-            currentSnapshot: snapshot
+            trustedDevice: fixture.trustedDevice,
+            currentSnapshot: fixture.snapshot
         )
 
         #expect(status.driftStatus == .conflicting)
@@ -256,44 +187,20 @@ struct BridgeImportValidationServiceTests {
 
     @Test("SignedImportPackage changedEntityCounts helper reflects expanded envelope payload")
     func changedEntityCountsFromEnvelope() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let snapshot = try exporter.exportSnapshot(from: context)
-        let trusted = try makeTrustedDevice(displayName: "MacBook Pro", signingService: signingService)
-        let service = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let package = try service.makePlaceholderPackage(from: snapshot, trustedDevice: trusted)
+        let fixture = try makeFixture()
+        let package = try fixture.makePlaceholderPackage()
 
         let counts = package.changedEntityCounts
 
-        #expect(counts["Goal"] == snapshot.goals.count)
-        #expect(counts["Transaction"] == snapshot.transactions.count)
-        #expect(counts["Asset"] == snapshot.assets.count)
+        #expect(counts["Goal"] == fixture.snapshot.goals.count)
+        #expect(counts["Transaction"] == fixture.snapshot.transactions.count)
+        #expect(counts["Asset"] == fixture.snapshot.assets.count)
     }
 
     @Test("Canonical package body omits package metadata keys")
     func canonicalPackageBodyOmitsPackageMetadata() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let snapshot = try exporter.exportSnapshot(from: context)
-        let trusted = try makeTrustedDevice(displayName: "MacBook Pro", signingService: signingService)
-        let service = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let package = try service.makePlaceholderPackage(from: snapshot, trustedDevice: trusted)
+        let fixture = try makeFixture()
+        let package = try fixture.makePlaceholderPackage()
 
         let body = String(decoding: try package.canonicalPackageBodyData(), as: UTF8.self)
         #expect(body.contains("\"packageID\"") == false)
@@ -309,12 +216,7 @@ struct BridgeImportValidationServiceTests {
 
     @Test("Canonical snapshot uses lexicographic nested key order and explicit null optionals")
     func canonicalSnapshotUsesLexicographicNestedKeysAndNullOptionals() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let exporter = LocalBridgeSnapshotExportService()
-        let snapshot = try exporter.exportSnapshot(from: context)
+        let snapshot = try makeSnapshot(using: LocalBridgeSnapshotExportService())
         let canonical = String(
             decoding: try snapshot.canonicalEncodingData(forFingerprinting: false),
             as: UTF8.self
@@ -350,21 +252,10 @@ struct BridgeImportValidationServiceTests {
 
     @Test("Validation emits concrete entity delta counts for edited packages")
     func concreteEntityDeltasReflectChangedEntities() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let baseSnapshot = try exporter.exportSnapshot(from: context)
-        let trusted = try makeTrustedDevice(displayName: "MacBook Pro", signingService: signingService)
-        let service = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
+        let fixture = try makeFixture()
+        let baseSnapshot = fixture.snapshot
         let editedSnapshot = try makePhase2BridgeEditedSnapshot(from: baseSnapshot, includeExecutionHistory: false)
-        let package = try reSign(
+        let package = try signBridgeTestPackage(
             SignedImportPackage(
                 packageID: "",
                 snapshotID: editedSnapshot.manifest.snapshotID,
@@ -372,18 +263,18 @@ struct BridgeImportValidationServiceTests {
                 baseDatasetFingerprint: baseSnapshot.manifest.baseDatasetFingerprint,
                 editedDatasetFingerprint: editedSnapshot.manifest.baseDatasetFingerprint,
                 snapshotEnvelope: editedSnapshot,
-                signingKeyID: trusted.signingKeyID ?? "",
-                signingAlgorithm: trusted.signingAlgorithm ?? "P256.Signing.ECDSA.SHA256",
-                signerPublicKeyRepresentation: trusted.publicKeyRepresentation ?? "",
+                signingKeyID: fixture.trustedDevice.signingKeyID ?? "",
+                signingAlgorithm: fixture.trustedDevice.signingAlgorithm ?? "P256.Signing.ECDSA.SHA256",
+                signerPublicKeyRepresentation: fixture.trustedDevice.publicKeyRepresentation ?? "",
                 signedAt: .now,
                 signature: ""
             ),
-            signingService: signingService
+            signingService: fixture.signingService
         )
 
-        let status = try service.review(
+        let status = try fixture.service.review(
             package: package,
-            trustedDevice: trusted,
+            trustedDevice: fixture.trustedDevice,
             currentSnapshot: baseSnapshot
         )
 
@@ -397,20 +288,8 @@ struct BridgeImportValidationServiceTests {
 
     @Test("Validation fails when signed import package signature is tampered")
     func tamperedSignatureFailsValidation() throws {
-        let container = try TestContainer.create()
-        let context = ModelContext(container)
-        _ = try TestDataFactory.createFullCutoverTestData(in: context)
-
-        let signingService = TestBridgePackageSigningService()
-        let exporter = LocalBridgeSnapshotExportService()
-        let snapshot = try exporter.exportSnapshot(from: context)
-        let trusted = try makeTrustedDevice(displayName: "MacBook Pro", signingService: signingService)
-        let service = LocalBridgeImportValidationService(
-            snapshotExportService: exporter,
-            capabilityManifest: .current(),
-            signingService: signingService
-        )
-        let basePackage = try service.makePlaceholderPackage(from: snapshot, trustedDevice: trusted)
+        let fixture = try makeFixture()
+        let basePackage = try fixture.makePlaceholderPackage()
         let tamperedPackage = SignedImportPackage(
             packageID: basePackage.packageID,
             snapshotID: basePackage.snapshotID,
@@ -425,15 +304,51 @@ struct BridgeImportValidationServiceTests {
             signature: Data("tampered-signature".utf8).base64EncodedString()
         )
 
-        let status = try service.review(
+        let status = try fixture.service.review(
             package: tamperedPackage,
-            trustedDevice: trusted,
-            currentSnapshot: snapshot
+            trustedDevice: fixture.trustedDevice,
+            currentSnapshot: fixture.snapshot
         )
 
         #expect(status.validationStatus == .failed)
         #expect(status.reviewSummaryDTO?.package.signatureStatus == .invalid)
         #expect(status.blockingIssues.contains(where: { $0.contains("signature verification failed") }))
+    }
+
+    @MainActor
+    private struct Fixture {
+        let snapshot: SnapshotEnvelope
+        let exporter: LocalBridgeSnapshotExportService
+        let signingService: Phase2BridgeSigningService
+        let trustedDevice: TrustedBridgeDevice
+        let service: LocalBridgeImportValidationService
+
+        func makePlaceholderPackage() throws -> SignedImportPackage {
+            try service.makePlaceholderPackage(from: snapshot, trustedDevice: trustedDevice)
+        }
+    }
+
+    private func makeFixture(displayName: String = "MacBook Pro") throws -> Fixture {
+        let exporter = LocalBridgeSnapshotExportService()
+        let snapshot = try makeSnapshot(using: exporter)
+        let signingService = Phase2BridgeSigningService()
+        let trustedDevice = try makeTrustedDevice(displayName: displayName, signingService: signingService)
+        let service = LocalBridgeImportValidationService(
+            snapshotExportService: exporter,
+            capabilityManifest: .current(),
+            signingService: signingService
+        )
+        return Fixture(
+            snapshot: snapshot, exporter: exporter, signingService: signingService,
+            trustedDevice: trustedDevice, service: service
+        )
+    }
+
+    private func makeSnapshot(using exporter: LocalBridgeSnapshotExportService) throws -> SnapshotEnvelope {
+        let container = try TestContainer.create()
+        let context = ModelContext(container)
+        _ = try TestDataFactory.createFullCutoverTestData(in: context)
+        return try exporter.exportSnapshot(from: context)
     }
 
     private func snapshot(
@@ -463,31 +378,12 @@ struct BridgeImportValidationServiceTests {
             completionEvents: base.completionEvents
         ).withComputedFingerprint()
     }
-
-    private func injectSerializedCompletionPayload(
-        _ payload: Data,
-        into package: SignedImportPackage
-    ) throws -> SignedImportPackage {
-        let encodedPackage = try JSONEncoder().encode(package)
-        var packageObject = try #require(
-            JSONSerialization.jsonObject(with: encodedPackage) as? [String: Any]
-        )
-        var envelopeObject = try #require(packageObject["snapshotEnvelope"] as? [String: Any])
-        var goalObjects = try #require(envelopeObject["goals"] as? [[String: Any]])
-        #expect(goalObjects.isEmpty == false)
-        goalObjects[0]["completionSnapshotData"] = payload.base64EncodedString()
-        envelopeObject["goals"] = goalObjects
-        packageObject["snapshotEnvelope"] = envelopeObject
-
-        let injectedData = try JSONSerialization.data(withJSONObject: packageObject, options: [.sortedKeys])
-        return try JSONDecoder().decode(SignedImportPackage.self, from: injectedData)
-    }
 }
 
 @MainActor
 private func makeTrustedDevice(
     displayName: String,
-    signingService: TestBridgePackageSigningService
+    signingService: Phase2BridgeSigningService
 ) throws -> TrustedBridgeDevice {
     let deviceID = UUID()
     let identity = try signingService.identity(for: deviceID.uuidString)
@@ -502,81 +398,4 @@ private func makeTrustedDevice(
         lastSuccessfulSyncAt: nil,
         trustState: .active
     )
-}
-
-private func reSign(
-    _ package: SignedImportPackage,
-    signingService: TestBridgePackageSigningService
-) throws -> SignedImportPackage {
-    let packageBody = try package.canonicalPackageBodyData()
-    let packageID = BudgetSnapshotIdentity.sha256(String(decoding: packageBody, as: UTF8.self))
-    let canonicalPackage = SignedImportPackage(
-        packageID: packageID,
-        snapshotID: package.snapshotID,
-        canonicalEncodingVersion: package.canonicalEncodingVersion,
-        baseDatasetFingerprint: package.baseDatasetFingerprint,
-        editedDatasetFingerprint: package.editedDatasetFingerprint,
-        snapshotEnvelope: package.snapshotEnvelope,
-        signingKeyID: package.signingKeyID,
-        signingAlgorithm: package.signingAlgorithm,
-        signerPublicKeyRepresentation: package.signerPublicKeyRepresentation,
-        signedAt: package.signedAt,
-        signature: ""
-    )
-    let signature = try signingService.sign(try canonicalPackage.signingPayloadData(), keyID: package.signingKeyID)
-    return SignedImportPackage(
-        packageID: packageID,
-        snapshotID: canonicalPackage.snapshotID,
-        canonicalEncodingVersion: canonicalPackage.canonicalEncodingVersion,
-        baseDatasetFingerprint: canonicalPackage.baseDatasetFingerprint,
-        editedDatasetFingerprint: canonicalPackage.editedDatasetFingerprint,
-        snapshotEnvelope: canonicalPackage.snapshotEnvelope,
-        signingKeyID: canonicalPackage.signingKeyID,
-        signingAlgorithm: canonicalPackage.signingAlgorithm,
-        signerPublicKeyRepresentation: canonicalPackage.signerPublicKeyRepresentation,
-        signedAt: canonicalPackage.signedAt,
-        signature: signature
-    )
-}
-
-final class TestBridgePackageSigningService: BridgePackageSigning {
-    private var privateKeys: [String: P256.Signing.PrivateKey] = [:]
-
-    func identity(for signingKeyID: String) throws -> BridgeSigningIdentitySnapshot {
-        let privateKey = privateKeys[signingKeyID] ?? {
-            let newKey = P256.Signing.PrivateKey()
-            privateKeys[signingKeyID] = newKey
-            return newKey
-        }()
-        let publicKeyData = privateKey.publicKey.x963Representation
-        return BridgeSigningIdentitySnapshot(
-            signingKeyID: signingKeyID,
-            algorithm: "P256.Signing.ECDSA.SHA256",
-            publicKeyRepresentation: publicKeyData.base64EncodedString(),
-            fingerprint: LocalBridgeIdentityStore.fingerprint(publicKeyData: publicKeyData)
-        )
-    }
-
-    func sign(_ data: Data, keyID: String) throws -> String {
-        let privateKey = privateKeys[keyID] ?? {
-            let newKey = P256.Signing.PrivateKey()
-            privateKeys[keyID] = newKey
-            return newKey
-        }()
-        return try privateKey.signature(for: data).derRepresentation.base64EncodedString()
-    }
-
-    func verify(signature: String, payload: Data, publicKeyRepresentation: String) throws {
-        guard let publicKeyData = Data(base64Encoded: publicKeyRepresentation) else {
-            throw LocalBridgeIdentityStoreError.invalidPublicKey
-        }
-        guard let signatureData = Data(base64Encoded: signature) else {
-            throw LocalBridgeIdentityStoreError.invalidSignatureEncoding
-        }
-        let publicKey = try P256.Signing.PublicKey(x963Representation: publicKeyData)
-        let signatureValue = try P256.Signing.ECDSASignature(derRepresentation: signatureData)
-        guard publicKey.isValidSignature(signatureValue, for: payload) else {
-            throw LocalBridgeIdentityStoreError.invalidSignature
-        }
-    }
 }

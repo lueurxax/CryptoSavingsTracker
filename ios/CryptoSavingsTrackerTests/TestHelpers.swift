@@ -8,6 +8,7 @@
 import CryptoKit
 import Foundation
 import SwiftData
+import Testing
 @testable import CryptoSavingsTracker
 
 // MARK: - SwiftData Relationship Helpers
@@ -426,7 +427,8 @@ func makePhase2BridgeSignedPackage(
     from snapshot: SnapshotEnvelope,
     baseDatasetFingerprint: String,
     trustedDevice: TrustedBridgeDevice,
-    signingService: Phase2BridgeSigningService
+    signingService: any BridgePackageSigning,
+    signatureOverride: String? = nil
 ) throws -> SignedImportPackage {
     guard
         let signingKeyID = trustedDevice.signingKeyID,
@@ -449,35 +451,68 @@ func makePhase2BridgeSignedPackage(
         signedAt: Date(timeIntervalSince1970: 1_700_000_500),
         signature: ""
     )
-    let packageID = BudgetSnapshotIdentity.sha256(String(decoding: try unsignedPackage.canonicalPackageBodyData(), as: UTF8.self))
-    let bodyPackage = SignedImportPackage(
+    return try signBridgeTestPackage(
+        unsignedPackage,
+        signingService: signingService,
+        signatureOverride: signatureOverride
+    )
+}
+
+@MainActor
+func signBridgeTestPackage(
+    _ package: SignedImportPackage,
+    signingService: any BridgePackageSigning,
+    signatureOverride: String? = nil
+) throws -> SignedImportPackage {
+    let packageBody = try package.canonicalPackageBodyData()
+    let packageID = BudgetSnapshotIdentity.sha256(String(decoding: packageBody, as: UTF8.self))
+    let canonicalPackage = SignedImportPackage(
         packageID: packageID,
-        snapshotID: unsignedPackage.snapshotID,
-        canonicalEncodingVersion: unsignedPackage.canonicalEncodingVersion,
-        baseDatasetFingerprint: unsignedPackage.baseDatasetFingerprint,
-        editedDatasetFingerprint: unsignedPackage.editedDatasetFingerprint,
-        snapshotEnvelope: unsignedPackage.snapshotEnvelope,
-        signingKeyID: unsignedPackage.signingKeyID,
-        signingAlgorithm: unsignedPackage.signingAlgorithm,
-        signerPublicKeyRepresentation: unsignedPackage.signerPublicKeyRepresentation,
-        signedAt: unsignedPackage.signedAt,
+        snapshotID: package.snapshotID,
+        canonicalEncodingVersion: package.canonicalEncodingVersion,
+        baseDatasetFingerprint: package.baseDatasetFingerprint,
+        editedDatasetFingerprint: package.editedDatasetFingerprint,
+        snapshotEnvelope: package.snapshotEnvelope,
+        signingKeyID: package.signingKeyID,
+        signingAlgorithm: package.signingAlgorithm,
+        signerPublicKeyRepresentation: package.signerPublicKeyRepresentation,
+        signedAt: package.signedAt,
         signature: ""
     )
-    let signature = try signingService.sign(bodyPackage.signingPayloadData(), keyID: signingKeyID)
-
+    let signature = try signatureOverride
+        ?? signingService.sign(canonicalPackage.signingPayloadData(), keyID: canonicalPackage.signingKeyID)
     return SignedImportPackage(
         packageID: packageID,
-        snapshotID: bodyPackage.snapshotID,
-        canonicalEncodingVersion: bodyPackage.canonicalEncodingVersion,
-        baseDatasetFingerprint: bodyPackage.baseDatasetFingerprint,
-        editedDatasetFingerprint: bodyPackage.editedDatasetFingerprint,
-        snapshotEnvelope: bodyPackage.snapshotEnvelope,
-        signingKeyID: bodyPackage.signingKeyID,
-        signingAlgorithm: bodyPackage.signingAlgorithm,
-        signerPublicKeyRepresentation: bodyPackage.signerPublicKeyRepresentation,
-        signedAt: bodyPackage.signedAt,
+        snapshotID: canonicalPackage.snapshotID,
+        canonicalEncodingVersion: canonicalPackage.canonicalEncodingVersion,
+        baseDatasetFingerprint: canonicalPackage.baseDatasetFingerprint,
+        editedDatasetFingerprint: canonicalPackage.editedDatasetFingerprint,
+        snapshotEnvelope: canonicalPackage.snapshotEnvelope,
+        signingKeyID: canonicalPackage.signingKeyID,
+        signingAlgorithm: canonicalPackage.signingAlgorithm,
+        signerPublicKeyRepresentation: canonicalPackage.signerPublicKeyRepresentation,
+        signedAt: canonicalPackage.signedAt,
         signature: signature
     )
+}
+
+func injectSerializedCompletionPayload(
+    _ payload: Data,
+    into package: SignedImportPackage
+) throws -> SignedImportPackage {
+    let encodedPackage = try JSONEncoder().encode(package)
+    var packageObject = try #require(
+        JSONSerialization.jsonObject(with: encodedPackage) as? [String: Any]
+    )
+    var envelopeObject = try #require(packageObject["snapshotEnvelope"] as? [String: Any])
+    var goalObjects = try #require(envelopeObject["goals"] as? [[String: Any]])
+    #expect(goalObjects.isEmpty == false)
+    goalObjects[0]["completionSnapshotData"] = payload.base64EncodedString()
+    envelopeObject["goals"] = goalObjects
+    packageObject["snapshotEnvelope"] = envelopeObject
+
+    let injectedData = try JSONSerialization.data(withJSONObject: packageObject, options: [.sortedKeys])
+    return try JSONDecoder().decode(SignedImportPackage.self, from: injectedData)
 }
 
 // MARK: - Lightweight Goal/Asset helpers for tests
