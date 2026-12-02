@@ -132,7 +132,6 @@ final class DeduplicationService {
     /// Deduplicate Goal by (name, currency, startDate-day), preserving protected and frozen identities.
     /// startDate anchors the goal's creation moment, distinguishing re-created goals
     /// with the same name and currency but different creation dates.
-    /// This matches the logical key used by GoalRepository.deduplicateInMemory.
     @discardableResult
     func deduplicateGoals(in context: ModelContext, trigger: Trigger = .localRepair) throws -> Int {
         let descriptor = FetchDescriptor<Goal>(
@@ -143,7 +142,8 @@ final class DeduplicationService {
         // Build groups keyed by logical identity
         var groups: [String: [Goal]] = [:]
         for goal in goals {
-            let key = GoalRepository.goalLogicalKey(goal)
+            let startDay = Calendar.current.startOfDay(for: goal.startDate)
+            let key = "\(goal.name)|\(goal.currency)|\(startDay.timeIntervalSince1970)"
             groups[key, default: []].append(goal)
         }
         let duplicateGroups = groups.values.filter { $0.count > 1 }

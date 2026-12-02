@@ -311,8 +311,7 @@ CryptoSavingsTracker/
 │   ├── Charts/             ← Data visualization
 │   └── [Platform files]    ← iOS/macOS specific
 ├── Services/               ← Business logic layer
-├── Utilities/              ← Helper classes, extensions
-└── Repositories/           ← Data access layer
+└── Utilities/              ← Helpers, SwiftData queries, and extensions
 ```
 
 ### Platform-Specific Files
@@ -364,7 +363,7 @@ Goal Model ←── AssetAllocation ──→ Asset Model
 ✅ **SwiftData Integration**: Modern Core Data replacement  
 ✅ **Platform Abstraction**: PlatformCapabilities system  
 ✅ **Dependency Injection**: DIContainer with error recovery  
-✅ **Repository Pattern**: GoalRepository for data access  
+✅ **Goal Persistence** uses `GoalListQuery` for list queries and mutation services for writes.
 ✅ **Navigation State** preserves root and detail selection through `AppleRootShellState`.\
 ✅ **Error Recovery**: Automatic fallback services in DIContainer  
 
@@ -446,7 +445,7 @@ See: [MONTHLY_PLANNING.md](MONTHLY_PLANNING.md)
 
 ## 1. Executive Summary
 
-The application architecture is modern, robust, and well-suited for a cross-platform SwiftUI application. It effectively utilizes key design patterns like **MVVM, Service Layer, Repository, and Coordinator**, which provides a clear and scalable separation of concerns. The adoption of modern Apple technologies, including **SwiftUI, SwiftData, and Combine**, is commendable.
+The application architecture is modern, robust, and well-suited for a cross-platform SwiftUI application. It uses **MVVM, services, and coordinators** to separate concerns. The adoption of modern Apple technologies, including **SwiftUI, SwiftData, and Combine**, is commendable.
 
 The architecture's primary strengths are its modularity, clear data flow, and thoughtful approach to dependency management through the `DIContainer`. The recent refactoring to support the "Asset Splitting" feature has been integrated cleanly, demonstrating the architecture's flexibility.
 
@@ -462,7 +461,7 @@ The application correctly implements several key architectural patterns:
 
 *   **Service Layer:** Business logic is correctly encapsulated in dedicated services (e.g., `MonthlyPlanningService`, `AllocationService`, `BalanceService`). This makes the logic reusable and independent of the UI.
 
-*   **Repository Pattern:** The use of `GoalRepository` and `AssetRepository` abstracts the data source (SwiftData) from the services that consume the data. This is excellent practice and makes the application more resilient to future changes in the persistence layer.
+*   **SwiftData Persistence.** `GoalListQuery` defines the active and archived lists. `GoalMutationService`, `AssetMutationService`, and `TransactionMutationService` own writes for their respective entities.
 
 *   **Dependency Injection (DI) & `DIContainer`:** The `DIContainer` acts as a centralized point for creating and accessing services. This is a major strength, as it decouples components and simplifies dependency management. However, as noted below, its use is not yet consistent across all ViewModels.
 
@@ -472,7 +471,7 @@ The application correctly implements several key architectural patterns:
 
 ## 3. Key Strengths
 
-1.  **Clear Separation of Concerns:** The distinct layers (View, ViewModel, Service, Repository, Model) make the codebase easy to navigate, understand, and maintain.
+1.  **Clear Separation of Concerns.** Views render state, view models coordinate interactions, services apply domain rules, and SwiftData models represent persisted data.
 2.  **Testability:** The use of protocols for services (`BalanceServiceProtocol`, etc.) and the DI container are excellent architectural choices that make the codebase highly testable. Mocking dependencies for unit tests is straightforward.
 3.  **Scalability:** The current architecture can easily accommodate new features. The recent addition of the `AssetAllocation` model and `AllocationService` was integrated without requiring a fundamental redesign, proving the architecture's flexibility.
 4.  **Modern Technology Stack:** The use of SwiftUI, SwiftData, and modern concurrency (`async/await`) makes the app performant and future-proof.

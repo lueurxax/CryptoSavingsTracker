@@ -211,11 +211,6 @@ class DIContainer: ObservableObject {
         return service
     }
 
-    // MARK: - Repository Pattern Implementation
-    func makeGoalRepository(modelContext: ModelContext) -> GoalRepository {
-        return GoalRepository(modelContext: modelContext)
-    }
-    
     // MARK: - Service Initialization with Error Recovery
     private func initializeServices() async {
         // Initialize services that can run in parallel

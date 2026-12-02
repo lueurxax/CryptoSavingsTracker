@@ -34,7 +34,6 @@ CryptoSavingsTracker/
 │   │   └── Settings/               # App settings
 │   ├── Services/                   # Business logic layer
 │   ├── Utilities/                  # Helpers, formatters, managers
-│   ├── Repositories/               # Data access layer
 │   └── Protocols/                  # Shared protocols
 ├── android/                        # Kotlin/Jetpack Compose app
 ├── docs/                           # Shared documentation

@@ -189,13 +189,11 @@ CryptoSavingsTracker/
 │   ├── SettingsSyncSharingGateway.swift
 │   └── TransactionService.swift
 │
-├── Utilities/               # Helpers & extensions
-│   ├── DIContainer.swift   # Dependency injection
-│   ├── AccessibleColors.swift
-│   └── PlatformCapabilities.swift
-│
-└── Repositories/            # Data access layer
-    └── GoalRepository.swift
+└── Utilities/               # Helpers & extensions
+    ├── DIContainer.swift    # Dependency injection
+    ├── AccessibleColors.swift
+    ├── GoalListQuery.swift
+    └── PlatformCapabilities.swift
 ```
 
 Android Project Structure

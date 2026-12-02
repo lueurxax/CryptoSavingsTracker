@@ -2,7 +2,7 @@
 
 ## Project Structure & Modules
 - `ios/CryptoSavingsTracker/` contains the Swift/SwiftUI app (MVVM).
-  - `Models/`, `ViewModels/`, `Views/`, `Services/`, `Utilities/`, `Repositories/`, `Navigation/`, `Assets.xcassets/`.
+  - `Models/`, `ViewModels/`, `Views/`, `Services/`, `Utilities/`, `Navigation/`, `Assets.xcassets/`.
 - `ios/CryptoSavingsTrackerTests/` contains unit and integration tests.
 - `ios/CryptoSavingsTrackerUITests/` contains UI tests.
 - `android/app/src/main/` contains the Android app sources.
