@@ -176,6 +176,12 @@ Required keys: module IDs, state IDs, CTA resolver state IDs, copy keys, status 
 
 ---
 
+### Apple source and test map
+
+| Flow | Source locations | Tests |
+| --- | --- | --- |
+| Forecast | For each file you open, read exactly the listed line range first. Expand the range only if that excerpt leaves a specific question unanswered. Goals: `ios/CryptoSavingsTracker/Views/Goals/GoalsListContainer.swift:97–105` (iOS) or `ios/CryptoSavingsTracker/Views/Goals/GoalsSidebarContainer.swift:66–76` (macOS) → `ios/CryptoSavingsTracker/Views/Components/DetailContainerView.swift:19–60` (`viewSwitch`, `.dashboard`) → `ios/CryptoSavingsTracker/Views/Dashboard/DashboardViewForGoal.swift:10–16`. Projection: `ios/CryptoSavingsTracker/ViewModels/DashboardViewModel.swift:304–346` (`generateForecastData`) → `ios/CryptoSavingsTracker/Services/GoalDashboardSceneAssembler.swift:199–274` (`buildForecastRiskSlice`) → `ios/CryptoSavingsTracker/Views/Dashboard/GoalDashboardScreen.swift:340–388` (`forecastRiskCard`). | `ios/CryptoSavingsTrackerTests/GoalDashboardNavigationContractTests.swift:119–133` (`goalDashboardAlwaysAssemblesForecast`) |
+
 ## Related Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) - System architecture

@@ -9,6 +9,7 @@
 - `docs/`: Architecture, API, testing, and migration guides.
 - `ios/Config.example.plist` is the template for local `ios/Config.plist`. Never commit secrets.
 - For monthly planning entry points, ownership, and tests, see the [monthly planning guide](docs/MONTHLY_PLANNING.md#high-level-architecture).
+- For Apple goal dashboard forecasts, start with the [source and test map](docs/GOAL_DASHBOARD.md#apple-source-and-test-map).
 
 ## Build, Run, and Test
 - Build from the root with `xcodebuild -project ios/CryptoSavingsTracker.xcodeproj -scheme CryptoSavingsTracker -configuration Debug build`.
