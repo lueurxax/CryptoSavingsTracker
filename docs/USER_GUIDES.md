@@ -49,7 +49,7 @@ Unit Tests (25)                              Performance Tests (10)
 1. **Unit Tests**: Individual component logic
 2. **Integration Tests**: Service interaction and data flow
 3. **UI Tests**: User interaction and interface behavior
-4. **Accessibility Tests**: WCAG 2.1 AA compliance
+4. **Accessibility Tests** — native labels, actions, Dynamic Type, and palette contrast
 5. **Performance Tests**: Speed and memory benchmarks
 
 ---
@@ -194,99 +194,9 @@ On iPhone, the root Planning tab opens the current month and starts on Goals. Th
 
 #### Accessibility Tests
 
-**Location**: `CryptoSavingsTrackerTests/AccessibilityTests.swift`
+`MonthlyPlanningUITests` verifies that the Planning and Start Tracking controls are reachable, the month has an accessibility label, and the budget accepts keyboard input. [Planning UI tests](../ios/CryptoSavingsTrackerUITests/MonthlyPlanningUITests.swift)
 
-##### WCAG Compliance Tests
-
-```swift
-@Test("Color contrast ratios meet WCAG AA standards")
-func testColorContrastCompliance() {
-    let primaryOnWhite = AccessibleColors.contrastRatio(
-        foreground: AccessibleColors.primaryInteractive,
-        background: .white
-    )
-    #expect(primaryOnWhite >= 4.5, "Primary color must meet WCAG AA standards (4.5:1)")
-    
-    let errorOnWhite = AccessibleColors.contrastRatio(
-        foreground: AccessibleColors.error,
-        background: .white
-    )
-    #expect(errorOnWhite >= 4.5, "Error color must meet WCAG AA standards")
-}
-```
-
-##### VoiceOver Description Tests
-
-```swift
-@Test("VoiceOver currency descriptions")
-func testVoiceOverCurrencyDescriptions() {
-    let manager = AccessibilityManager.shared
-    
-    let description = manager.voiceOverDescription(
-        for: 1250.50,
-        currency: "USD"
-    )
-    
-    #expect(description.contains("1250.50"), "Should contain amount value")
-    #expect(description.contains("USD") || description.contains("dollar"), "Should contain currency")
-    
-    let contextDescription = manager.voiceOverDescription(
-        for: 500.0,
-        currency: "EUR",
-        context: "Monthly requirement"
-    )
-    #expect(contextDescription.contains("Monthly requirement"), "Should include context")
-}
-```
-
-##### Chart Accessibility Tests
-
-```swift
-@Test("Chart accessibility descriptions")
-func testChartAccessibilityLabels() {
-    let manager = AccessibilityManager.shared
-    let dataPoints = [
-        ("Jan", 1000.0),
-        ("Feb", 1250.0), 
-        ("Mar", 1100.0)
-    ]
-    
-    let chartLabel = manager.chartAccessibilityLabel(
-        title: "Savings Progress",
-        dataPoints: dataPoints,
-        unit: "USD"
-    )
-    
-    #expect(chartLabel.contains("Savings Progress"), "Should contain chart title")
-    #expect(chartLabel.contains("3 data points"), "Should indicate data count")
-    #expect(chartLabel.contains("1000") || chartLabel.contains("min"), "Should include range")
-}
-```
-
-##### Keyboard Navigation Tests
-
-```swift
-func testKeyboardNavigation() throws {
-    #if os(macOS)
-    let planningTab = app.tabBars.buttons["Planning"]
-    planningTab.tap()
-    
-    // Test Tab key navigation
-    app.typeKey("\t", modifierFlags: [])
-    
-    // Verify focus moves between elements
-    let focusedElement = app.firstResponder
-    XCTAssertTrue(focusedElement.exists)
-    
-    // Test Enter key activation
-    app.typeKey("\r", modifierFlags: [])
-    #endif
-}
-```
-
-##### Planning Accessibility Labels
-
-`MonthlyPlanningUITests` checks that the root Planning control is accessible and the current month has a label. `VisualRuntimeAccessibilityUITests` exercises the Planning flow through its accessibility identifiers.
+The Apple accessibility suite also covers Dashboard and Settings labels, Dynamic Type, and light and dark palette contrast. [Accessibility testing guide](testing/ACCESSIBILITY_TESTING.md)
 
 ---
 
@@ -409,8 +319,9 @@ xcodebuild test -scheme CryptoSavingsTracker -destination "platform=macOS" -only
 # Run UI tests only  
 xcodebuild test -scheme CryptoSavingsTracker -destination "platform=macOS" -only-testing:CryptoSavingsTrackerUITests
 
-# Run accessibility tests only
-xcodebuild test -scheme CryptoSavingsTracker -destination "platform=macOS" -only-testing:CryptoSavingsTrackerTests/AccessibilityTests
+# Run accessibility unit tests on macOS
+xcodebuild test -project ios/CryptoSavingsTracker.xcodeproj -scheme CryptoSavingsTrackerTests \
+  -destination 'platform=macOS' -only-testing:CryptoSavingsTrackerTests/AccessibilityTests
 ```
 
 ##### Test Configuration
@@ -420,13 +331,11 @@ xcodebuild test -scheme CryptoSavingsTracker -destination "platform=macOS" -only
 app.launchEnvironment["UITEST_RESET_DATA"] = "1"
 app.launchEnvironment["UITEST_MOCK_DATA"] = "monthly_planning"
 app.launchEnvironment["UITEST_SIMULATE_OFFLINE"] = "1"
-app.launchEnvironment["UITEST_ACCESSIBILITY"] = "1"
 ```
 
 ###### Test Schemes
 - **Debug**: Full test suite with detailed logging
 - **Release**: Performance and stability tests
-- **Accessibility**: Focus on WCAG compliance
 
 ---
 
@@ -467,7 +376,7 @@ Tests must pass these quality gates:
 - ✅ **Unit Test Coverage**: >90%
 - ✅ **Integration Test Coverage**: >80%
 - ✅ **UI Test Coverage**: >70%
-- ✅ **Accessibility Compliance**: 100% WCAG AA
+- ✅ **Palette Contrast** — selected light and dark color pairs pass the CI contrast check
 - ✅ **Performance Benchmarks**: All within limits
 - ✅ **Memory Usage**: <100MB increase
 - ✅ **Load Time**: <2 seconds cold start
@@ -647,9 +556,7 @@ Copy these new files to your project:
 - `Views/Planning/BudgetSummaryCard.swift`
 
 ##### Utilities & Performance
-- `Utilities/AccessibilityManager.swift`
-- `Utilities/AccessibilityViewModifiers.swift`
-- `Utilities/AccessibleColors.swift` (enhanced)
+- `Utilities/AccessibleColors.swift`
 
 ##### Testing
 - `CryptoSavingsTrackerTests/MonthlyPlanningTests.swift`

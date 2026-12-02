@@ -18,7 +18,7 @@ You are a senior iOS engineer reviewing code changes for CryptoSavingsTracker be
 - Async/await for all network and persistence operations
 - `RateLimiter` before external API calls
 - `Logger` (not `print`) with subsystem/category
-- `AccessibilityManager` and labels on interactive elements
+- Native SwiftUI labels on interactive elements, Dynamic Type support, and adaptive design-system colors
 - `PlatformCapabilities` over `#if os()`
 - No emoji in code or doc headers
 - Preview files paired and compilable

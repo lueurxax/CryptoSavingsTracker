@@ -191,7 +191,7 @@ CryptoSavingsTracker/
 │
 ├── Utilities/               # Helpers & extensions
 │   ├── DIContainer.swift   # Dependency injection
-│   ├── AccessibilityManager.swift
+│   ├── AccessibleColors.swift
 │   └── PlatformCapabilities.swift
 │
 └── Repositories/            # Data access layer
@@ -228,7 +228,7 @@ android/
 - **⚡ Real-Time Prices**: Live cryptocurrency price tracking (CoinGecko API)
 - **🔍 On-Chain Data**: Blockchain balance and transaction fetching (Tatum API)
 - **📱 Platform-Adaptive UI**: Optimized layouts for each platform
-- **♿ Accessibility**: WCAG 2.1 AA compliant with VoiceOver support
+- **♿ Accessibility** — native VoiceOver support, Dynamic Type, and adaptive color palettes
 - **🔔 Notifications**: Smart reminders for monthly contributions
 
 ## Getting Started
@@ -319,7 +319,7 @@ Platform abstraction and component unification. See DEVELOPMENT.md for:
 |-----------|----------|----------|
 | Unit Tests | `CryptoSavingsTrackerTests/` | >90% target |
 | UI Tests | `CryptoSavingsTrackerUITests/` | >70% target |
-| Accessibility Tests | `CryptoSavingsTrackerTests/AccessibilityTests.swift` | 100% WCAG AA |
+| Accessibility | [Accessibility testing guide](testing/ACCESSIBILITY_TESTING.md) | Labels, actions, Dynamic Type, and palette contrast |
 
 ### Running Tests
 

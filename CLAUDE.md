@@ -170,7 +170,7 @@ Visual capture snapshots live in `docs/screenshots/` and `artifacts/visual-syste
 - **Async/await** for all network and persistence operations; no completion-handler callbacks in new code
 - **Rate limiting** — use `RateLimiter` before external API calls; `BalanceCacheManager` for on-chain data
 - **Error handling** — propagate typed errors through the service layer; views consume via `Result` or `@Published` error state
-- **Accessibility** — use `AccessibilityManager` and `AccessibilityViewModifiers`; all interactive elements need labels
+- **Accessibility** — label interactive elements with native SwiftUI semantics, support Dynamic Type, and use adaptive design-system colors
 - **Logging** — use `Logger` (not `print`); include subsystem/category
 - **Preview files** — each view has a paired `*Preview.swift` file; keep them compilable
 - **Platform guards** — prefer `PlatformCapabilities` over `#if os()`; use `#if` only when unavoidable (e.g., AppKit APIs)
