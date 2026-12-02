@@ -385,7 +385,8 @@ python3 scripts/validate_visual_wave_bundle.py --wave ${VISUAL_SYSTEM_WAVE}
 
 | Component | Path |
 |-----------|------|
-| Visual component tokens | `ios/CryptoSavingsTracker/Utilities/VisualComponentTokens.swift` |
+| SwiftUI design system | `ios/CryptoSavingsTracker/Utilities/DesignSystem/` |
+| Goal progress preview shadows | `ios/CryptoSavingsTracker/Utilities/VisualElevation.swift` |
 | Accessible colors | `ios/CryptoSavingsTracker/Utilities/AccessibleColors.swift` |
 | SwiftLint config | `ios/.swiftlint.yml` |
 
