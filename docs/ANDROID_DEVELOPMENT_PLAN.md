@@ -337,7 +337,6 @@ Compare the Android portfolio balance trend in Vico and the goal dashboard forec
 |---------------|----------------|----------|
 | GoalPaymentScheduleSheet | ✅ Implemented | Done |
 | ExchangeRateWarningView | Missing | P2 |
-| AllocationPromptBanner | Missing | P2 |
 | SimplePieChart | Missing | P2 |
 | GoalSwitcherBar | Missing | P3 |
 | HeroProgressView | Missing | P3 |

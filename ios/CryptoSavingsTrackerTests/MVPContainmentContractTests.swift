@@ -227,7 +227,6 @@ struct MVPContainmentContractTests {
     func publicAssetAllocationCopyAndBehaviorStayMvpScoped() throws {
         let root = repositoryRoot()
         let assetAllocation = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetSharingView.swift")
-        let banner = try readSource(root, "ios/CryptoSavingsTracker/Views/Components/AllocationPromptBanner.swift")
         let assetRow = try readSource(root, "ios/CryptoSavingsTracker/Views/AssetRowView.swift")
 
         #expect(!assetAllocation.contains(".monthlyPlanningAssetUpdated"))
@@ -240,8 +239,6 @@ struct MVPContainmentContractTests {
 
         #expect(assetRow.contains(".sheet(isPresented: $showingAllocationView)"))
         #expect(assetRow.contains("AssetSharingView(asset: asset, currentGoalId: goal?.id, prefillRemaining: prefillRemaining)"))
-        #expect(!banner.contains("share \\(asset.currency) with other goals"))
-        #expect(banner.contains("assign \\(asset.currency)"))
         #expect(!assetRow.contains("Text(\"Share\")"))
         #expect(assetRow.contains("Text(\"Allocate\")"))
         #expect(!assetRow.contains("shareAssetButton"))
