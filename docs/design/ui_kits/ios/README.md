@@ -11,4 +11,4 @@ Open [index.html](index.html) to explore the four core finance references. The a
 
 Dashboard and Settings tabs illustrate the root navigation labels and show placeholders. Start tracking and contribution saving use fixture data. The app owns the live dates, calculations, selected asset, navigation, form behavior, and error recovery.
 
-Standalone JSX files in this directory are older references. The assembled page loads the implementation embedded in `index.html`. See the [design system](../../README.md) for the current contract.
+The interactive components are embedded in `index.html`. See the [design system](../../README.md) for the current contract.
