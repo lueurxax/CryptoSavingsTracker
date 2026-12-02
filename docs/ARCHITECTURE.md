@@ -155,7 +155,7 @@ Services/
 ├── TransactionMutationService.swift  ← Manual transaction writes and linked allocation history
 ├── TatumService.swift                ← Blockchain data wrapper (DI)
 ├── MonthlyPlanningService.swift      ← Required monthly calculations
-├── FlexAdjustmentService.swift       ← Payment flexibility
+├── MonthlyPlanService.swift          ← Draft plans and payment flexibility
 ├── SettingsSyncSharingGateway.swift  ← **Routes for Sync & Sharing**
 └── PersistenceMutationServices.swift ← Goal, asset, planning, and onboarding writes
 ```
@@ -420,9 +420,9 @@ The Monthly Planning feature implements a comprehensive zero-input planning syst
 ### Key Architectural Components
 
 - **MonthlyPlanningService**: Core calculation engine with caching and batch processing
-- **FlexAdjustmentService**: Advanced redistribution engine with multiple strategies
+- **MonthlyPlanService**: Persists draft plans and bulk payment adjustments
 - **MonthlyPlan Model**: Separate SwiftData model for planning data (not Goal extension)
-- **MonthlyPlanningViewModel**: MVVM coordinator for reactive UI state
+- **MonthlyPlanningViewModel**: Coordinates UI state and sends payment adjustments to `MonthlyPlanService`
 
 ### Design Principles
 

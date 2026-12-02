@@ -902,7 +902,7 @@ extension Goal {
 
 ##### Service Layer:
 - `MonthlyPlanningService`: Core calculations
-- `FlexAdjustmentService`: Redistribution logic
+- `MonthlyPlanService`: Persists draft payment adjustments
 - `PaydayReminderService`: Notification management
 
 #### 🎯 Key UX Recommendations Summary
@@ -1040,28 +1040,9 @@ The Planning tab replaced this widget. See the [monthly planning guide](MONTHLY_
 
 ##### Week 3: Flex Controls
 
-###### Task 2.1: Flex Adjustment Service
-**Files to Create:**
-- `/Services/FlexAdjustmentService.swift`
-- `/Models/FlexAdjustment.swift`
+###### Task 2.1: Persist payment adjustments
 
-**Redistribution Logic:**
-```swift
-enum RedistributionMode {
-    case deadlineProtect // Default
-    case priorityProtect
-    case evenPain
-}
-
-class FlexAdjustmentService {
-    static func adjustPayments(
-        requirements: [MonthlyRequirement],
-        targetPercentage: Double,
-        mode: RedistributionMode,
-        protectedGoals: Set<UUID>
-    ) -> [MonthlyRequirement]
-}
-```
+The Apple planning view model passes slider changes to `MonthlyPlanService.applyBulkFlexAdjustment`. [Payment adjustment](MONTHLY_PLANNING.md#payment-adjustment)
 
 ###### Task 2.2: Master Flex Slider
 **Files to Create:**
@@ -1142,11 +1123,10 @@ CryptoSavingsTracker/
 ├── Models/
 │   ├── MonthlyPlan.swift (NEW)
 │   ├── MonthlyRequirement.swift (NEW)
-│   ├── FlexAdjustment.swift (NEW)
 │   └── Item.swift (MODIFY - add Goal extensions)
 ├── Services/
 │   ├── MonthlyPlanningService.swift (NEW)
-│   ├── FlexAdjustmentService.swift (NEW)
+│   ├── MonthlyPlanService.swift
 │   └── PaydayReminderService.swift (NEW)
 ├── ViewModels/
 │   └── PlanningViewModel.swift (NEW)
@@ -1172,7 +1152,7 @@ CryptoSavingsTracker/
 
 ##### Unit Tests
 - MonthlyPlanningService calculations
-- FlexAdjustmentService redistribution logic
+- Persisted flex adjustments and protection or skip transitions. [Flex regression tests](../ios/CryptoSavingsTrackerTests/MonthlyPlanningFlexRegressionTests.swift)
 - Goal extension computed properties
 - Currency conversion accuracy
 

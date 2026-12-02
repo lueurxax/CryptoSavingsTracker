@@ -86,7 +86,7 @@ SwiftUI View
 | `MonthlyPlanningService` | Required monthly contributions |
 | `ExecutionTrackingService` | Monthly execution records, snapshots |
 | `BudgetCalculatorService` | Budget health analysis |
-| `FlexAdjustmentService` | Payment flexibility adjustments |
+| `MonthlyPlanService` | Draft plan persistence and payment flexibility adjustments |
 | `ExchangeRateService` | Fiat/crypto conversion |
 | `CoinGeckoService` | Real-time price feeds |
 | `BalanceService` | On-chain balance fetching |

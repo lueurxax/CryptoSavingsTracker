@@ -310,11 +310,6 @@ class DIContainer: ObservableObject {
         return MonthlyPlanningService(exchangeRateService: createFallbackExchangeRateService(), tatumService: createMockTatumService())
     }
     
-    // MARK: - Flex Adjustment Service Factory
-    func makeFlexAdjustmentService(modelContext: ModelContext) -> FlexAdjustmentService {
-        return FlexAdjustmentService(exchangeRateService: exchangeRateService, modelContext: modelContext)
-    }
-
     // MARK: - Budget Calculator Service Factory
     func budgetCalculatorService(modelContext: ModelContext) -> BudgetCalculatorService {
         return BudgetCalculatorService(

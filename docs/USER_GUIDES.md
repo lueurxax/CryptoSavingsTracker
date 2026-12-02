@@ -135,35 +135,7 @@ func testRequirementStatusLogic() {
 
 ##### Flex Adjustment Tests
 
-```swift
-@Test("Flex adjustment redistribution")
-func testFlexAdjustmentRedistribution() async {
-    let flexService = FlexAdjustmentService()
-    let requirements = createTestRequirements([
-        ("Goal A", 1000.0, .flexible),
-        ("Goal B", 800.0, .flexible),
-        ("Goal C", 600.0, .protected)
-    ])
-    
-    let adjusted = await flexService.applyFlexAdjustment(
-        requirements: requirements,
-        adjustment: 0.5, // 50% reduction
-        protectedGoalIds: [requirements[2].goalId], // Goal C protected
-        skippedGoalIds: [],
-        strategy: .balanced
-    )
-    
-    // Goal A and B should be reduced, Goal C unchanged
-    #expect(adjusted[0].adjustedAmount < requirements[0].requiredMonthly)
-    #expect(adjusted[1].adjustedAmount < requirements[1].requiredMonthly)
-    #expect(adjusted[2].adjustedAmount == requirements[2].requiredMonthly)
-    
-    // Total reduction should be redistributed
-    let totalOriginal = requirements.reduce(0) { $0 + $1.requiredMonthly }
-    let totalAdjusted = adjusted.reduce(0) { $0 + $1.adjustedAmount }
-    #expect(totalAdjusted < totalOriginal)
-}
-```
+Test repeated slider changes and protection or skip transitions through the persisted draft plans. [Flex regression tests](../ios/CryptoSavingsTrackerTests/MonthlyPlanningFlexRegressionTests.swift)
 
 ##### Currency Conversion Tests
 
@@ -196,36 +168,7 @@ func testCurrencyConversion() async {
 
 ##### Service Coordination Tests
 
-```swift
-@Test("End-to-end monthly planning workflow")
-func testCompleteMonthlyPlanningWorkflow() async {
-    // Setup test environment
-    let container = createTestModelContainer()
-    let context = container.mainContext
-    
-    // Create test data
-    let goals = await createTestGoalsInContext(context)
-    
-    // Initialize services
-    let planningService = MonthlyPlanningService(exchangeRateService: MockExchangeRateService())
-    let flexService = FlexAdjustmentService(planningService: planningService, modelContext: context)
-    
-    // Test complete workflow
-    let requirements = await planningService.calculateMonthlyRequirements(for: goals)
-    let adjusted = await flexService.applyFlexAdjustment(
-        requirements: requirements,
-        adjustment: 0.75,
-        protectedGoalIds: [],
-        skippedGoalIds: [],
-        strategy: .balanced
-    )
-    
-    // Verify results
-    #expect(requirements.count == goals.count, "Should calculate requirement for each goal")
-    #expect(adjusted.count == requirements.count, "Should adjust all requirements")
-    #expect(adjusted.allSatisfy { $0.adjustedAmount >= 0 }, "All adjusted amounts should be non-negative")
-}
-```
+Drive the slider through `MonthlyPlanningViewModel.applyFlexAdjustment(_:)` and fetch the saved draft in a separate `ModelContext`. `latestSliderAdjustmentWinsDelayedConversion` checks that the latest adjustment survives an earlier currency-conversion response. [Integration example](../ios/CryptoSavingsTrackerTests/MonthlyPlanningFlexRegressionTests.swift)
 
 ##### Notification Integration
 
@@ -581,7 +524,7 @@ The following are the core functionalities of CryptoSavingsTracker that require 
 *   **Asset Management:** Add, Remove, Manual Balance updates, On-chain Balance fetching (for various chains/currencies).
 *   **Transaction Tracking:** Add Manual Transactions (deposits/withdrawals), Fetch On-chain Transaction History, Correct parsing and display of transaction details.
 *   **Progress Tracking & Visualization:** Accurate calculation of goal progress, current total, daily targets. Correct rendering and data integrity of charts (Balance History, Asset Composition).
-*   **Monthly Planning:** Accurate calculation of monthly requirements, application of flex adjustments (various strategies), correct redistribution logic, persistence of planning settings.
+*   **Monthly Planning:** Accurate monthly requirements, saved flex adjustments, protection and skip rules, and persistence of planning settings.
 *   **API Integration:** Robust error handling for CoinGecko and Tatum APIs (network errors, rate limits, invalid responses). Correct data mapping from API responses to app models.
 *   **Data Persistence:** Reliable saving and loading of all application data using SwiftData, including relationships between models.
 *   **Platform Adaptiveness:** Consistent and functional UI/UX across iOS, macOS, and visionOS. Platform-specific navigation and UI elements (e.g., sheets vs. popovers).
@@ -596,7 +539,7 @@ The following are the core functionalities of CryptoSavingsTracker that require 
     *   **Focus:** Isolated testing of individual functions, methods, and business logic components.
     *   **Actionable Items:**
         *   **Refactor Service Tests:** Update existing service tests (e.g., `ExchangeRateServiceTests`, `BalanceServiceTests`, `TransactionServiceTests`, `MonthlyPlanningServiceTests`) to fully leverage the new protocol-based dependency injection. This will involve creating mock implementations of service protocols and injecting them into the services under test.
-        *   **Expand Coverage:** Add unit tests for new or complex logic, especially within `GoalCalculationService`, `FlexAdjustmentService` (for various redistribution strategies), and any complex data transformations.
+        *   **Expand Coverage:** Add unit tests for complex logic in goal calculations, persisted payment adjustments, and data transformations.
         *   **Error Handling:** Ensure comprehensive unit tests for all defined error cases in services.
 *   **UI Testing (Expanded):**
     *   **Focus:** End-to-end user flows, UI interactions, and visual correctness across platforms.
@@ -669,28 +612,9 @@ let container = try ModelContainer(for:
 )
 ```
 
-###### 2. Update DIContainer
-Add these methods to your `DIContainer.swift`:
+###### 2. Set up planning services
 
-```swift
-// Add private property
-private lazy var _monthlyPlanningService = MonthlyPlanningService(
-    exchangeRateService: exchangeRateService
-)
-
-// Add public accessor
-var monthlyPlanningService: MonthlyPlanningService {
-    return _monthlyPlanningService
-}
-
-// Add factory method
-func makeFlexAdjustmentService(modelContext: ModelContext) -> FlexAdjustmentService {
-    return FlexAdjustmentService(
-        planningService: monthlyPlanningService,
-        modelContext: modelContext
-    )
-}
-```
+`MonthlyPlanningViewModel` gets its draft-plan service from `DIContainer`. The view model sends payment adjustments to `MonthlyPlanService.applyBulkFlexAdjustment`. [View model](../ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift) · [Dependency container](../ios/CryptoSavingsTracker/Utilities/DIContainer.swift)
 
 ##### Planning Entry Point
 
@@ -704,7 +628,7 @@ Copy these new files to your project:
 
 ##### Core Services
 - `Services/MonthlyPlanningService.swift`
-- `Services/FlexAdjustmentService.swift` 
+- `Services/MonthlyPlanService.swift`
 - `Services/ExchangeRateService.swift` (enhanced)
 
 ##### Data Models  
@@ -729,7 +653,7 @@ Copy these new files to your project:
 
 ##### Testing
 - `CryptoSavingsTrackerTests/MonthlyPlanningTests.swift`
-- `CryptoSavingsTrackerTests/FlexAdjustmentTests.swift`
+- `CryptoSavingsTrackerTests/MonthlyPlanningFlexRegressionTests.swift`
 - `CryptoSavingsTrackerTests/AccessibilityTests.swift`
 - `CryptoSavingsTrackerUITests/MonthlyPlanningUITests.swift`
 

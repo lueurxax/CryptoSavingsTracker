@@ -90,8 +90,8 @@ The container shows `PlanningView` while planning and `MonthlyExecutionView` whi
 ┌──────────────▼─────────────────────────────────────▼────────────────────┐
 │                            SERVICES                                      │
 │  ┌─────────────────────┐  ┌─────────────────────┐  ┌──────────────────┐ │
-│  │ MonthlyPlanService  │  │ ExecutionTracking   │  │ FlexAdjustment   │ │
-│  │ (Plan CRUD & state) │  │ Service (lifecycle) │  │ Service          │ │
+│  │ MonthlyPlanService  │  │ ExecutionTracking   │  │ BudgetCalculator │ │
+│  │ (plans and flex)    │  │ Service (lifecycle) │  │ Service          │ │
 │  └─────────┬───────────┘  └──────────┬──────────┘  └──────────────────┘ │
 │            │              ┌──────────┴──────────┐                       │
 │  ┌─────────▼───────────┐  │ ExecutionProgress   │  ┌──────────────────┐ │
@@ -133,8 +133,8 @@ The container shows `PlanningView` while planning and `MonthlyExecutionView` whi
 ┌─────────────────────────────────────────────▼───────────────────────────┐
 │  2. FLEX ADJUSTMENT (optional)                                          │
 │                                                                         │
-│  MonthlyPlan ──→ FlexAdjustmentService ──→ Adjusted amounts             │
-│                  (redistribute savings)     (protected/flexible/skipped)│
+│  PlanningView ──→ MonthlyPlanningViewModel ──→ MonthlyPlanService      │
+│                                                  (persist draft amounts)│
 └─────────────────────────────────────────────┬───────────────────────────┘
                                               │
 ┌─────────────────────────────────────────────▼───────────────────────────┐
@@ -573,39 +573,11 @@ struct DerivedEvent {
 4. Compute funded amounts using pro-rata allocation when balance < targets
 5. Generate events for deltas exceeding epsilon
 
-### FlexAdjustmentService
+### Payment adjustment
 
-**Location**: `ios/CryptoSavingsTracker/Services/FlexAdjustmentService.swift`
+`PlanningView` calls `MonthlyPlanningViewModel.applyFlexAdjustment(_:)`. The view model bounds the multiplier to 0–150% and passes it to `MonthlyPlanService.applyBulkFlexAdjustment`, which saves eligible draft plans using `requiredMonthly` as the base for every change. The service applies protection and skip rules and can clear flexible overrides on reset. [View model](../ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift) · [Plan service](../ios/CryptoSavingsTracker/Services/MonthlyPlanService.swift)
 
-Intelligent redistribution engine for flexible payment adjustments.
-
-**Key Methods**:
-
-```swift
-func applyFlexAdjustment(
-    requirements: [MonthlyRequirement],
-    adjustment: Double,
-    protectedGoalIds: Set<UUID>,
-    skippedGoalIds: Set<UUID>,
-    strategy: RedistributionStrategy
-) async -> [AdjustedRequirement]
-
-func simulateAdjustment(
-    requirements: [MonthlyRequirement],
-    adjustment: Double,
-    protectedGoalIds: Set<UUID>,
-    skippedGoalIds: Set<UUID>
-) async -> AdjustmentSimulation
-```
-
-**Redistribution Strategies**:
-
-| Strategy | Description |
-|----------|-------------|
-| `balanced` | Equal distribution to eligible goals (capped at 150%) |
-| `prioritizeUrgent` | Focus on shortest deadlines first |
-| `prioritizeLargest` | Allocate proportionally to goal size |
-| `minimizeRisk` | Prioritize high-risk goals for funding |
+The regression suite covers repeated slider changes, protection and skip transitions, and late currency-conversion responses. [Flex regression tests](../ios/CryptoSavingsTrackerTests/MonthlyPlanningFlexRegressionTests.swift)
 
 ---
 
@@ -835,7 +807,6 @@ class MonthlyPlanningSettings: ObservableObject {
 | MonthlyPlanService | `ios/CryptoSavingsTracker/Services/MonthlyPlanService.swift` |
 | ExecutionTrackingService | `ios/CryptoSavingsTracker/Services/ExecutionTrackingService.swift` |
 | ExecutionProgressCalculator | `ios/CryptoSavingsTracker/Services/ExecutionProgressCalculator.swift` |
-| FlexAdjustmentService | `ios/CryptoSavingsTracker/Services/FlexAdjustmentService.swift` |
 | AutomationScheduler | `ios/CryptoSavingsTracker/Services/AutomationScheduler.swift` |
 | **ViewModels** | |
 | MonthlyPlanningViewModel | `ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift` |

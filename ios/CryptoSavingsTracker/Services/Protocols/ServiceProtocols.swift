@@ -181,33 +181,6 @@ extension ExchangeRateServiceProtocol {
     func rateSnapshotEvidence(from: String, to: String) -> ExchangeRateSnapshotEvidence? { nil }
 }
 
-protocol FlexAdjustmentServiceProtocol {
-    func applyFlexAdjustment(
-        requirements: [MonthlyRequirement],
-        adjustment: Double,
-        protectedGoalIds: Set<UUID>,
-        skippedGoalIds: Set<UUID>,
-        strategy: RedistributionStrategy
-    ) async -> [AdjustedRequirement]
-
-    func calculateOptimalAdjustment(
-        requirements: [MonthlyRequirement],
-        targetTotal: Double,
-        protectedGoalIds: Set<UUID>,
-        skippedGoalIds: Set<UUID>,
-        displayCurrency: String
-    ) async -> OptimalAdjustmentResult
-
-    func simulateAdjustment(
-        requirements: [MonthlyRequirement],
-        adjustment: Double,
-        protectedGoalIds: Set<UUID>,
-        skippedGoalIds: Set<UUID>
-    ) async -> AdjustmentSimulation
-
-    func clearCache()
-}
-
 protocol GoalCalculationServiceProtocol {
     // Instance methods (preferred for DI/mocking)
     func getCurrentTotalResult(for goal: Goal) async -> GoalCurrentTotalResult

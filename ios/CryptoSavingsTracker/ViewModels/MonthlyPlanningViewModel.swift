@@ -286,7 +286,6 @@ final class MonthlyPlanningViewModel: ObservableObject {
     private let budgetCalculatorService: BudgetCalculatorService
     private let planningMutationService: PlanningMutationServiceProtocol
     private let modelContext: ModelContext
-    private var flexService: FlexAdjustmentService?
     private var cancellables = Set<AnyCancellable>()
     private var currentPlans: [MonthlyPlan] = []
     private var isApplyingBudgetMigration = false
@@ -317,7 +316,6 @@ final class MonthlyPlanningViewModel: ObservableObject {
         exchangeRateService: ExchangeRateServiceProtocol? = nil,
         budgetCalculatorService: BudgetCalculatorService? = nil,
         planningMutationService: PlanningMutationServiceProtocol? = nil,
-        flexService: FlexAdjustmentService? = nil,
         settings: MonthlyPlanningSettings? = nil,
         now: @escaping () -> Date = Date.init,
         configureObservers: Bool
@@ -332,7 +330,6 @@ final class MonthlyPlanningViewModel: ObservableObject {
             ?? BudgetCalculatorService(exchangeRateService: self.exchangeRateService)
         self.planningMutationService = planningMutationService
             ?? DIContainer.shared.makePlanningMutationService(modelContext: modelContext)
-        self.flexService = flexService ?? DIContainer.shared.makeFlexAdjustmentService(modelContext: modelContext)
         self.planningMonthLabel = self.planService.currentMonthLabel()
         
         // Initialize display currency from settings
