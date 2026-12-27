@@ -78,6 +78,8 @@ jobs:
           - suite: planning
             filters: >-
               -only-testing:CryptoSavingsTrackerUITests/MonthlyPlanningUITests
+          - suite: cycle
+            filters: >-
               -only-testing:CryptoSavingsTrackerUITests/MonthlyPlanningCycleUITests
               -only-testing:CryptoSavingsTrackerUITests/MonthlyPlanningRoutingUITests
           - suite: contributions
@@ -101,10 +103,12 @@ jobs:
             -parallel-testing-enabled NO \
             -resultBundlePath "$RESULT_BUNDLE_PATH" \
             "${test_filters[@]}" test
-      - name: Upload failed contribution UI test results
-        if: failure() && matrix.suite == 'contributions'
+      - name: Upload failed UI test results
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-contributions-failure-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/planning-ui-contributions.xcresult
+          name: ios-${{ matrix.suite }}-failure-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/planning-ui-${{ matrix.suite }}.xcresult
+            ~/Library/Logs/DiagnosticReports/CryptoSavingsTracker-*.ips
           if-no-files-found: warn
