@@ -216,7 +216,8 @@ final class ExecutionTrackingService {
         let events = try calculator.eventsBeforeStart(for: goals, monthLabel: monthLabel, startedAt: startedAt)
         let (_, contributions) = try await calculator.contributionSnapshots(for: events)
         let preStartContributions = Dictionary(grouping: contributions, by: \.goalId)
-        let originalPlans = plans.map(ProtectedStartPlanState.init)
+        let validatorSnapshots = protectedPlanValidator == nil ? [] : plans.map(ProtectedStartPlanState.init)
+        let wasClean = !modelContext.hasChanges
         let calculationInputs: ProtectedDraftFinancialInputs?
         let prepared: (BudgetCalculatorPlan, ProtectedPlanningContext)?
         if let protectedPlanValidator {
@@ -282,7 +283,18 @@ final class ExecutionTrackingService {
         do {
             return try commitStart()
         } catch {
-            originalPlans.forEach { $0.restore() }
+            // A custom validator may write its result directly into the supplied rows.
+            // Reassigning their old values alone leaves SwiftData marking the draft dirty.
+            let touchedOnlyPlans = modelContext.insertedModelsArray.isEmpty
+                && modelContext.deletedModelsArray.isEmpty
+                && modelContext.changedModelsArray.allSatisfy { changed in
+                    plans.contains { $0 === changed }
+                }
+            if wasClean && touchedOnlyPlans {
+                modelContext.rollback()
+            } else {
+                validatorSnapshots.forEach { $0.restore() }
+            }
             throw error
         }
     }
