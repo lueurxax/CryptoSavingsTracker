@@ -318,6 +318,7 @@ extension MonthlyPlanningContainerContent {
 
     @ViewBuilder
     private func stateIndicatorBanner(cycleState: UiCycleState) -> some View {
+        let alternative = planningViewModel.alternativePlanningMonth(for: cycleState)
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 Image(systemName: iconName(for: cycleState))
@@ -336,10 +337,12 @@ extension MonthlyPlanningContainerContent {
                         .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
                         .accessibilityIdentifier("planningMonthLabel")
                 }
+                .padding(alternative == nil ? [] : .vertical)
+                .layoutPriority(alternative == nil ? 0 : 1)
 
-                Spacer()
+                Spacer(minLength: 0)
 
-                if let alternative = planningViewModel.alternativePlanningMonth(for: cycleState) {
+                if let alternative {
                     Button {
                         planningViewModel.selectPlanningMonth(alternative)
                         Task {
@@ -347,9 +350,12 @@ extension MonthlyPlanningContainerContent {
                             await planningViewModel.loadMonthlyRequirements()
                         }
                     } label: {
-                        Label(formatMonthLabel(alternative), systemImage: "calendar")
-                            .font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
+                        ViewThatFits(in: .horizontal) {
+                            Label(formatMonthLabel(alternative), systemImage: "calendar")
+                            Text(formatMonthLabel(alternative))
+                            Image(systemName: "calendar")
+                        }
+                        .font(.subheadline)
                     }
                     .designSystemSecondaryButton()
                     .accessibilityLabel("Plan for \(formatMonthLabel(alternative))")
@@ -404,7 +410,7 @@ extension MonthlyPlanningContainerContent {
                 .accessibilityIdentifier("reviewProtectedDraftConflict")
             }
         }
-        .padding()
+        .padding(alternative == nil ? .all : .horizontal)
         .background(backgroundColor(for: cycleState))
     }
 
