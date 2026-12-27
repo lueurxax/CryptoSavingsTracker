@@ -96,6 +96,14 @@ final class CurrentMonthTrackingTests: XCTestCase {
     }
 
     func testProtectedStartRollsBackFailedSaveAndCanRetryAndUndo() async throws {
+        try await checkProtectedStartRetry(replacingBaseline: true)
+    }
+
+    func testProtectedStartCanRetryAfterRollingBackFirstBaseline() async throws {
+        try await checkProtectedStartRetry(replacingBaseline: false)
+    }
+
+    private func checkProtectedStartRetry(replacingBaseline: Bool) async throws {
         enum SaveError: Error { case injected }
         final class UndoProbe: NSObject { var wasUndone = false }
 
@@ -117,9 +125,12 @@ final class CurrentMonthTrackingTests: XCTestCase {
         context.insert(asset)
         context.insert(Transaction(amount: 30, asset: asset, date: deposit))
         context.insert(AssetAllocation(asset: asset, goal: goal, amount: 30))
-        let oldBaseline = AllocationHistory(asset: asset, goal: goal, amount: 12, timestamp: today)
-        let oldBaselineID = oldBaseline.id
-        context.insert(oldBaseline)
+        var baselineIDs: [UUID] = []
+        if replacingBaseline {
+            let oldBaseline = AllocationHistory(asset: asset, goal: goal, amount: 12, timestamp: today)
+            baselineIDs.append(oldBaseline.id)
+            context.insert(oldBaseline)
+        }
         context.insert(plan)
         context.insert(head)
         let revision = ProtectedPlanningContext(month: month, budget: nil, currency: "USD", paymentDay: 5,
@@ -146,6 +157,13 @@ final class CurrentMonthTrackingTests: XCTestCase {
         } catch SaveError.injected {}
 
         XCTAssertTrue(context.undoManager === undo)
+        XCTAssertFalse(context.hasChanges)
+        XCTAssertEqual(goal.allocations?.first?.amountValue, 30)
+        XCTAssertEqual(asset.allocations?.first?.amountValue, 30)
+        XCTAssertEqual(asset.transactions?.count, 1)
+        XCTAssertEqual((goal.allocationHistory ?? []).map(\.id), baselineIDs)
+        XCTAssertEqual((asset.allocationHistory ?? []).map(\.id), baselineIDs)
+        XCTAssertTrue((head.plans ?? []).isEmpty)
         undo.undo()
         XCTAssertTrue(probe.wasUndone)
         for reader in [context, ModelContext(container)] {
@@ -159,10 +177,12 @@ final class CurrentMonthTrackingTests: XCTestCase {
             XCTAssertNil(row.protectedMonthlyMinimum)
             XCTAssertTrue(try reader.fetch(FetchDescriptor<ExecutionSnapshot>()).isEmpty)
             let history = try reader.fetch(FetchDescriptor<AllocationHistory>())
-            XCTAssertEqual(history.map(\.id), [oldBaselineID])
-            XCTAssertEqual(history.first?.amount, 12)
-            XCTAssertEqual(history.first?.asset?.id, asset.id)
-            XCTAssertEqual(history.first?.goal?.id, goal.id)
+            XCTAssertEqual(history.map(\.id), baselineIDs)
+            if replacingBaseline {
+                XCTAssertEqual(history.first?.amount, 12)
+                XCTAssertEqual(history.first?.asset?.id, asset.id)
+                XCTAssertEqual(history.first?.goal?.id, goal.id)
+            }
         }
 
         let retry = ExecutionTrackingService(modelContext: context, exchangeRateService: MockExchangeRateService(),

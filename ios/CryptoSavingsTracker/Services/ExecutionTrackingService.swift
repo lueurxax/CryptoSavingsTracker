@@ -277,7 +277,8 @@ final class ExecutionTrackingService {
             // On iOS 26.5 installing an UndoManager after writing protected amounts traps in
             // SwiftData.save(). Own the entire synchronous edit, including the initial amounts.
             return try PersistenceOperationTransaction.performOnCleanContext(
-                in: modelContext, saveChanges: saveChanges, mutation: commitStart
+                in: modelContext, saveChanges: saveChanges,
+                afterRollback: { try self.reloadStartRelationships(for: monthLabel) }, mutation: commitStart
             )
         }
         do {
@@ -297,6 +298,20 @@ final class ExecutionTrackingService {
             }
             throw error
         }
+    }
+
+    // On iOS 27, rolling back baseline changes can leave unresolved SwiftData snapshots
+    // in the inverse relationships. Materialize them before the UI reads the draft again.
+    private func reloadStartRelationships(for month: String) throws {
+        var goals = FetchDescriptor<Goal>()
+        goals.relationshipKeyPathsForPrefetching = [\.allocations, \.allocationHistory]
+        _ = try modelContext.fetch(goals)
+        var assets = FetchDescriptor<Asset>()
+        assets.relationshipKeyPathsForPrefetching = [\.allocations, \.allocationHistory, \.transactions]
+        _ = try modelContext.fetch(assets)
+        var records = FetchDescriptor<MonthlyExecutionRecord>(predicate: #Predicate { $0.monthLabel == month })
+        records.relationshipKeyPathsForPrefetching = [\.plans, \.completionEvents]
+        _ = try modelContext.fetch(records)
     }
 
     private func needsProtectedPlanValidation(monthLabel: String, plans: [MonthlyPlan], goals: [Goal]) throws -> Bool {

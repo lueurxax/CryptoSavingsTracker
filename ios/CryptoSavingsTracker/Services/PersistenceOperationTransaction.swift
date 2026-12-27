@@ -118,6 +118,7 @@ enum PersistenceOperationTransaction {
     static func performOnCleanContext<Result>(
         in modelContext: ModelContext,
         saveChanges: () throws -> Void,
+        afterRollback: () throws -> Void = {},
         mutation: () throws -> Result
     ) throws -> Result {
         try assertNoUnrelatedPendingChanges(in: modelContext, allowing: [])
@@ -138,6 +139,7 @@ enum PersistenceOperationTransaction {
             return result
         } catch {
             modelContext.rollback()
+            try afterRollback()
             throw error
         }
     }
