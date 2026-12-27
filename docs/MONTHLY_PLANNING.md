@@ -21,6 +21,10 @@ After **Start Tracking**, Monthly Execution shows this month's planned amount, t
 
 Set **Payment Day** under **Settings → Monthly Planning**. Choose a day from the 1st through the 28th. The setting is shared through iCloud on devices signed in to the same Apple Account and is used when calculating a new plan.
 
+Planning opens the current UTC month until it ends or you finish tracking it. The calendar button in the Planning Mode banner opens next month’s draft. Use the same button to return. Switching drafts keeps each month’s budget and manual amounts separate. Starting the next month early prevents tracking the current month while the next one is active.
+
+For a plan with a protected minimum, you can still start tracking after Payment Day. The current draft uses today for the missed payment and credits contributions already recorded this month. Later payments stay on the configured day. For example, a plan started on December 31 with Payment Day 5 includes December 31 and January 5. Incomplete or conflicting revisions still follow the synchronization and draft recovery rules.
+
 Choosing the day can also recover this month's complete draft when its saved copies agree on the budget and the goal edits can all be kept. If you need to choose which values to keep, open **Review Drafts**. A recovered draft uses the day from Settings if it is still available in that month. Existing consistent protected drafts, months in progress and closed months keep their recorded dates.
 
 ### Protected monthly minimum on iOS and macOS

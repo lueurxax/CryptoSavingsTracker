@@ -38,6 +38,7 @@ private struct MonthlyPlanningContainerContent: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var executionRecord: MonthlyExecutionRecord?
     @State private var isLoading = true
+    @State private var isStarting = false
     @State private var showStartTrackingConfirmation = false
     @State private var startConfirmationMonth: String?
     @State private var showReturnToPlanningConfirmation = false
@@ -291,11 +292,22 @@ private struct MonthlyPlanningContainerContent: View {
                 }
             }
         } message: {
-            Text("This starts tracking for \(formattedStartConfirmationMonth). You can undo within \(MonthlyPlanningSettings.shared.undoWindowString).")
+            if case .planning(_, .selectedUpcomingMonth) = cycleState,
+               let current = planningViewModel.alternativePlanningMonth(for: cycleState) {
+                Text("""
+                You can’t track \(formatMonthLabel(current)) while \(formattedStartConfirmationMonth) is active. \
+                You can undo within \(MonthlyPlanningSettings.shared.undoWindowString).
+                """)
+            } else {
+                Text("This starts tracking for \(formattedStartConfirmationMonth). You can undo within \(MonthlyPlanningSettings.shared.undoWindowString).")
+            }
         }
+        .disabled(isStarting)
     }
+}
 
-    // MARK: - State Indicator Banner
+// MARK: - State Indicator Banner
+extension MonthlyPlanningContainerContent {
 
     private var allowsStartTracking: Bool {
         if case .planning = cycleState {
@@ -326,6 +338,24 @@ private struct MonthlyPlanningContainerContent: View {
                 }
 
                 Spacer()
+
+                if let alternative = planningViewModel.alternativePlanningMonth(for: cycleState) {
+                    Button {
+                        planningViewModel.selectPlanningMonth(alternative)
+                        Task {
+                            await loadExecutionRecord()
+                            await planningViewModel.loadMonthlyRequirements()
+                        }
+                    } label: {
+                        Label(formatMonthLabel(alternative), systemImage: "calendar")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .designSystemSecondaryButton()
+                    .accessibilityLabel("Plan for \(formatMonthLabel(alternative))")
+                    .accessibilityIdentifier("planningSwitchMonth")
+                    .disabled(planningViewModel.isLoading || isStarting)
+                }
 
                 if case .conflict(_, .protectedDraftConflict) = cycleState {
                     Button {
@@ -533,9 +563,9 @@ extension MonthlyPlanningContainerContent {
     }
 
     private func startTracking(confirmedMonth: String) async {
-        guard canPerform(.startTracking) else {
-            return
-        }
+        guard !isStarting, canPerform(.startTracking) else { return }
+        isStarting = true
+        defer { isStarting = false }
         do {
             AppLog.info("startTracking: Step 1 - Fetching active goals", category: .executionTracking)
             // 1. Fetch active goals

@@ -57,6 +57,10 @@ enum UITestFlags {
         args.contains("UITEST_SEED_GOALS")
     }
 
+    static var shouldProtectSeededGoal: Bool {
+        args.contains("UITEST_PROTECT_SEEDED_GOAL")
+    }
+
     static var shouldSeedExecutionGoals: Bool {
         args.contains("UITEST_SEED_EXECUTION_GOALS")
     }

@@ -172,6 +172,14 @@ final class ProtectedDraftMembershipTests: XCTestCase {
     }
 
     func testGoalEditLeavesIncompleteExpiredDraftAndRevisesNextMonth() async throws {
+        try await verifyLateGoalEdit(completeCurrentDraft: false)
+    }
+
+    func testGoalEditRevisesBothCompleteDraftsAfterPaymentDayWithoutMovingManualAmounts() async throws {
+        try await verifyLateGoalEdit(completeCurrentDraft: true)
+    }
+
+    private func verifyLateGoalEdit(completeCurrentDraft: Bool) async throws {
         let container = try TestContainer.create()
         let context = container.mainContext
         let a = try storeGoal(in: context, protected: true)
@@ -179,11 +187,21 @@ final class ProtectedDraftMembershipTests: XCTestCase {
         let goalIDs = [a.id, b.id]
         let nextMonth = "2027-02"
         let oldHead = MonthlyExecutionRecord(monthLabel: month, goalIds: goalIDs)
-        let oldData = try ProtectedPlanningContext(
-            month: month, budget: 200, currency: "EUR", paymentDay: 5, goalIDs: goalIDs
-        ).revised(protectedGoalIDs: [a.id]).encoded()
+        let oldRevision = ProtectedPlanningContext(
+            month: month, budget: 175, currency: "EUR", paymentDay: 5, goalIDs: goalIDs
+        ).revised(protectedGoalIDs: [a.id])
+        let oldData = try oldRevision.encoded()
         oldHead.protectedDraftContextData = oldData
         context.insert(oldHead)
+        if completeCurrentDraft {
+            let rows = goalIDs.map { id in
+                MonthlyPlan(goalId: id, monthLabel: month, requiredMonthly: 100,
+                            remainingAmount: 100, monthsRemaining: 1, currency: "EUR")
+            }
+            rows[1].setCustomAmount(75)
+            for row in rows { context.insert(row) }
+            try oldRevision.store(on: rows, record: oldHead)
+        }
         let nextRows = goalIDs.map { id in
             MonthlyPlan(goalId: id, monthLabel: nextMonth, requiredMonthly: 100,
                         remainingAmount: 100, monthsRemaining: 1, currency: "EUR")
@@ -203,9 +221,24 @@ final class ProtectedDraftMembershipTests: XCTestCase {
 
         let durable = ModelContext(container)
         let storedRows = try durable.fetch(FetchDescriptor<MonthlyPlan>())
-        let nextRevision = try XCTUnwrap(ProtectedPlanningContext.current(for: nextMonth, plans: storedRows, in: durable))
+        let nextRevision = try XCTUnwrap(ProtectedPlanningContext.current(
+            for: nextMonth, plans: storedRows.filter { $0.monthLabel == nextMonth }, in: durable
+        ))
         XCTAssertEqual(Set(nextRevision.protectedGoalIDs ?? []), Set(goalIDs))
-        XCTAssertEqual(try ProtectedPlanningContext.record(for: month, in: durable)?.protectedDraftContextData, oldData)
+        XCTAssertEqual(nextRevision.budget, 200)
+        let currentRows = storedRows.filter { $0.monthLabel == month }
+        if completeCurrentDraft {
+            let revision = try XCTUnwrap(ProtectedPlanningContext.current(for: month, plans: currentRows, in: durable))
+            XCTAssertNotEqual(revision.revisionID, oldRevision.revisionID)
+            XCTAssertEqual(Set(revision.protectedGoalIDs ?? []), Set(goalIDs))
+            XCTAssertEqual(revision.budget, oldRevision.budget)
+            XCTAssertEqual(revision.paymentDay, oldRevision.paymentDay)
+            XCTAssertEqual(currentRows.first { $0.goalId == b.id }?.customAmount, 75)
+            XCTAssertTrue(nextRows.allSatisfy { $0.customAmount == nil })
+        } else {
+            XCTAssertTrue(currentRows.isEmpty)
+            XCTAssertEqual(try ProtectedPlanningContext.record(for: month, in: durable)?.protectedDraftContextData, oldData)
+        }
     }
 
     func testFailedBootstrapRollsBackHeadAndRows() async throws {

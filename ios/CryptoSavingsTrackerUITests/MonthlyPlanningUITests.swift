@@ -78,7 +78,7 @@ final class MonthlyPlanningUITests: XCTestCase {
         launchApp(seedArguments: seedArguments, monthlyBudget: monthlyBudget)
     }
 
-    private func previousMonthTitle() -> String {
+    private func monthTitle(offset: Int, from date: Date = Date()) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         let formatter = DateFormatter()
@@ -86,7 +86,7 @@ final class MonthlyPlanningUITests: XCTestCase {
         formatter.calendar = calendar
         formatter.timeZone = calendar.timeZone
         formatter.dateFormat = "MMMM yyyy"
-        return formatter.string(from: calendar.date(byAdding: .month, value: -1, to: Date()) ?? Date())
+        return formatter.string(from: calendar.date(byAdding: .month, value: offset, to: date) ?? date)
     }
 
     private func scrollTo(_ element: XCUIElement, in scrollView: XCUIElement) {
@@ -201,7 +201,7 @@ final class MonthlyPlanningUITests: XCTestCase {
 
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        let expectedTitle = "Delete \(seededGoalName) draft for \(previousMonthTitle())?"
+        let expectedTitle = "Delete \(seededGoalName) draft for \(monthTitle(offset: -1))?"
         XCTAssertTrue(alert.staticTexts[expectedTitle].exists)
         XCTAssertTrue(alert.buttons["Delete Draft"].exists)
 
@@ -219,6 +219,55 @@ final class MonthlyPlanningUITests: XCTestCase {
     }
 
     #if os(iOS)
+    func testProtectedGoalCanSwitchMonthsAndStartCurrentMonth() {
+        relaunch(seedArguments: [
+            "UITEST_SEED_GOALS", "UITEST_PROTECT_SEEDED_GOAL",
+            "-MonthlyPlanning.PaymentDay", "1", "-MonthlyPlanning.ConfiguredPaymentDay", "1"
+        ])
+        openPlanningView()
+        let now = Date()
+        let current = monthTitle(offset: 0, from: now)
+        let upcoming = monthTitle(offset: 1, from: now)
+        let switchMonth = app.buttons["planningSwitchMonth"]
+        let start = app.buttons["startTrackingButton"]
+
+        func assertPlanning(_ month: String) {
+            let banner = app.staticTexts.matching(NSPredicate(
+                format: "identifier == %@ AND label == %@", "planningMonthLabel", "Planning for \(month)"
+            )).firstMatch
+            XCTAssertTrue(banner.waitForExistence(timeout: 10))
+            XCTAssertTrue(seededGoal.waitForExistence(timeout: 8))
+            XCTAssertTrue(start.waitForExistence(timeout: 8))
+            XCTAssertEqual(start.label, "Start Tracking \(month)")
+            XCTAssertTrue(switchMonth.waitForExistence(timeout: 8))
+        }
+
+        assertPlanning(current)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Current month and next draft"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        switchMonth.tap()
+        assertPlanning(upcoming)
+        start.tap()
+        let warning = app.alerts.firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue(warning.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", current, upcoming)
+        ).firstMatch.exists)
+        warning.buttons["Cancel"].tap()
+        switchMonth.tap()
+        assertPlanning(current)
+        start.tap()
+        let confirm = app.alerts.firstMatch.buttons["Start Tracking \(current)"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+
+        XCTAssertTrue(app.buttons["finishMonthButton"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["planningMonthLabel"].label, "Recording contributions for \(current)")
+        XCTAssertFalse(switchMonth.exists)
+    }
+
     func testGoalRequirementRowInteractions() throws {
         openPlanningView()
         openGoalActions()

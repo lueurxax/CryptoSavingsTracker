@@ -416,7 +416,7 @@ enum ProtectedPlanStartValidation {
 
     static func prepare(
         monthLabel: String, plans: [MonthlyPlan], goals: [Goal], modelContext: ModelContext,
-        startReferenceDate: Date? = nil
+        startReferenceDate: Date? = nil, draftReferenceDate: Date = Date()
     ) async throws -> (BudgetCalculatorPlan, ProtectedPlanningContext, ProtectedDraftFinancialInputs) {
         let eligible = goals.filter { $0.lifecycleStatus == .active }
         let goalIDs = eligible.map(\.id)
@@ -431,12 +431,9 @@ enum ProtectedPlanStartValidation {
                 "Open Monthly Planning and wait for the complete protected draft before starting."
             )
         }
-        if let startReferenceDate,
-           monthLabel < (try PlanningMonthContract.earliestProtectedDraftMonth(
-               now: startReferenceDate, paymentDay: context.paymentDay
-           )) {
+        if let startReferenceDate, monthLabel < PlanningMonthContract.storageLabel(for: startReferenceDate) {
             throw MonthlyPlanningError.calculationFailed(
-                "This month's payment date has passed. Review the next draft before starting tracking."
+                "This month has ended. Review the current draft before starting tracking."
             )
         }
 
@@ -448,7 +445,7 @@ enum ProtectedPlanStartValidation {
         }
         let (draft, financialInputs) = try await calculator.protectedDraft(
             goals: eligible, plans: plans, context: context,
-            referenceDate: startReferenceDate, contributionsThrough: contributionsThrough
+            referenceDate: startReferenceDate ?? draftReferenceDate, contributionsThrough: contributionsThrough
         )
         guard BudgetSnapshotIdentity.goalsSignature(goals: eligible, skippedGoalIds: []) == goalSignature,
               BudgetSnapshotIdentity.protectedDraftInputSignature(plans: plans) == draftSignature,

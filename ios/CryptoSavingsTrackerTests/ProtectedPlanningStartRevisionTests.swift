@@ -343,11 +343,10 @@ struct ProtectedPlanningStartRevisionTests {
     }
 
     @Test(arguments: [false, true])
-    func firstProtectionEditUsesThePayableDraftAndLeavesExpiredOrdinaryRowsUntouched(afterPaymentDay: Bool) async throws {
+    func firstProtectionEditAdoptsTheOpenMonthAndKeepsManualAmounts(afterPaymentDay: Bool) async throws {
         let container = try TestContainer.create()
         let context = container.mainContext
         let january = "2031-01"
-        let february = "2031-02"
         let start = try PlanningMonthContract.startDate(for: january)
         let paymentDay = MonthlyPlanningSettings.shared.paymentDay
         let dayOffset = afterPaymentDay ? paymentDay : paymentDay - 1
@@ -368,14 +367,12 @@ struct ProtectedPlanningStartRevisionTests {
         let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
         let planning = MonthlyPlanningViewModel(modelContext: context, exchangeRateService: MockExchangeRateService(),
                                                 now: { date }, configureObservers: false)
-        let expectedMonth = afterPaymentDay ? february : january
-        let expectedSource: PlanningSource = afterPaymentDay ? .nextPaymentMonth : .currentMonth
         #expect(try planning.resolveCycleState(records: records, goals: [goal])
-                == .planning(month: expectedMonth, source: expectedSource))
+                == .planning(month: january, source: .currentMonth))
 
         let planService = DIContainer.shared.makeMonthlyPlanService(modelContext: context)
-        let plans = try await planService.getOrCreatePlans(for: expectedMonth, goals: [goal])
-        let newDraft = try #require(try ProtectedPlanningContext.current(for: expectedMonth, plans: plans, in: context))
+        let plans = try await planService.getOrCreatePlans(for: january, goals: [goal])
+        let newDraft = try #require(try ProtectedPlanningContext.current(for: january, plans: plans, in: context))
         #expect(newDraft.protectedGoalIDs == [goal.id])
         #expect(newDraft.paymentDay == paymentDay)
 
@@ -384,16 +381,50 @@ struct ProtectedPlanningStartRevisionTests {
         let original = try #require(originalRows.first { $0.id == ordinaryPlan.id })
         #expect(original.customAmount == 40)
         #expect(original.state == .draft)
-        #expect((original.protectedPlanningContextData == nil) == afterPaymentDay)
+        #expect(try ProtectedPlanningContext.current(for: january, plans: [original], in: reader) == newDraft)
+    }
 
-        if afterPaymentDay {
-            let upcomingPlan = try #require(plans.first)
-            context.delete(upcomingPlan)
-            try context.save()
-            let partialRecords = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
-            #expect(throws: MonthlyPlanningError.self) {
-                try planning.resolveCycleState(records: partialRecords, goals: [goal])
-            }
+    @Test func legacyOrdinaryDraftIsNotAdoptedOnReadAndRequiresCompleteUpcomingPlan() async throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let january = "2031-01"
+        let february = "2031-02"
+        let start = try PlanningMonthContract.startDate(for: january)
+        let date = start.addingTimeInterval(30 * 86_400)
+        let goal = Goal(name: "Reserve", currency: "EUR", targetAmount: 100,
+                        deadline: start.addingTimeInterval(75 * 86_400), startDate: start)
+        goal.protectsMonthlyMinimum = true
+        let ordinary = MonthlyPlan(goalId: goal.id, monthLabel: january, requiredMonthly: 25,
+                                   remainingAmount: 100, monthsRemaining: 4, currency: "EUR")
+        ordinary.setCustomAmount(40)
+        context.insert(goal)
+        context.insert(ordinary)
+        try context.save()
+
+        let planning = MonthlyPlanningViewModel(modelContext: context, exchangeRateService: MockExchangeRateService(),
+                                                now: { date }, configureObservers: false)
+        #expect(try planning.resolveCycleState(records: [], goals: [goal])
+                == .planning(month: february, source: .nextPaymentMonth))
+        let service = DIContainer.shared.makeMonthlyPlanService(modelContext: context)
+        let plans = try await service.getOrCreatePlans(for: february, goals: [goal])
+        let upcoming = try #require(try ProtectedPlanningContext.current(for: february, plans: plans, in: context))
+        #expect(upcoming.protectedGoalIDs == [goal.id])
+        #expect(upcoming.paymentDay == MonthlyPlanningSettings.shared.paymentDay)
+        let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        #expect(try planning.resolveCycleState(records: records, goals: [goal])
+                == .planning(month: february, source: .nextPaymentMonth))
+        let reader = ModelContext(container)
+        let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+        let original = try #require(rows.first { $0.id == ordinary.id })
+        #expect(original.customAmount == 40)
+        #expect(original.state == .draft)
+        #expect(original.protectedPlanningContextData == nil)
+
+        context.delete(try #require(plans.first))
+        try context.save()
+        let partialRecords = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        #expect(throws: MonthlyPlanningError.self) {
+            try planning.resolveCycleState(records: partialRecords, goals: [goal])
         }
     }
 

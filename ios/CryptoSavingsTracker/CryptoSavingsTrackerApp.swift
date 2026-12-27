@@ -210,6 +210,11 @@ struct CryptoSavingsTrackerApp: App {
                     targetAmount: 1000,
                     deadline: Calendar.current.date(byAdding: .month, value: 3, to: Date()) ?? Date().addingTimeInterval(86400 * 90)
                 )
+                if UITestFlags.shouldProtectSeededGoal {
+                    goal.protectsMonthlyMinimum = true
+                    // A zero budget would make the protected minimum infeasible.
+                    MonthlyPlanningSettings.shared.monthlyBudget = nil
+                }
                 context.insert(goal)
                 if UITestFlags.shouldSeedStaleDrafts,
                    let previousMonth = PlanningMonthContract.storageCalendar.date(byAdding: .month, value: -1, to: Date()) {

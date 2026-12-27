@@ -62,6 +62,23 @@ final class MonthlyPlanningViewModel: ObservableObject {
     /// Month label the planning UI is currently targeting
     @Published var planningMonthLabel: String = ""
     
+    // Navigation stays local to this view. An absolute selection expires on calendar rollover.
+    private var selectedOpenMonth: String?
+
+    func selectPlanningMonth(_ month: String) {
+        selectedOpenMonth = month
+    }
+
+    func alternativePlanningMonth(for state: UiCycleState) -> String? {
+        cycle.alternativeMonth(for: state)
+    }
+
+    private var cycle: MonthlyPlanningCycle {
+        MonthlyPlanningCycle(
+            planService: planService, settings: settings, referenceDate: now(), selection: selectedOpenMonth
+        )
+    }
+
     /// Access to settings for UI components
     var planningSettings: MonthlyPlanningSettings {
         settings
@@ -1375,7 +1392,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
                 return false
             }
             if let source, let plan = result.plan {
-                let nextPayment = try PlanningMonthContract.nextPaymentDate(
+                let nextPayment = try PlanningMonthContract.draftPaymentDate(
                     in: source.context.month, paymentDay: source.context.paymentDay, now: now()
                 )
                 guard PlanningMonthContract.storageLabel(for: nextPayment) == source.context.month,
@@ -1524,80 +1541,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
     }
 
     func resolveCycleState(records: [MonthlyExecutionRecord], goals: [Goal]) throws -> UiCycleState {
-        let referenceDate = now()
-        let currentMonth = PlanningMonthContract.storageLabel(for: referenceDate)
-        var input = ResolverInput(
-            nowUtc: referenceDate,
-            displayTimeZone: .current,
-            currentStorageMonthLabelUtc: currentMonth,
-            records: records.map {
-                ExecutionRecordSnapshot(
-                    monthLabel: $0.monthLabel, status: $0.status, completedAt: $0.completedAt,
-                    startedAt: $0.startedAt, canUndoUntil: $0.canUndoUntil
-                )
-            },
-            undoWindowSeconds: TimeInterval(settings.undoGracePeriodHours * 3_600)
-        )
-        let resolver = MonthlyCycleStateResolver()
-        let state = resolver.resolve(input)
-        guard case .planning(let month, _) = state else { return state }
-        if month != currentMonth { return resolveUpcomingDraftConflict(in: state) }
-        do {
-            if let expiredHead = try ProtectedPlanningContext.expiredDraftHead(
-                for: month, at: referenceDate, in: modelContext
-            ) {
-                // An expired draft's head can select the next month even while its replicas are incomplete.
-                input.protectedPaymentDay = expiredHead.paymentDay
-                return resolveUpcomingDraftConflict(in: resolver.resolve(input))
-            }
-        } catch ProtectedPlanningContext.DraftError.conflictingDrafts(let conflictMonth) {
-            if let route = try ProtectedPlanningContext.routePastExpiredConflict(
-                for: conflictMonth, at: referenceDate, goalIDs: Set(goals.map(\.id)),
-                protectedGoalIDs: Set(goals.filter(\.protectsMonthlyMinimum).map(\.id)), in: modelContext
-            ) {
-                return .planning(month: route.nextMonth, source: .nextPaymentMonth)
-            }
-            return .conflict(month: conflictMonth, reason: .protectedDraftConflict)
-        }
-        let activeIDs = Set(goals.map(\.id))
-        let plans = try planService.fetchPlans(for: currentMonth, state: .draft)
-            .filter { activeIDs.contains($0.goalId) }
-        let hasHead = try ProtectedPlanningContext.record(for: month, in: modelContext)?.protectedDraftContextData != nil
-        let hasProtectedGoals = goals.contains(where: \.protectsMonthlyMinimum)
-        guard hasProtectedGoals || hasHead || plans.contains(where: { $0.protectedPlanningContextData != nil }) else {
-            return state
-        }
-        let context = try ProtectedPlanningContext.current(for: currentMonth, plans: plans, in: modelContext)
-        if let context {
-            guard hasProtectedGoals, context.matches(goals: goals) else {
-                throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing. Refresh the complete plan.")
-            }
-            input.protectedPaymentDay = context.paymentDay
-        } else {
-            guard try plans.isEmpty || ProtectedPlanningContext.canRoutePastExpiredOrdinaryDraft(
-                for: currentMonth, goals: goals, at: referenceDate, paymentDay: settings.paymentDay, in: modelContext
-            ) else {
-                throw MonthlyPlanningError.calculationFailed("The protected draft is still syncing. Refresh the complete plan.")
-            }
-            input.protectedPaymentDay = settings.paymentDay
-        }
-        let resolved = resolver.resolve(input)
-        if case .planning(let resolvedMonth, _) = resolved, resolvedMonth != currentMonth {
-            return resolveUpcomingDraftConflict(in: resolved)
-        }
-        return resolved
-    }
-
-    private func resolveUpcomingDraftConflict(in state: UiCycleState) -> UiCycleState {
-        guard case .planning(let month, _) = state else { return state }
-        do {
-            _ = try ProtectedPlanningContext.record(for: month, in: modelContext)
-        } catch ProtectedPlanningContext.DraftError.conflictingDrafts(let conflictMonth) {
-            return .conflict(month: conflictMonth, reason: .protectedDraftConflict)
-        } catch {
-            // Loading the upcoming draft handles incomplete delivery.
-        }
-        return state
+        try cycle.resolve(records: records, goals: goals)
     }
 
     private func resolvePlanningMonthLabel(preferred: String?) -> String {
@@ -1606,7 +1550,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
         let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
         if let goals = try? modelContext.fetch(GoalListQuery.activeDescriptor()),
            let records = try? executionService.getAllRecords(),
-           goals.contains(where: \.protectsMonthlyMinimum)
+           selectedOpenMonth != nil || goals.contains(where: \.protectsMonthlyMinimum)
                 || records.contains(where: { $0.monthLabel == currentMonth && $0.protectedDraftContextData != nil })
                 || (try? planService.fetchPlans(for: currentMonth, state: .draft))?
                     .contains(where: { $0.protectedPlanningContextData != nil }) == true,

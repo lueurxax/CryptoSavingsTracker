@@ -87,19 +87,24 @@ struct ProtectedMonthlyBudget: Sendable {
     private let goals: [GoalState]
     private let budgetMinorUnits: Int
     private let firstPayment: Date
+    private let firstScheduledPayment: Date
     private let includesCredit: Bool
     private let searchTimeLimit: Duration
 
     init(
         goals: [GoalInput], currency: String, month: String, paymentDay: Int, now: Date,
+        includeLatePayment: Bool = false,
         searchTimeLimit: Duration = .seconds(2)
     ) throws {
         self.searchTimeLimit = searchTimeLimit
         budgetMinorUnits = MoneyQuantizer.minorUnits(for: currency)
         budgetScale = MoneyQuantizer.decimalScale(budgetMinorUnits)
-        firstPayment = try PlanningMonthContract.nextPaymentDate(
+        firstScheduledPayment = try PlanningMonthContract.nextPaymentDate(
             in: month, paymentDay: paymentDay, now: now
         )
+        firstPayment = includeLatePayment
+            ? try PlanningMonthContract.draftPaymentDate(in: month, paymentDay: paymentDay, now: now)
+            : firstScheduledPayment
         includesCredit = month == PlanningMonthContract.storageLabel(for: now)
             && month == PlanningMonthContract.storageLabel(for: firstPayment)
         let calendar = PlanningMonthContract.storageCalendar
@@ -120,6 +125,19 @@ struct ProtectedMonthlyBudget: Sendable {
     }
 
     var firstDate: Date { firstPayment }
+
+    // A late payment adds one date before the regular schedule. It never changes the recurring day.
+    private func followingPayment(after date: Date) -> Date? {
+        date < firstScheduledPayment ? firstScheduledPayment : PlanningMonthContract.addingOneMonth(to: date)
+    }
+
+    private func paymentCount(from date: Date, through deadline: Date) -> Int {
+        guard date <= deadline else { return 0 }
+        let regularStart = max(date, firstScheduledPayment)
+        guard regularStart <= deadline else { return 1 }
+        let months = calendar.dateComponents([.month], from: regularStart, to: deadline).month ?? 0
+        return months + 1 + (date < regularStart ? 1 : 0)
+    }
 
     static func decimal(_ value: Double) -> Decimal {
         Decimal(string: String(value), locale: Locale(identifier: "en_US_POSIX")) ?? .nan
@@ -200,7 +218,7 @@ struct ProtectedMonthlyBudget: Sendable {
             switch minimum {
             case .exact(let feasible):
                 guard let next = feasible.payments.first,
-                      let followingDate = PlanningMonthContract.addingOneMonth(to: date) else { return result }
+                      let followingDate = followingPayment(after: date) else { return result }
                 result.payments.append(next)
                 for (index, row) in next.lines.enumerated() { state[index].remaining = row.remainingAfterPayment }
                 // The rest of the verified schedule can fund the next month's remaining balances.
@@ -248,7 +266,7 @@ struct ProtectedMonthlyBudget: Sendable {
         var lower: Int64 = 0
         for goal in remaining {
             cumulativeCost += cost(goal.remaining + credit(for: goal, initial: initial), at: goal.goal.rate)
-            let periods = max(1, (calendar.dateComponents([.month], from: date, to: goal.deadline).month ?? 0) + 1)
+            let periods = max(1, paymentCount(from: date, through: goal.deadline))
             let average = Self.round(cumulativeCost * budgetScale / Decimal(periods), .up)
             lower = max(lower, NSDecimalNumber(decimal: average).int64Value)
         }
@@ -330,14 +348,14 @@ struct ProtectedMonthlyBudget: Sendable {
                 result.conflict = Conflict(date: date, goalIDs: missed.map(\.goal.id), reason: .noPaymentDate)
                 break
             }
-            let nextDate = PlanningMonthContract.addingOneMonth(to: date)
+            let nextDate = followingPayment(after: date)
             var lines: [Line] = []
             var fixed: Set<UUID> = []
             for input in state {
                 let goal = input.goal
                 let credit = self.credit(for: input, initial: initial)
                 let eligible = date >= input.firstDate && date <= input.deadline
-                let periodCount = eligible ? (calendar.dateComponents([.month], from: date, to: input.deadline).month ?? 0) + 1 : 0
+                let periodCount = eligible ? paymentCount(from: date, through: input.deadline) : 0
                 let minimum = goal.isProtected
                     ? Self.minimum(remaining: input.remaining, credit: credit, periods: periodCount, minorUnits: input.minorUnits) : nil
                 let due = eligible && (nextDate.map { $0 > input.deadline } ?? true)
@@ -419,7 +437,7 @@ struct ProtectedMonthlyBudget: Sendable {
         guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
         let lastDeadline = remaining.filter { $0.remaining > 0 }.map(\.deadline).max() ?? date
         var dates = [date]
-        while let last = dates.last, let next = PlanningMonthContract.addingOneMonth(to: last),
+        while let last = dates.last, let next = followingPayment(after: last),
               next > last, next <= lastDeadline {
             guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
             dates.append(next)

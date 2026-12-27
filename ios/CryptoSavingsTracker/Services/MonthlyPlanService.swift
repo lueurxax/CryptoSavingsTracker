@@ -405,7 +405,8 @@ final class MonthlyPlanService {
             throw Self.incompleteProtectedDraft
         }
         let (draft, preparedContext, _) = try await ProtectedPlanStartValidation.prepare(
-            monthLabel: monthLabel, plans: plans, goals: goals, modelContext: modelContext
+            monthLabel: monthLabel, plans: plans, goals: goals, modelContext: modelContext,
+            draftReferenceDate: now()
         )
         let snapshots = plans.map(MonthlyPlanMutationSnapshot.init)
         try PersistenceOperationTransaction.perform(
@@ -432,9 +433,11 @@ final class MonthlyPlanService {
             $0.id == goal.id ? wasProtected : $0.protectsMonthlyMinimum
         }.map(\.id))
         let calendarMonth = PlanningMonthContract.storageLabel(for: date)
-        let ordinaryDraftMonth = try PlanningMonthContract.earliestProtectedDraftMonth(
+        let scheduledMonth = try PlanningMonthContract.earliestProtectedDraftMonth(
             now: date, paymentDay: MonthlyPlanningSettings.shared.paymentDay
         )
+        // Explicitly enabling the first minimum can also adopt the still-open calendar month.
+        let ordinaryDraftMonths: Set<String> = oldProtectedIDs.isEmpty ? [calendarMonth, scheduledMonth] : [scheduledMonth]
         let allRows = try modelContext.fetch(FetchDescriptor<MonthlyPlan>(
             predicate: #Predicate { $0.monthLabel >= calendarMonth }
         ))
@@ -444,7 +447,7 @@ final class MonthlyPlanService {
         let rowsByMonth = Dictionary(grouping: allRows, by: \.monthLabel)
         let months = Set(headedRecords.map(\.monthLabel))
             .union(allRows.filter { $0.protectedPlanningContextData != nil }.map(\.monthLabel))
-            .union([ordinaryDraftMonth])
+            .union(ordinaryDraftMonths)
         let reader = ModelContext(modelContext.container)
         let durableGoals = try reader.fetch(GoalListQuery.activeDescriptor())
         guard Set(durableGoals.map(\.id)) == activeIDs, durableGoals.count == activeGoals.count,
@@ -467,12 +470,15 @@ final class MonthlyPlanService {
             }
             guard record?.status != .executing, record?.status != .closed,
                   monthRows.allSatisfy({ $0.state == .draft }) else { continue }
+            let replicas = monthRows.filter { $0.protectedPlanningContextData != nil }
             if let expired = try ProtectedPlanningContext.expiredDraftHead(for: month, at: date, in: reader) {
                 guard try ProtectedPlanningContext.expiredDraftHead(for: month, at: date, in: modelContext) == expired
                 else { throw incompleteProtectedDraft }
-                continue
+                // Leave incomplete or superseded revisions untouched until all their rows have arrived.
+                guard (try? ProtectedPlanningContext.read(from: replicas)) == expired,
+                      Set(expired.goalIDs) == activeIDs, Set(expired.protectedGoalIDs ?? []) == oldProtectedIDs
+                else { continue }
             }
-            let replicas = monthRows.filter { $0.protectedPlanningContextData != nil }
             let previous = try ProtectedPlanningContext.current(for: month, plans: replicas, in: modelContext)
             let durableRows = try fetchPlans(for: month, state: nil, in: reader)
             guard BudgetSnapshotIdentity.protectedDraftInputSignature(plans: monthRows)
@@ -481,17 +487,13 @@ final class MonthlyPlanService {
                     for: month, plans: durableRows.filter { $0.protectedPlanningContextData != nil }, in: reader
                   ) == previous else { throw incompleteProtectedDraft }
             if let previous {
-                let earliest = try PlanningMonthContract.earliestProtectedDraftMonth(
-                    now: date, paymentDay: previous.paymentDay
-                )
-                guard month >= earliest else { continue }
                 guard Set(previous.goalIDs) == activeIDs, !oldProtectedIDs.isEmpty,
                       (previous.protectedGoalIDs.map(Set.init) ?? oldProtectedIDs) == oldProtectedIDs else {
                     throw incompleteProtectedDraft
                 }
                 let next = nextProtectedIDs.isEmpty ? nil : previous.revised(protectedGoalIDs: nextProtectedIDs)
                 changes.append(ProtectedDraftWrite(record: record, monthLabel: month, plans: replicas, next: next))
-            } else if month == ordinaryDraftMonth, !monthRows.isEmpty {
+            } else if ordinaryDraftMonths.contains(month), !monthRows.isEmpty {
                 let activeRows = monthRows.filter { activeIDs.contains($0.goalId) }
                 guard oldProtectedIDs.isEmpty, !nextProtectedIDs.isEmpty,
                       Set(activeRows.map(\.goalId)) == activeIDs, activeRows.count == activeIDs.count else {
@@ -561,6 +563,23 @@ final class MonthlyPlanService {
             return try ProtectedPlanningContext.record(for: monthLabel, in: modelContext)
         }
         return nil
+    }
+
+    func canRefreshDraft(_ head: ProtectedPlanningContext, rows: [MonthlyPlan], goals: [Goal]) -> Bool {
+        let replicas = rows.filter { $0.protectedPlanningContextData != nil }
+        let activeIDs = Set(goals.map(\.id))
+        do {
+            guard try ProtectedPlanningContext.read(from: replicas) == head,
+                  rows.allSatisfy({ !activeIDs.contains($0.goalId) || $0.protectedPlanningContextData != nil })
+            else { return false }
+            try Self.validateProtectedMembership(
+                head, activeGoalIDs: activeIDs,
+                protectedGoalIDs: Set(goals.filter(\.protectsMonthlyMinimum).map(\.id)), in: modelContext
+            )
+            return true
+        } catch {
+            return false
+        }
     }
 
     private static func validateProtectedMembership(
@@ -901,7 +920,8 @@ final class MonthlyPlanService {
             in: monthLabel,
             paymentDay: paymentDay ?? MonthlyPlanningSettings.shared.paymentDay,
             deadline: deadline,
-            now: now()
+            now: now(),
+            includeLatePayment: paymentDay != nil
         )
     }
 
