@@ -113,6 +113,35 @@ enum PersistenceOperationTransactionError: LocalizedError {
 enum PersistenceOperationTransaction {
     private static var activeContextIdentifiers: Set<ObjectIdentifier> = []
 
+    /// For a synchronous operation that owns every edit from the first write through save.
+    /// With no pre-existing edits, a failed save can roll back without losing another draft.
+    static func performOnCleanContext<Result>(
+        in modelContext: ModelContext,
+        saveChanges: () throws -> Void,
+        mutation: () throws -> Result
+    ) throws -> Result {
+        try assertNoUnrelatedPendingChanges(in: modelContext, allowing: [])
+        let identifier = ObjectIdentifier(modelContext)
+        guard activeContextIdentifiers.insert(identifier).inserted else {
+            throw PersistenceOperationTransactionError.nestedOperationUnsupported
+        }
+        let previousUndoManager = modelContext.undoManager
+        modelContext.undoManager = nil
+        defer {
+            modelContext.undoManager = previousUndoManager
+            activeContextIdentifiers.remove(identifier)
+        }
+
+        do {
+            let result = try mutation()
+            try saveChanges()
+            return result
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+    }
+
     static func perform<Result>(
         in modelContext: ModelContext,
         saveChanges: () throws -> Void,

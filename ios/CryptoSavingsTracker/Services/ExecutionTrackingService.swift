@@ -218,14 +218,25 @@ final class ExecutionTrackingService {
         let preStartContributions = Dictionary(grouping: contributions, by: \.goalId)
         let originalPlans = plans.map(ProtectedStartPlanState.init)
         let calculationInputs: ProtectedDraftFinancialInputs?
+        let prepared: (BudgetCalculatorPlan, ProtectedPlanningContext)?
         if let protectedPlanValidator {
             calculationInputs = try await protectedPlanValidator(monthLabel, plans, goals)
+            prepared = nil
         } else {
-            calculationInputs = try await ProtectedPlanStartValidation.validate(
-                monthLabel: monthLabel, plans: plans, goals: goals, modelContext: modelContext, at: startedAt
+            let (draft, revision, inputs) = try await ProtectedPlanStartValidation.prepare(
+                monthLabel: monthLabel, plans: plans, goals: goals, modelContext: modelContext,
+                startReferenceDate: startedAt
             )
+            calculationInputs = inputs
+            prepared = (draft, revision)
         }
-        do {
+
+        func commitStart() throws -> MonthlyExecutionRecord {
+            if let (draft, revision) = prepared {
+                try ProtectedPlanStartValidation.apply(
+                    draft: draft, to: plans, context: revision, startingExecution: true
+                )
+            }
             // A fresh context catches edits that the calculation's models may still have cached.
             let reader = ModelContext(modelContext.container)
             let activeGoals = try reader.fetch(GoalListQuery.activeDescriptor())
@@ -256,8 +267,20 @@ final class ExecutionTrackingService {
                 throw ExecutionError.executionInputsChanged
             }
             return try persistStart(
-                for: monthLabel, from: plans, goals: goals, preStartContributions: preStartContributions, at: startedAt
+                for: monthLabel, from: plans, goals: goals, preStartContributions: preStartContributions,
+                at: startedAt, insideTransaction: prepared != nil
             )
+        }
+
+        if prepared != nil {
+            // On iOS 26.5 installing an UndoManager after writing protected amounts traps in
+            // SwiftData.save(). Own the entire synchronous edit, including the initial amounts.
+            return try PersistenceOperationTransaction.performOnCleanContext(
+                in: modelContext, saveChanges: saveChanges, mutation: commitStart
+            )
+        }
+        do {
+            return try commitStart()
         } catch {
             originalPlans.forEach { $0.restore() }
             throw error
@@ -279,7 +302,8 @@ final class ExecutionTrackingService {
         from plans: [MonthlyPlan],
         goals: [Goal],
         preStartContributions: [UUID: [CompletedExecutionContributionSnapshot]]?,
-        at startDate: Date
+        at startDate: Date,
+        insideTransaction: Bool = false
     ) throws -> MonthlyExecutionRecord {
         AppLog.info("Starting execution tracking for month: \(monthLabel)", category: .executionTracking)
         let suppliedGoalIDs = Set(goals.map(\.id))
@@ -327,38 +351,9 @@ final class ExecutionTrackingService {
             monthLabel: monthLabel,
             goalIds: goalIDs
         )
-        let recordState = existing.map(ExecutionRecordMutationSnapshot.init)
-        let planStates = activePlans.map(ExecutionPlanMutationSnapshot.init)
-        let oldSnapshot = existing?.snapshot
         let startedAt = record.startedAt ?? startDate
         var insertedRecord = false
-
-        let allowedModels: [any PersistentModel] =
-            activePlans.map { $0 as any PersistentModel }
-            + [existing].compactMap { $0 as (any PersistentModel)? }
-            + [oldSnapshot].compactMap { $0 as (any PersistentModel)? }
-
-        let savedRecord = try PersistenceOperationTransaction.perform(
-            in: modelContext,
-            saveChanges: saveChanges,
-            allowingPreexistingChangesTo: allowedModels,
-            restoreTouchedState: {
-                planStates.forEach { $0.restore() }
-                if let recordState {
-                    recordState.restore()
-                }
-                if insertedRecord {
-                    PersistenceOperationTransaction.discardInserted(
-                        [record],
-                        from: self.modelContext
-                    )
-                }
-                PersistenceOperationTransaction.discardInserted(
-                    [executionSnapshot],
-                    from: self.modelContext
-                )
-            }
-        ) {
+        func install() throws -> MonthlyExecutionRecord {
             if existing == nil {
                 self.modelContext.insert(record)
                 insertedRecord = true
@@ -392,6 +387,39 @@ final class ExecutionTrackingService {
             return record
         }
 
+        if insideTransaction {
+            return try install()
+        }
+        let recordState = existing.map(ExecutionRecordMutationSnapshot.init)
+        let planStates = activePlans.map(ExecutionPlanMutationSnapshot.init)
+        let oldSnapshot = existing?.snapshot
+        let allowedModels: [any PersistentModel] =
+            activePlans.map { $0 as any PersistentModel }
+            + [existing].compactMap { $0 as (any PersistentModel)? }
+            + [oldSnapshot].compactMap { $0 as (any PersistentModel)? }
+
+        let savedRecord = try PersistenceOperationTransaction.perform(
+            in: modelContext,
+            saveChanges: saveChanges,
+            allowingPreexistingChangesTo: allowedModels,
+            restoreTouchedState: {
+                planStates.forEach { $0.restore() }
+                if let recordState {
+                    recordState.restore()
+                }
+                if insertedRecord {
+                    PersistenceOperationTransaction.discardInserted(
+                        [record],
+                        from: self.modelContext
+                    )
+                }
+                PersistenceOperationTransaction.discardInserted(
+                    [executionSnapshot],
+                    from: self.modelContext
+                )
+            },
+            mutation: install
+        )
         AppLog.info("Execution tracking started successfully for \(monthLabel)", category: .executionTracking)
         return savedRecord
     }

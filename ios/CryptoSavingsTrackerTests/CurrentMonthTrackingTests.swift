@@ -79,6 +79,113 @@ final class CurrentMonthTrackingTests: XCTestCase {
         XCTAssertTrue(try plans.fetchPlans(for: "2027-01").isEmpty)
     }
 
+    func testCleanTransactionPreservesPendingEditsBeforeStarting() throws {
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        let pending = Asset(currency: "EUR")
+        context.insert(pending)
+
+        XCTAssertThrowsError(try PersistenceOperationTransaction.performOnCleanContext(
+            in: context, saveChanges: { XCTFail("Must not commit an unrelated edit") },
+            mutation: { XCTFail("Must reject pending edits before changing the draft") }
+        )) { error in
+            XCTAssertTrue(error is PersistenceMutationError)
+        }
+        XCTAssertTrue(context.insertedModelsArray.contains { $0 === pending })
+        XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<Asset>()), 0)
+    }
+
+    func testProtectedStartRollsBackFailedSaveAndCanRetryAndUndo() async throws {
+        enum SaveError: Error { case injected }
+        final class UndoProbe: NSObject { var wasUndone = false }
+
+        let container = try TestContainer.create()
+        let context = container.mainContext
+        // canUndo uses the wall clock, so keep the fixed start in the future.
+        let month = "2099-12"
+        let december = try PlanningMonthContract.startDate(for: month)
+        let today = december.addingTimeInterval(26 * 86_400)
+        let deposit = december.addingTimeInterval(-86_400)
+        let goal = Goal(name: "Reserve", currency: "USD", targetAmount: 100,
+                        deadline: today.addingTimeInterval(3 * 86_400), startDate: deposit)
+        goal.protectsMonthlyMinimum = true
+        let asset = Asset(currency: "USD")
+        let plan = MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: 70,
+                               remainingAmount: 70, monthsRemaining: 1, currency: "USD")
+        let head = MonthlyExecutionRecord(monthLabel: month, goalIds: [goal.id])
+        context.insert(goal)
+        context.insert(asset)
+        context.insert(Transaction(amount: 30, asset: asset, date: deposit))
+        context.insert(AssetAllocation(asset: asset, goal: goal, amount: 30))
+        let oldBaseline = AllocationHistory(asset: asset, goal: goal, amount: 12, timestamp: today)
+        let oldBaselineID = oldBaseline.id
+        context.insert(oldBaseline)
+        context.insert(plan)
+        context.insert(head)
+        let revision = ProtectedPlanningContext(month: month, budget: nil, currency: "USD", paymentDay: 5,
+                                               goalIDs: [goal.id], protectedGoalIDs: [goal.id]).revised()
+        try revision.store(on: [plan], record: head)
+        try context.save()
+        let savedRevision = try XCTUnwrap(head.protectedDraftContextData)
+
+        let undo = UndoManager()
+        let probe = UndoProbe()
+        undo.registerUndo(withTarget: probe) { $0.wasUndone = true }
+        context.undoManager = undo
+        let failing = ExecutionTrackingService(
+            modelContext: context, exchangeRateService: MockExchangeRateService(), saveChanges: {
+                XCTAssertNil(context.undoManager)
+                XCTAssertNotNil(head.snapshot)
+                XCTAssertTrue(context.insertedModelsArray.contains { $0 is AllocationHistory })
+                throw SaveError.injected
+            }, now: { today }
+        )
+        do {
+            _ = try await failing.startValidatedTracking(for: month, from: [plan], goals: [goal])
+            XCTFail("Expected the injected save failure")
+        } catch SaveError.injected {}
+
+        XCTAssertTrue(context.undoManager === undo)
+        undo.undo()
+        XCTAssertTrue(probe.wasUndone)
+        for reader in [context, ModelContext(container)] {
+            let draft = try XCTUnwrap(reader.fetch(FetchDescriptor<MonthlyExecutionRecord>()).first)
+            let row = try XCTUnwrap(reader.fetch(FetchDescriptor<MonthlyPlan>()).first)
+            XCTAssertTrue(draft.isEvidenceFreeDraft)
+            XCTAssertEqual(draft.protectedDraftContextData, savedRevision)
+            XCTAssertEqual(row.protectedPlanningContextData, savedRevision)
+            XCTAssertEqual(row.state, .draft)
+            XCTAssertNil(row.executionRecord)
+            XCTAssertNil(row.protectedMonthlyMinimum)
+            XCTAssertTrue(try reader.fetch(FetchDescriptor<ExecutionSnapshot>()).isEmpty)
+            let history = try reader.fetch(FetchDescriptor<AllocationHistory>())
+            XCTAssertEqual(history.map(\.id), [oldBaselineID])
+            XCTAssertEqual(history.first?.amount, 12)
+            XCTAssertEqual(history.first?.asset?.id, asset.id)
+            XCTAssertEqual(history.first?.goal?.id, goal.id)
+        }
+
+        let retry = ExecutionTrackingService(modelContext: context, exchangeRateService: MockExchangeRateService(),
+                                             now: { today }, undoWindowHours: { 24 })
+        let record = try await retry.startValidatedTracking(for: month, from: [plan], goals: [goal])
+        XCTAssertTrue(record === head)
+        XCTAssertTrue(plan.executionRecord === record)
+        XCTAssertEqual(record.status, .executing)
+        for reader in [context, ModelContext(container)] {
+            XCTAssertEqual(try reader.fetchCount(FetchDescriptor<ExecutionSnapshot>()), 1)
+            let history = try reader.fetch(FetchDescriptor<AllocationHistory>())
+            XCTAssertEqual(history.map(\.amount), [30])
+            XCTAssertEqual(history.first?.timestamp, today)
+            XCTAssertEqual(history.first?.asset?.id, asset.id)
+            XCTAssertEqual(history.first?.goal?.id, goal.id)
+        }
+        try retry.undoStartTracking(record)
+        XCTAssertEqual(record.status, .draft)
+        XCTAssertEqual(plan.state, .draft)
+        XCTAssertNil(plan.executionRecord)
+        XCTAssertTrue(context.undoManager === undo)
+    }
+
     func testLateDecemberPreviewApplyStartAndHistoryKeepJanuarySeparate() async throws {
         let container = try TestContainer.create()
         let context = container.mainContext
