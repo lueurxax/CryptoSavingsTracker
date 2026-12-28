@@ -114,7 +114,13 @@ final class ProtectedMonthlyBudgetTests: XCTestCase {
             settings: settings, now: { today }, configureObservers: false
         )
         await viewModel.loadMonthlyRequirements()
+        XCTAssertEqual(viewModel.planningMonthLabel, "2026-01")
+        XCTAssertNil(viewModel.error)
+        XCTAssertEqual(january.customAmount, 123)
+        XCTAssertNil(try planService.fetchPlan(for: goal.id, in: "2026-02"))
 
+        viewModel.selectPlanningMonth("2026-02")
+        await viewModel.loadMonthlyRequirements()
         XCTAssertEqual(viewModel.planningMonthLabel, "2026-02")
         XCTAssertEqual(january.monthLabel, "2026-01")
         XCTAssertEqual(january.customAmount, 123)
@@ -125,11 +131,11 @@ final class ProtectedMonthlyBudgetTests: XCTestCase {
 
         do {
             try await ProtectedPlanStartValidation.validate(
-                monthLabel: "2026-01", plans: [january], goals: [goal], modelContext: context, at: today
+                monthLabel: "2026-01", plans: [january], goals: [goal], modelContext: context, at: date("2026-02-01")
             )
-            XCTFail("January's payment date already passed")
+            XCTFail("January has already ended")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("payment date has passed"))
+            XCTAssertTrue(error.localizedDescription.contains("month has ended"))
         }
         XCTAssertEqual(january.customAmount, 123)
         XCTAssertEqual(january.state, .draft)

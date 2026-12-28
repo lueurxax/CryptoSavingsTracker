@@ -976,7 +976,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
 
         if let (context, source, sourceInputs) = protectedBinding {
             let referenceDate = now()
-            let expectedPayment = try PlanningMonthContract.nextPaymentDate(
+            let expectedPayment = try PlanningMonthContract.draftPaymentDate(
                 in: context.month, paymentDay: context.paymentDay, now: referenceDate
             )
             let calculator = ExecutionProgressCalculator(modelContext: modelContext, exchangeRateService: exchangeRateService)
@@ -1004,7 +1004,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             guard validateBeforeCommit() else { throw budgetSourceDriftError() }
             let commitDate = now()
             let commitMonth = PlanningMonthContract.storageLabel(for: commitDate)
-            let commitPayment = try PlanningMonthContract.nextPaymentDate(
+            let commitPayment = try PlanningMonthContract.draftPaymentDate(
                 in: context.month, paymentDay: context.paymentDay, now: commitDate
             )
             guard currentPlans.allSatisfy({ $0.state == .draft && $0.monthLabel == context.month }),

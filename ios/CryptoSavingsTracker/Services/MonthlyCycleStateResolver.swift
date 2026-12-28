@@ -85,40 +85,16 @@ enum PlanningMonthContract {
         in monthLabel: String,
         paymentDay: Int,
         deadline: Date,
-        now: Date
+        now: Date,
+        includeLatePayment: Bool = false
     ) throws -> Int {
-        guard supportedPaymentDays.contains(paymentDay) else {
-            throw PlanningMonthContractError.invalidPaymentDay(paymentDay)
-        }
-
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = storageTimeZone
-        let reference = try referenceDate(for: monthLabel, now: now)
-        let start = try startDate(for: monthLabel)
-        let startComponents = calendar.dateComponents([.year, .month], from: start)
-        guard var paymentDate = calendar.date(
-            from: DateComponents(
-                timeZone: storageTimeZone,
-                year: startComponents.year,
-                month: startComponents.month,
-                day: paymentDay,
-                hour: 0,
-                minute: 0,
-                second: 0
-            )
-        ) else {
-            throw PlanningMonthContractError.invalidMonthLabel(monthLabel)
-        }
-
-        let isCurrentMonth = storageLabel(for: now) == monthLabel
-        if isCurrentMonth, paymentDate < calendar.startOfDay(for: reference) {
-            guard let next = calendar.date(byAdding: .month, value: 1, to: paymentDate) else {
-                throw PlanningMonthContractError.invalidMonthLabel(monthLabel)
-            }
-            paymentDate = next
-        }
-
+        let calendar = storageCalendar
+        var paymentDate = try nextPaymentDate(in: monthLabel, paymentDay: paymentDay, now: now)
         var count = 0
+        if includeLatePayment {
+            let first = try draftPaymentDate(in: monthLabel, paymentDay: paymentDay, now: now)
+            if first < paymentDate, first <= deadline { count = 1 }
+        }
         while paymentDate <= deadline {
             count += 1
             guard let next = calendar.date(byAdding: .month, value: 1, to: paymentDate) else {
@@ -163,6 +139,16 @@ enum PlanningMonthContract {
             paymentDate = next
         }
         return paymentDate
+    }
+
+    /// A missed installment can still be paid today while this calendar month is open.
+    /// Recurring forecasts keep their scheduled date, including next month's original day.
+    static func draftPaymentDate(in monthLabel: String, paymentDay: Int, now: Date) throws -> Date {
+        let scheduled = try nextPaymentDate(in: monthLabel, paymentDay: paymentDay, now: now)
+        if monthLabel == storageLabel(for: now), storageLabel(for: scheduled) != monthLabel {
+            return storageCalendar.startOfDay(for: now)
+        }
+        return scheduled
     }
 
     static func earliestProtectedDraftMonth(now: Date, paymentDay: Int) throws -> String {
@@ -214,11 +200,12 @@ enum PlanningSource: Equatable {
     case currentMonth
     case nextMonthAfterClosed
     case nextPaymentMonth
+    case selectedUpcomingMonth
 
     nonisolated static func == (lhs: PlanningSource, rhs: PlanningSource) -> Bool {
         switch (lhs, rhs) {
         case (.currentMonth, .currentMonth), (.nextMonthAfterClosed, .nextMonthAfterClosed),
-             (.nextPaymentMonth, .nextPaymentMonth):
+             (.nextPaymentMonth, .nextPaymentMonth), (.selectedUpcomingMonth, .selectedUpcomingMonth):
             return true
         default:
             return false

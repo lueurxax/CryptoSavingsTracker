@@ -20,6 +20,68 @@ final class MonthlyPlanningCycleUITests: XCTestCase {
         app = nil
     }
 
+    #if os(iOS)
+    func testProtectedGoalCanSwitchMonthsAndStartCurrentMonth() {
+        app.terminate()
+        app.launchArguments += [
+            "UITEST_PROTECT_SEEDED_GOAL",
+            "-MonthlyPlanning.DisplayCurrency", "USD",
+            "-MonthlyPlanning.FlexAdjustment", "1",
+            "-MonthlyPlanning.FixedBudget.Currency", "USD",
+            "-MonthlyPlanning.FixedBudget.MonthlyBudget", "0",
+            "-MonthlyPlanning.PaymentDay", "1",
+            "-MonthlyPlanning.ConfiguredPaymentDay", "1"
+        ]
+        app.launch()
+        openMonthlyPlan(app)
+        let seededGoal = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "UI Goal Seed")).firstMatch
+        let now = Date()
+        let current = planningMonthTitle(offset: 0, from: now)
+        let upcoming = planningMonthTitle(offset: 1, from: now)
+        let switchMonth = app.buttons["planningSwitchMonth"]
+        let start = app.buttons["startTrackingButton"]
+
+        func assertPlanning(_ month: String) {
+            let banner = app.staticTexts.matching(NSPredicate(
+                format: "identifier == %@ AND label == %@", "planningMonthLabel", "Planning for \(month)"
+            )).firstMatch
+            XCTAssertTrue(banner.waitForExistence(timeout: 10))
+            XCTAssertTrue(seededGoal.waitForExistence(timeout: 8))
+            XCTAssertTrue(start.waitForExistence(timeout: 8))
+            XCTAssertEqual(start.label, "Start Tracking \(month)")
+            XCTAssertTrue(switchMonth.waitForExistence(timeout: 8))
+        }
+
+        assertPlanning(current)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Current month and next draft"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        switchMonth.tap()
+        assertPlanning(upcoming)
+        start.tap()
+        let warning = app.alerts.firstMatch
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue(warning.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", current, upcoming)
+        ).firstMatch.exists)
+        warning.buttons["Cancel"].tap()
+        switchMonth.tap()
+        assertPlanning(current)
+        start.tap()
+        let confirm = app.alerts.firstMatch.buttons["Start Tracking \(current)"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+
+        guard app.buttons["finishMonthButton"].waitForExistence(timeout: 10) else {
+            let details = app.state == .runningForeground ? app.debugDescription : "App state: \(app.state.rawValue)"
+            return XCTFail("Tracking did not open for \(current). \(details)")
+        }
+        XCTAssertEqual(app.staticTexts["planningMonthLabel"].label, "Recording contributions for \(current)")
+        XCTAssertFalse(switchMonth.exists)
+    }
+    #endif
+
     func testFinishMonthShowsClosedStateWithUndoDuringUndoWindow() throws {
         #if os(macOS)
         throw XCTSkip("Flow is automated on iOS simulator.")

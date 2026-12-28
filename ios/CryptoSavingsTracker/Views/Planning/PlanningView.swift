@@ -26,7 +26,7 @@ struct PlanningView: View {
     }
 
     private var staleDrafts: [MonthlyPlan] {
-        let currentMonth = viewModel.planningMonthLabel
+        let currentMonth = min(viewModel.planningMonthLabel, PlanningMonthContract.storageLabel(for: Date()))
         let revisionMonths = Set(protectedMonths.map(\.monthLabel))
         return allPlans.filter {
             $0.monthLabel < currentMonth && $0.state == .draft

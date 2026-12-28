@@ -78,17 +78,6 @@ final class MonthlyPlanningUITests: XCTestCase {
         launchApp(seedArguments: seedArguments, monthlyBudget: monthlyBudget)
     }
 
-    private func previousMonthTitle() -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-        let formatter = DateFormatter()
-        formatter.locale = .autoupdatingCurrent
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "MMMM yyyy"
-        return formatter.string(from: calendar.date(byAdding: .month, value: -1, to: Date()) ?? Date())
-    }
-
     private func scrollTo(_ element: XCUIElement, in scrollView: XCUIElement) {
         for _ in 0..<5 {
             if element.isHittable { return }
@@ -201,7 +190,7 @@ final class MonthlyPlanningUITests: XCTestCase {
 
         let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        let expectedTitle = "Delete \(seededGoalName) draft for \(previousMonthTitle())?"
+        let expectedTitle = "Delete \(seededGoalName) draft for \(planningMonthTitle(offset: -1))?"
         XCTAssertTrue(alert.staticTexts[expectedTitle].exists)
         XCTAssertTrue(alert.buttons["Delete Draft"].exists)
 
@@ -286,7 +275,16 @@ final class MonthlyPlanningUITests: XCTestCase {
         XCTAssertTrue(impact.waitForExistence(timeout: 8))
 
         let reset = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Reset all adjustments")).firstMatch
-        scrollTo(reset, in: app.scrollViews.firstMatch)
+        // Scroll beside the slider so the drag cannot change the adjustment under test.
+        let adjustments = app.scrollViews.containing(.staticText, identifier: "Total Impact").firstMatch
+        XCTAssertTrue(adjustments.waitForExistence(timeout: 5))
+        for _ in 0..<5 {
+            if reset.exists && reset.isHittable { break }
+            let start = adjustments.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.7))
+            let end = adjustments.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.2))
+            start.press(forDuration: 0.1, thenDragTo: end)
+        }
+        XCTAssertTrue(reset.isHittable, "Reset should be reachable below the impact preview")
         reset.tap()
         XCTAssertTrue(impact.waitForNonExistence(timeout: 8))
     }
@@ -794,4 +792,15 @@ private extension XCUIElement {
         typeText(deleteText)
         typeText(text)
     }
+}
+
+func planningMonthTitle(offset: Int, from date: Date = Date()) -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+    let formatter = DateFormatter()
+    formatter.locale = .autoupdatingCurrent
+    formatter.calendar = calendar
+    formatter.timeZone = calendar.timeZone
+    formatter.dateFormat = "MMMM yyyy"
+    return formatter.string(from: calendar.date(byAdding: .month, value: offset, to: date) ?? date)
 }

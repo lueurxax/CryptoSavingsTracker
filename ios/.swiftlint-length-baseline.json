@@ -22,7 +22,7 @@
         "file": "/ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift",
         "line": 15
       },
-      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 1426 lines",
+      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 1365 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",
@@ -35,9 +35,9 @@
       "location": {
         "character": 1,
         "file": "/ios/CryptoSavingsTracker/ViewModels/MonthlyPlanningViewModel.swift",
-        "line": 1758
+        "line": 1699
       },
-      "reason": "File should contain 1000 lines or less: currently contains 1758",
+      "reason": "File should contain 1000 lines or less: currently contains 1699",
       "ruleDescription": "Files should not span too many lines.",
       "ruleIdentifier": "file_length",
       "ruleName": "File Length",
@@ -188,21 +188,6 @@
         "line": 11
       },
       "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 526 lines",
-      "ruleDescription": "Type bodies should not span too many lines",
-      "ruleIdentifier": "type_body_length",
-      "ruleName": "Type Body Length",
-      "severity": "error"
-    }
-  },
-  {
-    "text": "private struct MonthlyPlanningContainerContent: View {",
-    "violation": {
-      "location": {
-        "character": 9,
-        "file": "/ios/CryptoSavingsTracker/Views/Planning/MonthlyPlanningContainer.swift",
-        "line": 35
-      },
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 396 lines",
       "ruleDescription": "Type bodies should not span too many lines",
       "ruleIdentifier": "type_body_length",
       "ruleName": "Type Body Length",

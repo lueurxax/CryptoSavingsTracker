@@ -424,7 +424,8 @@ final class BudgetCalculatorService: ObservableObject {
                 let day = paymentDay ?? settings.paymentDay
                 let problem = try await protectedProblem(
                     goals: activeGoals, currency: enteredBudget.currency, rates: rateState.ratesByPair,
-                    remaining: remainingState.remainingByGoal, month: planningMonthLabel, paymentDay: day
+                    remaining: remainingState.remainingByGoal, month: planningMonthLabel, paymentDay: day,
+                    includeLatePayment: true
                 )
                 let overrides = firstOverrides.mapValues(ProtectedMonthlyBudget.decimal)
                 let (schedule, minimum) = try await solveProtectedBudget {
@@ -932,7 +933,7 @@ final class BudgetCalculatorService: ObservableObject {
     private func protectedProblem(
         goals: [Goal], currency: String, rates: [String: Double], remaining: [UUID: Double],
         month: String, paymentDay: Int, referenceDate: Date? = nil,
-        contributionsThrough: Date? = nil
+        contributionsThrough: Date? = nil, includeLatePayment: Bool = false
     ) async throws -> ProtectedMonthlyBudget {
         let reference = referenceDate ?? now()
         let credits: [UUID: Double]
@@ -956,7 +957,10 @@ final class BudgetCalculatorService: ObservableObject {
                     ? 1 : ProtectedMonthlyBudget.decimal(rates[rateKey(from: goal.currency, to: currency)] ?? .nan)
             )
         }
-        return try ProtectedMonthlyBudget(goals: inputs, currency: currency, month: month, paymentDay: paymentDay, now: reference)
+        return try ProtectedMonthlyBudget(
+            goals: inputs, currency: currency, month: month, paymentDay: paymentDay, now: reference,
+            includeLatePayment: includeLatePayment
+        )
     }
 
     func protectedForecast(
@@ -1014,7 +1018,7 @@ final class BudgetCalculatorService: ObservableObject {
         let problem = try await protectedProblem(
             goals: goals, currency: context.currency, rates: rates.ratesByPair,
             remaining: remaining.remainingByGoal, month: context.month, paymentDay: context.paymentDay,
-            referenceDate: referenceDate, contributionsThrough: contributionsThrough
+            referenceDate: referenceDate, contributionsThrough: contributionsThrough, includeLatePayment: true
         )
         let overrides = Dictionary(uniqueKeysWithValues: plans.compactMap { plan in
             plan.customAmount.map { (plan.goalId, ProtectedMonthlyBudget.decimal($0)) }
@@ -1118,7 +1122,7 @@ final class BudgetCalculatorService: ObservableObject {
             conflictDescription = reason
             conflictFirstPayment = payments.first.flatMap { payment in
                 guard PlanningMonthContract.storageLabel(for: payment.paymentDate) == month,
-                      let expected = try? PlanningMonthContract.nextPaymentDate(
+                      let expected = try? PlanningMonthContract.draftPaymentDate(
                           in: month, paymentDay: paymentDay, now: now()
                       ), payment.paymentDate == expected else { return nil }
                 return payment
