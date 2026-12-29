@@ -77,6 +77,15 @@ struct CryptoSavingsTrackerApp: App {
 
         OnboardingManager.shared.completeOnboarding()
 
+        if shouldSeedGoalsOnly && UITestFlags.shouldSeedUnversionedMonthlyDraft {
+            do {
+                try seedUnversionedMonthlyDraft(context: context)
+            } catch {
+                AppLog.error("UITest monthly draft seed failed: \(error)", category: .ui)
+            }
+            return
+        }
+
         if shouldSeedGoalsOnly {
             await seedUITestGoals(context: context, count: 1)
         }
@@ -116,6 +125,45 @@ struct CryptoSavingsTrackerApp: App {
         if shouldSeedCashReplacementPairs {
             seedUITestCashReplacementPairs(context: context)
         }
+    }
+
+    @MainActor
+    private static func seedUnversionedMonthlyDraft(context: ModelContext) throws {
+        let start = try PlanningMonthContract.startDate(for: "2026-12")
+        let deadline = try PlanningMonthContract.startDate(for: "2027-05")
+        let goals = (0..<17).map { index in
+            let goal = Goal(name: "Draft goal \(index)", currency: "USD", targetAmount: 500,
+                            deadline: deadline, startDate: start)
+            goal.protectsMonthlyMinimum = index == 0
+            if index >= 13 { goal.lifecycleStatus = .cancelled }
+            context.insert(goal)
+            return goal
+        }
+        let active = goals.filter { $0.lifecycleStatus == .active }
+        for month in ["2026-12", "2027-01"] {
+            let december = month == "2026-12"
+            let roster = december ? goals : active
+            let record = MonthlyExecutionRecord(monthLabel: month, goalIds: roster.map(\.id))
+            context.insert(record)
+            let revision = ProtectedPlanningContext(
+                month: month, budget: december ? 3_000 : 3_050, currency: "USD", paymentDay: 25,
+                goalIDs: active.map(\.id), protectedGoalIDs: active.filter(\.protectsMonthlyMinimum).map(\.id)
+            ).revised()
+            let rows = roster.enumerated().map { index, goal in
+                let row = MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: 125,
+                                      remainingAmount: 500, monthsRemaining: 4, currency: goal.currency)
+                if december { row.setCustomAmount(index < 2 ? 250 : 0) }
+                context.insert(row)
+                return row
+            }
+            if december {
+                // Only the header received the revision. The older rows still include retired goals.
+                record.protectedDraftContextData = try revision.encoded()
+            } else {
+                try revision.store(on: rows, record: record)
+            }
+        }
+        try context.save()
     }
 
     @MainActor

@@ -510,6 +510,45 @@ final class MonthlyPlanningUITests: XCTestCase {
     }
 
     #if os(iOS)
+    func testReviewUnversionedDraftAfterPaymentDay() {
+        relaunch(seedArguments: [
+            "UITEST_SEED_GOALS", "UITEST_UNVERSIONED_MONTHLY_DRAFT",
+            "-MonthlyPlanning.PaymentDay", "25", "-MonthlyPlanning.ConfiguredPaymentDay", "25",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+        ], monthlyBudget: "3050")
+        openRootSurface("Planning")
+        let review = app.buttons["reviewCurrentMonth"]
+        XCTAssertTrue(review.waitForExistence(timeout: 10))
+        XCTAssertEqual(review.label, "Review December 2026")
+        review.tap()
+
+        let alert = app.alerts.firstMatch
+        let amount = alert.textFields.firstMatch
+        XCTAssertTrue(amount.waitForExistence(timeout: 5))
+        XCTAssertEqual(amount.value as? String, "3000")
+        XCTAssertFalse(alert.buttons["Refresh"].exists)
+        let reviewCapture = XCTAttachment(screenshot: app.screenshot())
+        reviewCapture.name = "Review current month before confirmation"
+        reviewCapture.lifetime = .keepAlways
+        add(reviewCapture)
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["startTrackingButton"].exists)
+
+        review.tap()
+        let recalculate = alert.buttons["Recalculate December 2026"]
+        XCTAssertTrue(recalculate.waitForExistence(timeout: 5))
+        recalculate.tap()
+        let start = app.buttons["startTrackingButton"]
+        XCTAssertTrue(start.waitForExistence(timeout: 12))
+        XCTAssertEqual(start.label, "Start Tracking December 2026")
+        XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        let startCapture = XCTAttachment(screenshot: app.screenshot())
+        startCapture.name = "December ready for tracking"
+        startCapture.lifetime = .keepAlways
+        add(startCapture)
+    }
+
     func testSaveBudgetAndStartWithGoalsFundedInLaterMonths() {
         relaunch(seedArguments: [
             "UITEST_SEED_MANY_GOALS", "-MonthlyPlanning.PaymentDay", "25",

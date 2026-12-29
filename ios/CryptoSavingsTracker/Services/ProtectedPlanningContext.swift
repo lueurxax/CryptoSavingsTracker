@@ -283,6 +283,30 @@ struct ProtectedPlanningContext: Codable, Equatable, Sendable {
                                        protectedGoalIDs: protectedGoalIDs, in: context) != nil
     }
 
+    /// A saved ordinary budget can outlive the change that added a protected record.
+    /// Only explicit review may rebuild it. A partial delivery of versioned rows must still wait.
+    static func canRebuildOrdinaryRows(
+        for month: String, record: MonthlyExecutionRecord, revision: Self, rows: [MonthlyPlan],
+        goals: [Goal], at date: Date, in context: ModelContext
+    ) throws -> Bool {
+        let tracked = record.goalIds
+        guard month == PlanningMonthContract.storageLabel(for: date),
+              record.isEvidenceFreeDraft, revision.month == month, revision.revisionID != nil,
+              revision.matches(goals: goals),
+              Set(tracked).count == tracked.count, Set(revision.goalIDs).isSubset(of: Set(tracked)),
+              rows.count == tracked.count, Set(rows.map(\.goalId)) == Set(tracked),
+              Set(rows.map(\.id)).count == rows.count, rows.allSatisfy(Self.isOrdinaryDraftPlan),
+              try PlanningMonthContract.earliestProtectedDraftMonth(now: date, paymentDay: revision.paymentDay) > month
+        else { return false }
+        // A lone record can still be the first part of an import. Require a complete
+        // subsequent revision confirming the same active goals and minimums.
+        let next = try PlanningMonthContract.nextLabel(after: month)
+        return try nextDraftForRouting(
+            for: next, goalIDs: Set(revision.goalIDs),
+            protectedGoalIDs: Set(revision.protectedGoalIDs ?? []), in: context
+        )?.protectedDraft != nil
+    }
+
     /// An expired conflict supplies calendar routing only. The verified next draft owns its budget and payment day.
     static func routePastExpiredConflict(
         for month: String, at date: Date, goalIDs: Set<UUID>, protectedGoalIDs: Set<UUID>, in context: ModelContext

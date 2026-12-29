@@ -96,6 +96,105 @@ struct LegacyMonthlyDraftTests {
         }
     }
 
+    @Test(arguments: [0, 4])
+    func reviewUnversionedRowsWithProtectedRecord(extraRows: Int) async throws {
+        let f = try Fixture(paymentDay: 25, goalCount: 13)
+        let january = try f.addJanuary()
+        let record = try f.addUnversionedDecember(extraRows: extraRows)
+        let original = record.protectedDraftContextData
+        let plans = DIContainer.shared.makeMonthlyPlanService(modelContext: f.context)
+        let rows = try plans.fetchPlans(for: "2026-12")
+        let active = Set(f.goals.map(\.id))
+        let extras = rows.filter { !active.contains($0.goalId) }
+        #expect(rows.count == 13 + extraRows)
+        #expect(f.rows.filter { $0.customAmount == 0 }.count == 11)
+        #expect(try f.state() == .planning(month: "2027-01", source: .nextPaymentMonth))
+        #expect(throws: (any Error).self) {
+            try ProtectedPlanningContext.current(for: "2026-12", plans: f.rows, in: f.context)
+        }
+        let review = try f.review()
+        #expect(review.proposed.budget == 3_000)
+        #expect(review.proposed.currency == "USD")
+        #expect(review.proposed.paymentDay == 25)
+        #expect(try f.review() == review)
+        #expect(!f.context.hasChanges)
+        let rates = MockExchangeRateService()
+        await #expect(throws: MonthlyPlanningError.self) {
+            try await review.recalculate(in: f.context, settings: f.settings, now: { f.date }, rateService: rates,
+                                         budget: MoneyQuantizer.normalize(1, currency: "USD", mode: .halfUp))
+        }
+        #expect(record.protectedDraftContextData == original)
+        #expect(rows.allSatisfy { !$0.hasProtectedDraftData })
+        try await review.recalculate(in: f.context, settings: f.settings, now: { f.date }, rateService: rates)
+        #expect(try f.state() == .planning(month: "2026-12", source: .currentMonth))
+        let revision = try #require(try ProtectedPlanningContext.current(
+            for: "2026-12", plans: f.rows, in: f.context
+        ))
+        #expect(revision.matches(goals: f.goals))
+        #expect(revision.budget == 3_000)
+        #expect(record.protectedDraftContextData != original)
+        #expect(f.rows.allSatisfy { $0.customAmount == nil })
+        #expect(f.rows[1].isProtected)
+        #expect(record.status == .draft)
+        var clock = f.date
+        let tracking = ExecutionTrackingService(modelContext: f.context, exchangeRateService: rates, now: { clock })
+        let started = try await tracking.startValidatedTracking(for: "2026-12", from: f.rows, goals: f.goals)
+        #expect(started.id == record.id)
+        #expect(started.status == .executing)
+        #expect(Set(started.goalIds) == active)
+        #expect(started.snapshot?.totalPlanned == 3_000)
+        let funded = try #require(started.snapshot?.goalSnapshots.first { $0.plannedAmount > 0 })
+        let asset = Asset(currency: funded.currency)
+        f.context.insert(asset)
+        try f.context.save()
+        clock.addTimeInterval(60)
+        let transactions = DIContainer.shared.makeTransactionMutationService(modelContext: f.context)
+        _ = try transactions.createTransaction(for: asset, amount: funded.plannedAmount, date: clock,
+                                                comment: nil, autoAllocateGoalId: funded.goalId)
+        clock.addTimeInterval(1)
+        let contributions = try await tracking.getContributionTotals(for: started)
+        #expect(contributions[funded.goalId] == funded.plannedAmount)
+        #expect(extras.allSatisfy { !$0.hasProtectedDraftData && $0.customAmount == 0 && $0.state == .draft })
+        let next = try plans.fetchPlans(for: "2027-01")
+        #expect(try ProtectedPlanningContext.current(for: "2027-01", plans: next, in: f.context) == january)
+        #expect(next.allSatisfy { $0.customAmount == 17 && $0.state == .draft })
+    }
+
+    @Test(arguments: ["delivered", "missing", "minimum", "tracked", "nextPartial", "nextChanged", "revision", "started"])
+    func unversionedRecoveryRejectsChanges(_ scenario: String) async throws {
+        let f = try Fixture(paymentDay: 25, goalCount: 13)
+        _ = try f.addJanuary()
+        let record = try f.addUnversionedDecember(extraRows: 4)
+        let review = try f.review()
+        switch scenario {
+        case "delivered": f.rows[0].protectedPlanningContextData = record.protectedDraftContextData
+        case "missing": f.context.delete(f.rows[1])
+        case "minimum": f.goals[1].protectsMonthlyMinimum = true
+        case "tracked": record.trackedGoalIds = try JSONEncoder().encode(f.goals.map(\.id))
+        case "nextPartial":
+            let january = try #require(try f.cycle.planService.fetchPlans(for: "2027-01").first)
+            january.protectedPlanningContextData = nil
+        case "nextChanged":
+            let next = try #require(try ProtectedPlanningContext.record(for: "2027-01", in: f.context))
+            next.status = .executing
+        case "revision": record.protectedDraftContextData = try review.proposed.revised().encoded()
+        case "started": record.startedAt = f.date
+        default: Issue.record("Missing scenario")
+        }
+        try f.context.save()
+        let before = record.protectedDraftContextData
+        if scenario != "revision" {
+            #expect(throws: (any Error).self) { try f.review() }
+        }
+        await #expect(throws: (any Error).self) {
+            try await review.recalculate(in: f.context, settings: f.settings, now: { f.date },
+                                         rateService: MockExchangeRateService())
+        }
+        #expect(record.protectedDraftContextData == before)
+        #expect(f.rows[3].customAmount == 125)
+        #expect(!f.context.hasChanges)
+    }
+
     @Test(arguments: ["paymentDay", "renamed", "roster", "savedRow", "pendingRow", "executing", "closed", "rollover"])
     func confirmationRejectsChangedInputs(_ change: String) async throws {
         let f = try Fixture()
@@ -215,6 +314,24 @@ struct LegacyMonthlyDraftTests {
             let head = MonthlyExecutionRecord(monthLabel: "2026-12", goalIds: goals.map(\.id))
             context.insert(head)
             return head
+        }
+
+        func addUnversionedDecember(extraRows: Int) throws -> MonthlyExecutionRecord {
+            let oldIDs = (0..<extraRows).map { _ in UUID() }
+            for id in oldIDs {
+                let row = MonthlyPlan(goalId: id, monthLabel: "2026-12", requiredMonthly: 25,
+                                      remainingAmount: 50, monthsRemaining: 2, currency: "USD")
+                row.setCustomAmount(0)
+                context.insert(row)
+            }
+            let record = MonthlyExecutionRecord(monthLabel: "2026-12", goalIds: goals.map(\.id) + oldIDs)
+            context.insert(record)
+            record.protectedDraftContextData = try ProtectedPlanningContext(
+                month: "2026-12", budget: 3000, currency: "USD", paymentDay: 25,
+                goalIDs: goals.map(\.id), protectedGoalIDs: [goals[0].id]
+            ).revised().encoded()
+            try context.save()
+            return record
         }
 
         func addJanuary() throws -> ProtectedPlanningContext {

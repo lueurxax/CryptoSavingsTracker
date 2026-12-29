@@ -341,7 +341,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
         self.modelContext = modelContext
         self.settings = resolvedSettings
         self.now = now
-        self.planService = planService ?? DIContainer.shared.makeMonthlyPlanService(modelContext: modelContext)
+        self.planService = planService ?? DIContainer.shared.makeMonthlyPlanService(modelContext: modelContext, now: now)
         self.exchangeRateService = exchangeRateService ?? DIContainer.shared.exchangeRateService
         self.budgetCalculatorService = budgetCalculatorService
             ?? BudgetCalculatorService(exchangeRateService: self.exchangeRateService)

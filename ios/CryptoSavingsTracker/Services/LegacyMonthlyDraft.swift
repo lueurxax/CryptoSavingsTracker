@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-/// Review of an ordinary draft that predates the first protected minimum.
+/// Review of ordinary amounts left over from a budget without protected minimums.
 /// Opening the review never adopts a budget or changes either month's plans.
 @MainActor
 struct LegacyMonthlyDraft: Equatable {
@@ -10,6 +10,7 @@ struct LegacyMonthlyDraft: Equatable {
     let minimumGoalNames: [String]
     private let goals: PlanningGoalSourceFingerprint
     private let recordID: UUID?
+    private let trackedGoalIDs: Data?
     private let planSignature: String
 
     static func review(
@@ -90,9 +91,6 @@ struct LegacyMonthlyDraft: Equatable {
         let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
         guard ProtectedMonthlyMinimumAvailability.canEnable(in: context),
               case .planning(_, .nextPaymentMonth) = try cycle.resolve(records: records, goals: goals),
-              try ProtectedPlanningContext.canRoutePastExpiredOrdinaryDraft(
-                for: month, goals: goals, at: date, paymentDay: settings.paymentDay, in: context
-              ),
               try context.fetchCount(FetchDescriptor<CompletedExecution>(predicate: #Predicate { $0.monthLabel == month })) == 0,
               try context.fetchCount(FetchDescriptor<CompletionEvent>(predicate: #Predicate { $0.monthLabel == month })) == 0
         else { throw RecoveryError.unavailable }
@@ -110,16 +108,29 @@ struct LegacyMonthlyDraft: Equatable {
         try access.assertOwnerWritable(goals: goals)
         try access.assertOwnerWritable(plans: rows)
         let minimums = goals.filter(\.protectsMonthlyMinimum)
-        let proposed = ProtectedPlanningContext(
-            month: month, budget: settings.monthlyBudget, currency: settings.budgetCurrency,
-            paymentDay: settings.paymentDay, goalIDs: goals.map(\.id), protectedGoalIDs: minimums.map(\.id)
-        )
-        _ = try proposed.encoded()
-        let record = records.first { $0.monthLabel == month }
+        let record = try ProtectedPlanningContext.record(for: month, in: context)
+        let proposed: ProtectedPlanningContext
+        if let record, let data = record.protectedDraftContextData {
+            let saved = try ProtectedPlanningContext.decode(data)
+            guard try ProtectedPlanningContext.canRebuildOrdinaryRows(
+                for: month, record: record, revision: saved, rows: allRows, goals: goals, at: date, in: context
+            ) else { throw RecoveryError.unavailable }
+            proposed = saved
+        } else {
+            guard try ProtectedPlanningContext.canRoutePastExpiredOrdinaryDraft(
+                for: month, goals: goals, at: date, paymentDay: settings.paymentDay, in: context
+            ) else { throw RecoveryError.unavailable }
+            proposed = ProtectedPlanningContext(
+                month: month, budget: settings.monthlyBudget, currency: settings.budgetCurrency,
+                paymentDay: settings.paymentDay, goalIDs: goals.map(\.id), protectedGoalIDs: minimums.map(\.id)
+            )
+            _ = try proposed.encoded()
+        }
         let review = Self(
             proposed: proposed, minimumGoalNames: minimums.map(\.name).sorted(),
             goals: PlanningGoalSourceFingerprint(goals: goals), recordID: record?.id,
-            planSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: rows)
+            trackedGoalIDs: record?.trackedGoalIds,
+            planSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: allRows)
         )
         return Draft(review: review, goals: goals, record: record, rows: rows)
     }

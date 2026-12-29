@@ -197,7 +197,7 @@ class DIContainer: ObservableObject {
     }
 
     // MARK: - MonthlyPlanService Factory
-    func makeMonthlyPlanService(modelContext: ModelContext) -> MonthlyPlanService {
+    func makeMonthlyPlanService(modelContext: ModelContext, now: @escaping () -> Date = Date.init) -> MonthlyPlanService {
         // Don't cache - needs fresh modelContext and proper serialization
         let goalCalculationService = GoalCalculationService(
             exchangeRateService: exchangeRateService,
@@ -206,7 +206,8 @@ class DIContainer: ObservableObject {
         )
         let service = MonthlyPlanService(
             modelContext: modelContext,
-            goalCalculationService: goalCalculationService
+            goalCalculationService: goalCalculationService,
+            now: now
         )
         return service
     }
