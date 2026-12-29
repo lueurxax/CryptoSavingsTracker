@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-27T22:03:29+00:00",
+  "generatedAt": "2026-12-29T11:49:31+00:00",
   "generator": "xctest-compact-navigation-release-comparison",
   "maxAllowedDiffRatio": 0.02,
   "baselineCommit": "2ba437f1877730c1da8d2a185e5792470d76b94a",
   "baselineBuild": "1.1 (75)",
-  "candidateCommit": "c79096d49bce00e50095c52727e75005a003877f",
-  "candidateBuild": "1.1 (83)",
+  "candidateCommit": "cc10b2876ed307fe7f428862b604580305d787aa",
+  "candidateBuild": "1.1 (84)",
   "simulator": {
     "model": "iPhone 16e",
     "os": "iOS 27.0",
@@ -15,39 +15,39 @@
     "pixelHeight": 2532
   },
   "method": "Native XCTest screenshots of both compact Planning scenarios on iPhone 16e, iOS 27.0, light appearance and the same planning fixtures as the retained build 75 baselines. Both use a 9:41 status-bar override with full Wi-Fi, cellular and battery. The application clock was not overridden. Decode the full 1170 × 2532 raster to 8-bit sRGB with Core Graphics and compare 2,962,440 pixel coordinates. diffRatio counts pixels with a maximum RGB channel delta larger than 8 out of 255. rawDiffRatio counts any RGB channel delta. No resizing, cropping, masking, or alignment.",
-  "notes": "The build 75 references remain the baselines in the MOD-02 manifest. The Debug UI tests used the app source for build 83 on December 27. The current and next month, next due date and calendar action are visible in the Planning screen comparison. Both compact scenarios and the December to January round trip passed.",
+  "notes": "The build 75 references remain the baselines in the MOD-02 manifest. On December 29, the UI tests used the app source for build 84. The open month includes a late payment before the next regular date. Both budget scenarios passed with the original fixtures.",
   "scenarios": [
     {
       "id": "monthly-budget-adjust-compact",
       "testIdentifier": "MonthlyPlanningUITests/testBudgetShortfallVisualState()",
       "status": "pass",
-      "diffRatio": 0.0,
-      "rawDiffRatio": 0.0,
-      "rawChangedPixels": 0,
+      "diffRatio": 0.005344243258935202,
+      "rawDiffRatio": 0.006327891872915569,
+      "rawChangedPixels": 18746,
       "totalPixels": 2962440,
       "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-75.png",
       "baselineSha256": "a1cc721873f23a2a9b02988326286c29ae31e2c202908aaf982a14e90d3cf590",
-      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-c79096d4.png",
-      "candidateSha256": "a1cc721873f23a2a9b02988326286c29ae31e2c202908aaf982a14e90d3cf590",
+      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-cc10b287.png",
+      "candidateSha256": "ea2675c5882446546714cf3d24759564fae7512af282824be9542cfacb3142f9",
       "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-baseline-75.png",
-      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-3728e2fd.png",
-      "changedPixels": 0
+      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/monthly-budget-adjust-compact-candidate-c79096d4.png",
+      "changedPixels": 15832
     },
     {
       "id": "planning-flow-cancel-recovery-compact",
       "testIdentifier": "MonthlyPlanningUITests/testMonthlyPlanningShortfallAfterBudgetCancel()",
       "status": "pass",
-      "diffRatio": 0.005016135347888902,
-      "rawDiffRatio": 0.005378674336020308,
-      "rawChangedPixels": 15934,
+      "diffRatio": 0.007849948015824794,
+      "rawDiffRatio": 0.00838430482980246,
+      "rawChangedPixels": 24838,
       "totalPixels": 2962440,
       "baselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-75.png",
       "baselineSha256": "cc0000aabdace0d1b25b5eb6e5a93d3728778655b0ea72089b61639bf610ee67",
-      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-c79096d4.png",
-      "candidateSha256": "4fc09e015a744d2edad480a61c9e28c9492d870c91308a5b910f139a1f73a3e4",
+      "candidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-cc10b287.png",
+      "candidateSha256": "32f665cc1359023a9518d43d9a33cb57ab2e2b140c9c30869a8f7ec491b9e99f",
       "previousBaselineArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-baseline-75.png",
-      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-3728e2fd.png",
-      "changedPixels": 14860
+      "previousCandidateArtifact": "docs/screenshots/review-navigation-presentation-r3/compact/planning-flow-cancel-recovery-compact-candidate-c79096d4.png",
+      "changedPixels": 23255
     }
   ],
   "captureNotes": "Budget Plan was captured with the keyboard visible, the shortfall warning present and Save disabled. Cancel recovery was captured after verifying the shortfall and Fix Budget Shortfall action remained available."
