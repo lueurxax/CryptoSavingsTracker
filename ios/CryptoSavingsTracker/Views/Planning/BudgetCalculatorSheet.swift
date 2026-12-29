@@ -829,7 +829,9 @@ struct BudgetCalculatorSheet: View {
     }
 
     private func normalizeDisplayTextIfPossible() {
-        guard let amount = parsedBudget else { return }
+        // Disabling the field on Save drops focus. Reformatting then would invalidate
+        // the very preview that applyBudgetPlan is checking before it commits.
+        guard !isApplying, let amount = parsedBudget else { return }
         budgetText = canonicalDecimalText(for: amount)
     }
 
