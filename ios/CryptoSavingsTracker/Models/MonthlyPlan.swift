@@ -283,6 +283,43 @@ extension MonthlyPlan {
 // MARK: - Validation
 
 extension MonthlyPlan {
+
+    var hasProtectedDraftData: Bool {
+        protectedPlanningContextData != nil || protectedMonthlyMinimum != nil
+            || protectedMonthContribution != nil || isBudgetCalculatedZero || budgetSuggestedAmount != nil
+    }
+
+    /// An ordinary budget persists its first payment in customAmount, including a zero
+    /// for each goal funded later. A missing override has no such meaning.
+    static func executionValidationError(
+        for plans: [MonthlyPlan], protectedDraftValidated: Bool = false
+    ) -> String? {
+        guard let month = plans.first?.monthLabel, (try? PlanningMonthContract.startDate(for: month)) != nil,
+              plans.allSatisfy({ $0.monthLabel == month && $0.stateRawValue == PlanState.draft.rawValue }),
+              Set(plans.map(\.goalId)).count == plans.count else {
+            return "Refresh the plan before starting. Each goal needs one draft for this month."
+        }
+        if !protectedDraftValidated && plans.contains(where: \.hasProtectedDraftData) {
+            return "Review the protected budget before starting tracking."
+        }
+        let hasFundedOverride = plans.contains { !$0.isSkipped && ($0.customAmount ?? 0) > 0 }
+        for plan in plans {
+            guard !plan.currency.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  plan.monthsRemaining > 0, plan.remainingAmount.isFinite, plan.remainingAmount >= 0,
+                  plan.requiredMonthly.isFinite, plan.requiredMonthly >= 0,
+                  plan.effectiveAmount.isFinite, plan.effectiveAmount >= 0 else {
+                return "Review the contribution amounts and recalculate the plan before starting."
+            }
+            guard !plan.isSkipped, plan.effectiveAmount == 0 else { continue }
+            let calculatedZero = protectedDraftValidated
+                ? plan.isBudgetCalculatedZero
+                : plan.customAmount == 0 && hasFundedOverride
+            guard calculatedZero else {
+                return "Set a contribution, apply a budget or skip goals with no planned amount."
+            }
+        }
+        return nil
+    }
     
     /// Validate the monthly plan data
     func validate() -> [String] {

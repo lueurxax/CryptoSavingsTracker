@@ -370,7 +370,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
         for monthLabel: String? = nil, refreshingRevolut: Bool, priorRevolutRefreshIssue: String? = nil
     ) async {
         latestFlexRequestId = nil
-        let targetMonthLabel = resolvePlanningMonthLabel(preferred: monthLabel)
+        guard let targetMonthLabel = resolvePlanningMonthLabel(preferred: monthLabel) else { return }
         let loadIdentity = PlanningLoadIdentity(
             requestID: UUID(),
             monthLabel: targetMonthLabel,
@@ -1163,8 +1163,8 @@ final class MonthlyPlanningViewModel: ObservableObject {
     
     /// Setup observation of settings changes
     private func setupSettingsObservation() {
-        // Observe currency changes
-        settings.$displayCurrency
+        // The initial currency is already set. Loading before draft review can create next month.
+        settings.$displayCurrency.dropFirst()
             .receive(on: RunLoop.main)
             .sink { [weak self] newCurrency in
                 self?.displayCurrency = newCurrency
@@ -1544,7 +1544,7 @@ final class MonthlyPlanningViewModel: ObservableObject {
         try cycle.resolve(records: records, goals: goals)
     }
 
-    private func resolvePlanningMonthLabel(preferred: String?) -> String {
+    private func resolvePlanningMonthLabel(preferred: String?) -> String? {
         let currentMonth = planService.currentMonthLabel()
         if let preferred, !preferred.isEmpty, preferred != currentMonth { return preferred }
         let executionService = DIContainer.shared.executionTrackingService(modelContext: modelContext)
@@ -1556,10 +1556,10 @@ final class MonthlyPlanningViewModel: ObservableObject {
                     .contains(where: { $0.protectedPlanningContextData != nil }) == true,
            let state = try? resolveCycleState(records: records, goals: goals) {
             switch state {
-            case .planning(let month, _), .executing(let month, _, _):
-                return month
-            case .closed, .conflict:
-                break
+            case .planning(let month, .nextPaymentMonth) where selectedOpenMonth != month:
+                return nil
+            case .planning(let month, _), .executing(let month, _, _): return month
+            case .closed, .conflict: break
             }
         }
         if let preferred, !preferred.isEmpty { return preferred }

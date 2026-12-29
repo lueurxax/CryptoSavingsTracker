@@ -5,6 +5,46 @@ import Testing
 
 @MainActor
 struct ProtectedMonthlyExecutionTests {
+    @Test(arguments: [25, 28])
+    func latePaymentVerifiesSavedZerosAndKeepsTheRegularDay(_ day: Int) async throws {
+        let context = container.mainContext
+        let month = "2026-12"
+        let start = try PlanningMonthContract.startDate(for: month)
+        let today = start.addingTimeInterval(28 * 86_400)
+        let january = try PlanningMonthContract.startDate(for: "2027-01")
+        let due = Goal(name: "Due first", currency: "USD", targetAmount: 3_000,
+                       deadline: january.addingTimeInterval(13 * 86_400), startDate: start)
+        due.protectsMonthlyMinimum = true
+        let later = Goal(name: "Due later", currency: "USD", targetAmount: 1_200,
+                         deadline: january.addingTimeInterval(30 * 86_400), startDate: start)
+        let goals = [due, later]
+        let plans = goals.map { goal in
+            MonthlyPlan(goalId: goal.id, monthLabel: month, requiredMonthly: goal.targetAmount,
+                        remainingAmount: goal.targetAmount, monthsRemaining: 1, currency: goal.currency)
+        }
+        let shared = ProtectedPlanningContext(month: month, budget: 3_000, currency: "USD", paymentDay: day,
+                                             goalIDs: goals.map(\.id), protectedGoalIDs: [due.id]).revised()
+        let head = MonthlyExecutionRecord(monthLabel: month, goalIds: shared.goalIDs)
+        context.insert(head)
+        for goal in goals { context.insert(goal) }
+        for plan in plans { context.insert(plan) }
+        try shared.store(on: plans, record: head)
+        plans[1].setCustomAmount(0)
+        try context.save()
+        let exchange = MockExchangeRateService()
+        let calculator = BudgetCalculatorService(exchangeRateService: exchange, now: { today })
+        let (preview, _) = try await calculator.protectedDraft(
+            goals: goals, plans: plans, context: shared, referenceDate: today
+        )
+        #expect(preview.schedule.map(\.paymentDate) == [today, january.addingTimeInterval(Double(day - 1) * 86_400)])
+        let service = ExecutionTrackingService(modelContext: context, exchangeRateService: exchange, now: { today })
+        let record = try await service.startValidatedTracking(for: month, from: plans, goals: goals)
+        #expect(record.status == .executing)
+        #expect(record.snapshot?.snapshot(for: due.id)?.plannedAmount == 3_000)
+        #expect(record.snapshot?.snapshot(for: later.id)?.plannedAmount == 0)
+        #expect(record.snapshot?.snapshot(for: later.id)?.isSkipped == false)
+    }
+
     @Test func previewExplainsWhenNoPaymentDateCanMeetTheDeadline() async throws {
         let container = try TestContainer.create()
         let context = container.mainContext

@@ -313,7 +313,14 @@ enum FeasibilitySuggestion: Identifiable, Equatable {
 
 /// Result of checking if a budget is sufficient for all goals
 struct FeasibilityResult: Equatable {
-    let isAvailable: Bool
+    enum Limitation {
+        case missingData
+        case unverifiedSchedule
+        case scheduleConflict
+    }
+
+    private let limitation: Limitation?
+    var isAvailable: Bool { limitation == nil }
     let isFeasible: Bool
     let minimumRequired: Double
     let currency: String
@@ -326,9 +333,9 @@ struct FeasibilityResult: Equatable {
         currency: String,
         infeasibleGoals: [InfeasibleGoal],
         suggestions: [FeasibilitySuggestion],
-        isAvailable: Bool = true
+        limitation: Limitation? = nil
     ) {
-        self.isAvailable = isAvailable
+        self.limitation = limitation
         self.isFeasible = isFeasible
         self.minimumRequired = minimumRequired
         self.currency = currency
@@ -343,9 +350,13 @@ struct FeasibilityResult: Equatable {
 
     /// Status description for display
     var statusDescription: String {
-        if !isAvailable {
-            return "Data unavailable"
-        } else if isFeasible {
+        switch limitation {
+        case .missingData: return "Data unavailable"
+        case .unverifiedSchedule: return "Schedule unverified"
+        case .scheduleConflict: return "Schedule conflict"
+        case nil: break
+        }
+        if isFeasible {
             return "All deadlines achievable"
         } else if infeasibleGoals.count == 1 {
             return "1 goal at risk"
@@ -356,7 +367,9 @@ struct FeasibilityResult: Equatable {
 
     /// Status color indicator
     var statusLevel: FeasibilityLevel {
-        if !isAvailable {
+        if limitation == .unverifiedSchedule {
+            return .atRisk
+        } else if !isAvailable {
             return .critical
         } else if isFeasible {
             return .achievable
@@ -382,7 +395,7 @@ struct FeasibilityResult: Equatable {
             currency: currency.uppercased(),
             infeasibleGoals: [],
             suggestions: [],
-            isAvailable: false
+            limitation: .missingData
         )
     }
 }
@@ -439,12 +452,21 @@ struct BudgetComputationResult: Equatable {
     var protectedConflictOutstanding: [ProtectedBudgetOutstandingGoal] = []
 
     var feasibility: FeasibilityResult {
-        let hasVerifiedShortfall = state == .blockedInfeasible
-            && (protectedConflictDescription == nil || shortfallCanonical.minorUnitValue > 0)
+        let limitation: FeasibilityResult.Limitation?
+        switch state {
+        case .blockedRates, .blockedBalances:
+            limitation = .missingData
+        case .blockedCalculation:
+            limitation = .unverifiedSchedule
+        case .blockedInfeasible where protectedConflictDescription != nil && shortfallCanonical.minorUnitValue <= 0:
+            limitation = .scheduleConflict
+        case .readyFeasible, .blockedInfeasible:
+            limitation = nil
+        }
         return FeasibilityResult(
             isFeasible: isFeasible, minimumRequired: minimumRequiredCanonical.doubleValue,
             currency: minimumRequiredCanonical.currency, infeasibleGoals: infeasibleGoals,
-            suggestions: suggestions, isAvailable: isFeasible || hasVerifiedShortfall
+            suggestions: suggestions, limitation: limitation
         )
     }
 }

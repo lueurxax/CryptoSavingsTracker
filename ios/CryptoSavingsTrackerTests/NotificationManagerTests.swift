@@ -7,6 +7,7 @@ final class NotificationManagerTests: XCTestCase {
     @MainActor
     private final class SpyNotificationManager: NotificationManager {
         var requestAuthorizationCallCount = 0
+        var pendingRequestCalls = 0
         var addedRequests: [UNNotificationRequest] = []
         var removedIdentifiers: [String] = []
         var stubPendingRequests: [UNNotificationRequest] = []
@@ -23,7 +24,8 @@ final class NotificationManagerTests: XCTestCase {
         }
 
         override func pendingNotificationRequests() async -> [UNNotificationRequest] {
-            stubPendingRequests
+            pendingRequestCalls += 1
+            return stubPendingRequests
         }
 
         override func addPendingNotificationRequest(_ request: UNNotificationRequest) async throws {
@@ -51,6 +53,19 @@ final class NotificationManagerTests: XCTestCase {
 
         XCTAssertFalse(granted)
         XCTAssertEqual(manager.requestAuthorizationCallCount, 0)
+    }
+
+    func testHarnessDoesNotReadOrCancelSystemReminders() async {
+        let manager = SpyNotificationManager(suppressNotifications: true)
+        let goal = TestDataFactory.createSampleGoal(name: "Draft")
+        manager.stubPendingRequests = [
+            makeRequest(identifier: "\(goal.id.uuidString)-reminder-existing"),
+            makeRequest(identifier: "monthly-payment-1-2027")
+        ]
+        await manager.cancelNotifications(for: goal)
+        await manager.refreshMonthlyPaymentReminders(enabled: false, paymentDay: 25, daysBefore: 1)
+        XCTAssertEqual(manager.pendingRequestCalls, 0)
+        XCTAssertTrue(manager.removedIdentifiers.isEmpty)
     }
 
     func testScheduleRemindersReplacesExistingRequestsWithConfiguredDates() async {

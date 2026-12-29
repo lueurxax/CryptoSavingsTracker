@@ -10,6 +10,16 @@ import Foundation
 @MainActor
 struct BudgetCalculatorServiceTests {
 
+    private func onePaymentFixture(
+        exchange: MockExchangeRateService, currency: String
+    ) throws -> (BudgetCalculatorService, Goal) {
+        let today = try PlanningMonthContract.startDate(for: "2026-12")
+        let service = BudgetCalculatorService(exchangeRateService: exchange, now: { today })
+        let goal = Goal(name: "Goal", currency: currency, targetAmount: 1_000,
+                        deadline: today.addingTimeInterval(30 * 86_400), startDate: today)
+        return (service, goal)
+    }
+
     @Test("A verified protected preview does not wait for the exact minimum")
     func protectedPreviewReturnsVerifiedSchedulePromptly() async throws {
         let formatter = ISO8601DateFormatter()
@@ -45,15 +55,7 @@ struct BudgetCalculatorServiceTests {
         let exchange = MockExchangeRateService()
         exchange.setRate(from: "EUR", to: "USD", rate: 2.0)
 
-        let service = BudgetCalculatorService(exchangeRateService: exchange)
-        let deadline = Calendar.current.date(byAdding: .month, value: 1, to: Date()) ?? Date()
-        let goal = TestHelpers.createGoal(
-            name: "Euro Goal",
-            currency: "EUR",
-            targetAmount: 1000,
-            currentTotal: 0,
-            deadline: deadline
-        )
+        let (service, goal) = try onePaymentFixture(exchange: exchange, currency: "EUR")
 
         let feasibility = await service.checkFeasibility(
             goals: [goal],
@@ -78,15 +80,7 @@ struct BudgetCalculatorServiceTests {
     @Test("Snapshot minimum canonicalization rounds up for gating")
     func snapshotCanonicalizationRoundsUp() async throws {
         let exchange = MockExchangeRateService()
-        let service = BudgetCalculatorService(exchangeRateService: exchange)
-        let deadline = Calendar.current.date(byAdding: .month, value: 1, to: Date()) ?? Date()
-        let goal = TestHelpers.createGoal(
-            name: "Goal",
-            currency: "USD",
-            targetAmount: 1000,
-            currentTotal: 0,
-            deadline: deadline
-        )
+        let (service, goal) = try onePaymentFixture(exchange: exchange, currency: "USD")
 
         let entered = MoneyQuantizer.normalize(Decimal(string: "999.99")!, currency: "USD", mode: .halfUp)
         let snapshot = await service.computeBudgetSnapshot(
@@ -104,15 +98,7 @@ struct BudgetCalculatorServiceTests {
     @Test("Snapshot ignores legacy epsilon and accepts exact minimum at minor-unit precision")
     func snapshotAcceptsExactMinimum() async throws {
         let exchange = MockExchangeRateService()
-        let service = BudgetCalculatorService(exchangeRateService: exchange)
-        let deadline = Calendar.current.date(byAdding: .month, value: 1, to: Date()) ?? Date()
-        let goal = TestHelpers.createGoal(
-            name: "Goal",
-            currency: "USD",
-            targetAmount: 1000,
-            currentTotal: 0,
-            deadline: deadline
-        )
+        let (service, goal) = try onePaymentFixture(exchange: exchange, currency: "USD")
 
         let entered = MoneyQuantizer.normalize(Decimal(string: "1000.00")!, currency: "USD", mode: .halfUp)
         let snapshot = await service.computeBudgetSnapshot(
@@ -131,15 +117,7 @@ struct BudgetCalculatorServiceTests {
     func snapshotBlocksOnMissingRates() async throws {
         let exchange = MockExchangeRateService()
         exchange.shouldFail = true
-        let service = BudgetCalculatorService(exchangeRateService: exchange)
-        let deadline = Calendar.current.date(byAdding: .month, value: 1, to: Date()) ?? Date()
-        let goal = TestHelpers.createGoal(
-            name: "EUR Goal",
-            currency: "EUR",
-            targetAmount: 1000,
-            currentTotal: 0,
-            deadline: deadline
-        )
+        let (service, goal) = try onePaymentFixture(exchange: exchange, currency: "EUR")
 
         let entered = MoneyQuantizer.normalize(Decimal(string: "2000.00")!, currency: "USD", mode: .halfUp)
         let snapshot = await service.computeBudgetSnapshot(
@@ -161,15 +139,7 @@ struct BudgetCalculatorServiceTests {
         let exchange = MockExchangeRateService()
         exchange.setRate(from: "EUR", to: "USD", rate: 1.0)
 
-        let service = BudgetCalculatorService(exchangeRateService: exchange)
-        let deadline = Calendar.current.date(byAdding: .month, value: 1, to: Date()) ?? Date()
-        let goal = TestHelpers.createGoal(
-            name: "EUR Goal",
-            currency: "EUR",
-            targetAmount: 1000,
-            currentTotal: 0,
-            deadline: deadline
-        )
+        let (service, goal) = try onePaymentFixture(exchange: exchange, currency: "EUR")
         let entered = MoneyQuantizer.normalize(Decimal(string: "1500.00")!, currency: "USD", mode: .halfUp)
 
         let first = await service.computeBudgetSnapshot(
@@ -245,17 +215,19 @@ struct BudgetCalculatorServiceTests {
         }
 
         settings.paymentDay = 1
+        let today = try PlanningMonthContract.startDate(for: "2026-12")
+        let january = try PlanningMonthContract.startDate(for: "2027-01")
         let service = BudgetCalculatorService(
             exchangeRateService: exchange,
-            settings: settings
+            settings: settings,
+            now: { today }
         )
-        let deadline = Calendar.current.date(byAdding: .month, value: 4, to: Date()) ?? Date()
-        let goal = TestHelpers.createGoal(
+        let goal = Goal(
             name: "Payment Day Goal",
             currency: "USD",
             targetAmount: 120,
-            currentTotal: 0,
-            deadline: deadline
+            deadline: try PlanningMonthContract.startDate(for: "2027-04"),
+            startDate: today
         )
 
         let first = await service.generateSchedule(
@@ -274,5 +246,7 @@ struct BudgetCalculatorServiceTests {
         let refreshedPaymentDate = try #require(refreshed.schedule.first?.paymentDate)
 
         #expect(firstPaymentDate != refreshedPaymentDate)
+        #expect(first.schedule.map(\.paymentDate) == [today, january])
+        #expect(refreshed.schedule.map(\.paymentDate) == [today, january].map { $0.addingTimeInterval(27 * 86_400) })
     }
 }

@@ -306,9 +306,13 @@ Minor-unit policy: USD/EUR/GBP = 2, JPY/KRW = 0, KWD/BHD = 3, fallback = ISO-421
 | `calculatingLatest` | Disabled | Calculating | Calculating latest amount... |
 | `readyFeasible` | Enabled | On track | All deadlines achievable |
 | `blockedInfeasible` | Disabled | At risk | Short by X. Tap Use Minimum or increase budget. |
+| `blockedInfeasible` with no verified shortfall | Disabled | Schedule conflict | Check the affected deadlines, fixed amounts or skips. |
+| `blockedCalculation` | Disabled | Schedule unverified | Retry. Any first payment shown is provisional. |
 | `blockedRates` | Disabled | Rates unavailable | Rates unavailable for conversion. Refresh rates to validate this budget. |
 
-Save is never disabled without a visible reason string.
+When a protected schedule runs into a tight early deadline, the calculator first searches through that deadline and verifies the remaining payments. If the first solution cannot cover later goals, the calculator checks the full schedule. A timeout leaves saving and starting blocked until a schedule can be verified.
+
+An ordinary budget may allocate the whole first payment to a few goals. The remaining goals keep their explicit zero amounts and stay in tracking. A missing or invalid amount cannot be used as an explicit zero. With protected minimums, the calculator must verify the saved amounts against the current plan before tracking starts.
 
 ### Input Parser
 

@@ -48,6 +48,11 @@ private struct MonthlyPlanningContainerContent: View {
     @State private var showingCashPlan = false
     @State private var showingPlanHistory = false
     @State private var draftConflictReview: ProtectedDraftConflictResolution.Review?
+    @State private var legacyDraft: LegacyMonthlyDraft?
+    @State private var draftReviewMessage = ""
+    @State private var draftBudget = ""
+    @State private var reviewingMonth: String?
+    @State private var deferredReviewMonth: String?
     @Query private var cashFlowRevisions: [CashFlowRevisionRecord]
     @State private var showingAddGoal = false
     @State private var hasInitiallyLoaded = false
@@ -67,18 +72,19 @@ private struct MonthlyPlanningContainerContent: View {
 
     private var planningContent: some View {
         VStack(spacing: 0) {
-            if !isLoading {
-                stateIndicatorBanner(cycleState: cycleState)
-            }
-
             if isLoading {
                 ProgressView("Loading...")
-            } else if isExecuting && executionCoordinator.isExecuting {
-                MonthlyExecutionView(modelContext: modelContext, coordinator: executionCoordinator)
-            } else if case .conflict(_, .protectedDraftConflict) = cycleState {
-                Spacer()
+            } else if let review = pendingMonthReview {
+                monthReview(current: review.current, upcoming: review.upcoming)
             } else {
-                planningViewWithStartButton
+                stateIndicatorBanner(cycleState: cycleState)
+                if isExecuting && executionCoordinator.isExecuting {
+                    MonthlyExecutionView(modelContext: modelContext, coordinator: executionCoordinator)
+                } else if case .conflict(_, .protectedDraftConflict) = cycleState {
+                    Spacer()
+                } else {
+                    planningViewWithStartButton
+                }
             }
         }
         .background(DesignSystemColors.canvas(colorScheme).ignoresSafeArea())
@@ -135,10 +141,7 @@ private struct MonthlyPlanningContainerContent: View {
                 try ProtectedDraftConflictResolution.resolve(
                     review, budgetID: budgetID, confirmingPaymentDay: paymentDay, edits: edits, in: modelContext
                 )
-                Task {
-                    await loadExecutionRecord()
-                    await planningViewModel.loadMonthlyRequirements()
-                }
+                switchMonth(to: review.month)
             }
         }
     }
@@ -146,6 +149,7 @@ private struct MonthlyPlanningContainerContent: View {
     var body: some View {
         planningContent
         .onChange(of: Set(cashFlowRevisions.map(\.revisionID))) { _, _ in
+            guard pendingMonthReview == nil else { return }
             Task { await planningViewModel.loadMonthlyRequirements() }
         }
         .onChange(of: planningViewModel.planningMonthLabel) { _, newMonth in
@@ -187,8 +191,8 @@ private struct MonthlyPlanningContainerContent: View {
             await CryptoSavingsTrackerApp.runUITestSeedIfNeeded(context: modelContext)
             #endif
             await loadExecutionRecord()
-            // Also load monthly requirements after execution record is loaded
-            await planningViewModel.loadMonthlyRequirements()
+            // Leave the upcoming draft alone until the user actually opens it.
+            if pendingMonthReview == nil { await planningViewModel.loadMonthlyRequirements() }
         }
         .onReceive(NotificationCenter.default.publisher(for: .monthlyExecutionAutoStarted).merge(
             with: NotificationCenter.default.publisher(for: .protectedDraftRecovered, object: modelContext.container)
@@ -233,6 +237,24 @@ private struct MonthlyPlanningContainerContent: View {
             }
         } message: {
             Text("This will close \(formattedActionMonth()) and open planning for the next month.")
+        }
+        .alert("Review \(formatMonthLabel(reviewingMonth ?? ""))", isPresented: Binding(
+            get: { reviewingMonth != nil }, set: { if !$0 { reviewingMonth = nil } }
+        ), presenting: reviewingMonth) { month in
+            Button("Cancel", role: .cancel) {}
+            if let legacyDraft {
+                let currency = legacyDraft.proposed.currency
+                TextField("Monthly budget (\(currency))", text: $draftBudget)
+                    .designSystemDecimalKeyboard()
+                Button("Recalculate \(formatMonthLabel(month))") {
+                    let input = draftBudget
+                    Task { await recalculate(legacyDraft, input: input) }
+                }
+            } else {
+                Button("Refresh") { switchMonth(to: month) }
+            }
+        } message: { _ in
+            Text(draftReviewMessage)
         }
         .alert("Action unavailable", isPresented: $showActionErrorAlert) {
             Button("OK", role: .cancel) {}
@@ -292,7 +314,8 @@ private struct MonthlyPlanningContainerContent: View {
                 }
             }
         } message: {
-            if case .planning(_, .selectedUpcomingMonth) = cycleState,
+            if case .planning(let month, _) = cycleState,
+               month > PlanningMonthContract.storageLabel(for: Date()),
                let current = planningViewModel.alternativePlanningMonth(for: cycleState) {
                 Text("""
                 You can’t track \(formatMonthLabel(current)) while \(formattedStartConfirmationMonth) is active. \
@@ -344,10 +367,10 @@ extension MonthlyPlanningContainerContent {
 
                 if let alternative {
                     Button {
-                        planningViewModel.selectPlanningMonth(alternative)
-                        Task {
-                            await loadExecutionRecord()
-                            await planningViewModel.loadMonthlyRequirements()
+                        if case .planning(_, .nextPaymentMonth) = cycleState {
+                            reviewCurrentMonth(alternative)
+                        } else {
+                            switchMonth(to: alternative)
                         }
                     } label: {
                         ViewThatFits(in: .horizontal) {
@@ -412,6 +435,105 @@ extension MonthlyPlanningContainerContent {
         }
         .padding(alternative == nil ? .all : .horizontal)
         .background(backgroundColor(for: cycleState))
+    }
+
+    // A safe fallback month for the data layer is not a request to start it.
+    private var pendingMonthReview: (current: String, upcoming: String)? {
+        guard case .planning(let upcoming, .nextPaymentMonth) = cycleState,
+              let current = planningViewModel.alternativePlanningMonth(for: cycleState),
+              deferredReviewMonth != current else { return nil }
+        return (current, upcoming)
+    }
+
+    private func monthReview(current: String, upcoming: String) -> some View {
+        VStack(spacing: 16) {
+            Label(formatMonthLabel(current), systemImage: "calendar")
+                .font(.title2.bold())
+                .accessibilityIdentifier("planningMonthLabel")
+            Text("The regular payment day has passed. Review this draft to make a contribution this month.")
+                .multilineTextAlignment(.center)
+            Button("Review \(formatMonthLabel(current))") { reviewCurrentMonth(current) }
+                .buttonStyle(DesignSystemPrimaryButtonStyle())
+                .accessibilityIdentifier("reviewCurrentMonth")
+            Button("Plan for \(formatMonthLabel(upcoming))") {
+                deferredReviewMonth = current
+                switchMonth(to: upcoming)
+            }
+            .designSystemSecondaryButton()
+            .accessibilityIdentifier("planningSwitchMonth")
+        }
+        .disabled(isStarting)
+        .designSystemCard()
+        .frame(maxWidth: 500)
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func switchMonth(to month: String) {
+        planningViewModel.selectPlanningMonth(month)
+        Task {
+            await loadExecutionRecord()
+            if pendingMonthReview == nil { await planningViewModel.loadMonthlyRequirements() }
+        }
+    }
+
+    private func reviewCurrentMonth(_ month: String) {
+        if let review = try? ProtectedDraftConflictResolution.review(for: month, in: modelContext) {
+            draftConflictReview = review
+            return
+        }
+        legacyDraft = nil
+        do {
+            let draft = try LegacyMonthlyDraft.review(
+                for: month, in: modelContext, settings: planningViewModel.planningSettings
+            )
+            let proposal = draft.proposed
+            let units = MoneyQuantizer.minorUnits(for: proposal.currency)
+            draftBudget = proposal.budget?.formatted(
+                .number.grouping(.never).precision(.fractionLength(0...units))
+            ) ?? ""
+            let hint = proposal.budget == nil ? " Leave blank for no limit." : ""
+            draftReviewMessage = """
+            This draft predates the monthly minimums for \(draft.minimumGoalNames.joined(separator: ", ")).
+
+            Check the monthly budget in \(proposal.currency).\(hint)
+            Pay today, then on day \(proposal.paymentDay) of each month.
+
+            Recalculating replaces this draft’s planned amounts, including manual amounts and zeros. \
+            Recorded contributions, Flex settings, skipped goals and other months stay unchanged. \
+            Tracking won’t start automatically.
+            """
+            legacyDraft = draft
+        } catch ProtectedDraftConflictResolution.RecoveryError.unavailable {
+            draftReviewMessage = """
+            This draft is incomplete or conflicts with your current settings. Refresh after syncing to check again. \
+            Your saved plan is unchanged.
+            """
+        } catch {
+            draftReviewMessage = error.localizedDescription
+        }
+        reviewingMonth = month
+    }
+
+    private func recalculate(_ draft: LegacyMonthlyDraft, input: String) async {
+        guard !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
+        do {
+            let parsed = MoneyInputParser.parse(rawText: input, currency: draft.proposed.currency)
+            if let failure = parsed.failure, !input.isEmpty || draft.proposed.budget != nil {
+                showActionError(failure.message)
+                return
+            }
+            try await draft.recalculate(
+                in: modelContext, settings: planningViewModel.planningSettings, budget: parsed.amount
+            )
+            planningViewModel.selectPlanningMonth(draft.proposed.month)
+            await loadExecutionRecord()
+            await planningViewModel.loadMonthlyRequirements()
+        } catch {
+            showActionError(error.localizedDescription)
+        }
     }
 
     private func requestFinishMonth() {

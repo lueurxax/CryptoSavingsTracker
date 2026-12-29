@@ -13,13 +13,13 @@ struct ProtectedDraftConflictReviewSheet: View {
 
     private var hasRequiredChoices: Bool {
         (review.budgetChoices.count <= 1 || selectedBudget != nil)
-            && (review.budgets.isEmpty || hasAvailablePaymentDay)
+            && (review.budgets.isEmpty || paymentDate != nil)
             && review.goals.allSatisfy { $0.edits.count <= 1 || selectedEdits[$0.id] != nil }
     }
 
-    private var hasAvailablePaymentDay: Bool {
-        guard let day = planningSettings.configuredPaymentDay else { return false }
-        return review.paymentDays(at: .now)?.contains(day) == true
+    private var paymentDate: Date? {
+        guard let day = planningSettings.configuredPaymentDay else { return nil }
+        return review.paymentDate(for: day, at: .now)
     }
 
     var body: some View {
@@ -98,26 +98,30 @@ struct ProtectedDraftConflictReviewSheet: View {
             } header: {
                 Text("Monthly Budget")
             } footer: {
-                if planningSettings.configuredPaymentDay == nil {
+                if let day = planningSettings.configuredPaymentDay {
+                    if let paymentDate {
+                        if PlanningMonthContract.storageCalendar.component(.day, from: paymentDate) != day {
+                            Text("This month’s payment is due today. Payments resume on day \(day) next month.")
+                        }
+                    } else {
+                        Text("The payment date is unavailable. Check Settings and reopen the review.")
+                    }
+                } else {
                     Text("Set a payment day in Settings → Monthly Planning to resolve this draft.")
-                } else if !hasAvailablePaymentDay {
-                    Text("The payment day from Settings has passed for this month.")
                 }
             }
         }
     }
 
     private var paymentDayRow: some View {
-        LabeledContent("Payment Day") {
-            if let day = planningSettings.configuredPaymentDay,
-               let start = try? PlanningMonthContract.startDate(for: review.month),
-               let date = try? PlanningMonthContract.nextPaymentDate(in: review.month, paymentDay: day, now: start) {
-                Text(date, format: Date.FormatStyle(
+        LabeledContent("First Payment") {
+            if let paymentDate {
+                Text(paymentDate, format: Date.FormatStyle(
                     calendar: PlanningMonthContract.storageCalendar,
                     timeZone: PlanningMonthContract.storageTimeZone
-                ).month(.abbreviated).day())
+                ).month(.abbreviated).day().year())
             } else {
-                Text("Not set")
+                Text(planningSettings.configuredPaymentDay == nil ? "Not set" : "Unavailable")
             }
         }
         .accessibilityIdentifier("protectedDraftPaymentDay")

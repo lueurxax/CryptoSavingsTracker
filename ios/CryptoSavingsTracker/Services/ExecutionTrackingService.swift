@@ -316,9 +316,7 @@ final class ExecutionTrackingService {
 
     private func needsProtectedPlanValidation(monthLabel: String, plans: [MonthlyPlan], goals: [Goal]) throws -> Bool {
         if goals.contains(where: { $0.lifecycleStatus == .active && $0.protectsMonthlyMinimum })
-            || plans.contains { $0.protectedPlanningContextData != nil || $0.protectedMonthlyMinimum != nil
-                || $0.isBudgetCalculatedZero
-            } {
+            || plans.contains(where: \.hasProtectedDraftData) {
             return true
         }
         return try ProtectedPlanningContext.record(for: monthLabel, in: modelContext)?.protectedDraftContextData != nil
@@ -349,21 +347,13 @@ final class ExecutionTrackingService {
         let activePlans = plans.filter {
             $0.monthLabel == monthLabel && activeGoalIDs.contains($0.goalId)
         }
-        guard !activePlans.isEmpty else {
-            throw ExecutionError.invalidState
-        }
-        guard activePlans.allSatisfy({
-            $0.state == .draft
-                && ($0.isSkipped || $0.effectiveAmount > 0
-                    || (preStartContributions != nil && $0.isBudgetCalculatedZero && $0.effectiveAmount == 0))
-        }) else {
+        guard MonthlyPlan.executionValidationError(
+            for: activePlans, protectedDraftValidated: preStartContributions != nil
+        ) == nil else {
             throw ExecutionError.invalidState
         }
 
         let goalIDs = activePlans.map(\.goalId)
-        guard Set(goalIDs).count == goalIDs.count else {
-            throw ExecutionError.invalidState
-        }
 
         let executionSnapshot = try ExecutionSnapshot.create(
             from: activePlans,
