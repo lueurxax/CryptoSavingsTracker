@@ -11,7 +11,7 @@ struct ProtectedDraftConflictResolutionTests {
         let review = try fixture.review()
 
         #expect(review.budgets.map(\.paymentDay).sorted() == [1, 5])
-        #expect(review.paymentDays(at: fixture.date) == 6...28)
+        #expect(review.automaticPaymentDays(at: fixture.date) == 6...28)
         #expect(review.preservesExistingRows)
     }
 
@@ -173,15 +173,100 @@ struct ProtectedDraftConflictResolutionTests {
         #expect(try fixture.review() == review)
     }
 
-    @Test(arguments: [1, 5])
-    func pastConfiguredPaymentDayLeavesDraftUnchanged(paymentDay: Int) throws {
-        let fixture = try SplitFixture(daysAfterMonthStart: 5, rowPaymentDay: 1)
+    @Test(arguments: [25, 28], [29, 30, 31])
+    func onlyExplicitReviewRepairsLateDecemberAndRetainsTheRecurringDay(
+        paymentDay: Int, today: Int
+    ) async throws {
+        let fixture = try SplitFixture(daysAfterMonthStart: today - 1, rowPaymentDay: paymentDay, month: "2026-12")
+        let context = fixture.container.mainContext
+        let viewModel = fixture.makeViewModel()
+        let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
+        let state = try viewModel.resolveCycleState(records: records, goals: fixture.goals)
+        #expect(state == .planning(month: "2027-01", source: .nextPaymentMonth))
+        #expect(viewModel.alternativePlanningMonth(for: state) == fixture.month)
         let review = try fixture.review()
+        #expect(review.automaticPaymentDays(at: fixture.date) == nil)
+        #expect(review.paymentDate(for: paymentDay, at: fixture.date) == fixture.date)
 
-        #expect(throws: ProtectedDraftConflictResolution.RecoveryError.invalidPaymentDay) {
-            try fixture.resolve(review, budgetID: nil, paymentDay: paymentDay)
+        try Self.withPaymentDay(nil) { settings in
+            let result = try ProtectedDraftConflictResolution.selectPaymentDay(
+                paymentDay, in: context, settings: settings, at: fixture.date
+            )
+            #expect(result == .requiresReview)
+            #expect(try fixture.review() == review)
+            try ProtectedDraftConflictResolution.resolve(
+                review, budgetID: nil, confirmingPaymentDay: paymentDay, edits: [:],
+                in: context, settings: settings, at: fixture.date
+            )
         }
-        #expect(try fixture.review() == review)
+
+        let reader = ModelContext(fixture.container)
+        let goals = try reader.fetch(GoalListQuery.activeDescriptor())
+        let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>())
+        let saved = try #require(try ProtectedPlanningContext.current(for: fixture.month, plans: rows, in: reader))
+        #expect(saved.paymentDay == paymentDay)
+        #expect(Set(rows.map(\.id)) == Set(fixture.rows.map(\.id)))
+        #expect(try viewModel.resolveCycleState(records: records, goals: fixture.goals)
+                == .planning(month: fixture.month, source: .currentMonth))
+        let calculator = BudgetCalculatorService(exchangeRateService: MockExchangeRateService(), now: { fixture.date })
+        let draft = try await calculator.protectedDraft(
+            goals: goals, plans: rows, context: saved, referenceDate: fixture.date
+        )
+        let january = try PlanningMonthContract.startDate(for: "2027-01")
+        let recurring = january.addingTimeInterval(Double(paymentDay - 1) * 86_400)
+        #expect(draft.plan.schedule.prefix(2).map(\.paymentDate) == [fixture.date, recurring])
+    }
+
+    @Test func lateCompetingRevisionsStillRequireExplicitBudgetAndEditChoices() throws {
+        let fixture = try Fixture()
+        let context = fixture.container.mainContext
+        let date = fixture.date.addingTimeInterval(28 * 86_400)
+        let review = try ProtectedDraftConflictResolution.review(for: fixture.month, in: context, at: date)
+        let edit = try #require(review.goals.first { $0.id == fixture.reserve.id }?.edits.first { $0.customAmount == 70 })
+        let budget = try #require(review.budgetChoices.first { $0.amount == 200 })
+        try Self.withPaymentDay(28) { settings in
+            #expect(throws: ProtectedDraftConflictResolution.RecoveryError.incompleteSelection) {
+                try ProtectedDraftConflictResolution.resolve(
+                    review, budgetID: nil, confirmingPaymentDay: 28, edits: [:],
+                    in: context, settings: settings, at: date
+                )
+            }
+            try ProtectedDraftConflictResolution.resolve(
+                review, budgetID: budget.id, confirmingPaymentDay: 28, edits: [fixture.reserve.id: edit.id],
+                in: context, settings: settings, at: date
+            )
+        }
+        let reader = ModelContext(fixture.container)
+        let rows = try reader.fetch(FetchDescriptor<MonthlyPlan>()).filter { $0.monthLabel == fixture.month }
+        let saved = try #require(try ProtectedPlanningContext.current(for: fixture.month, plans: rows, in: reader))
+        #expect(saved.paymentDay == 28)
+        #expect(saved.budget == 200)
+        #expect(Set(rows.compactMap(\.customAmount)) == [35, 70])
+    }
+
+    @Test func lateReviewCannotMoveToAnotherDayOrMonthWithoutReopening() throws {
+        let fixture = try SplitFixture(daysAfterMonthStart: 28, month: "2026-12")
+        let review = try fixture.review()
+        try Self.withPaymentDay(25) { settings in
+            for date in [fixture.date.addingTimeInterval(86_400), try PlanningMonthContract.startDate(for: "2027-01")] {
+                #expect(review.paymentDate(for: 25, at: date) == nil)
+                #expect(throws: ProtectedDraftConflictResolution.RecoveryError.self) {
+                    try ProtectedDraftConflictResolution.resolve(
+                        review, budgetID: nil, confirmingPaymentDay: 25, edits: [:],
+                        in: fixture.container.mainContext, settings: settings, at: date
+                    )
+                }
+                #expect(try fixture.review() == review)
+            }
+        }
+    }
+
+    @Test func lateMixedDraftWithOrdinaryRowsRemainsUnavailable() throws {
+        let fixture = try Fixture(includesOrdinaryDraft: true)
+        let date = fixture.date.addingTimeInterval(28 * 86_400)
+        #expect(throws: ProtectedDraftConflictResolution.RecoveryError.unavailable) {
+            try ProtectedDraftConflictResolution.review(for: fixture.month, in: fixture.container.mainContext, at: date)
+        }
     }
 
     @Test func recoveryReconcilesOneCompleteRowRevisionAndAHeadWithDifferentSettings() async throws {
@@ -238,7 +323,7 @@ struct ProtectedDraftConflictResolutionTests {
         #expect(try ProtectedPlanningContext.routePastExpiredConflict(
             for: fixture.month, at: fixture.date, goalIDs: goals, protectedGoalIDs: protected, in: context
         ) == nil)
-        #expect(try fixture.review().paymentDays(at: fixture.date) == 10...28)
+        #expect(try fixture.review().automaticPaymentDays(at: fixture.date) == 10...28)
         let afterBothDays = fixture.date.addingTimeInterval(16 * 86_400)
         #expect(try ProtectedPlanningContext.routePastExpiredConflict(
             for: fixture.month, at: afterBothDays, goalIDs: goals, protectedGoalIDs: protected, in: context

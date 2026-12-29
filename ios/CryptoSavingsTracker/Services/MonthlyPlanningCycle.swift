@@ -17,7 +17,8 @@ struct MonthlyPlanningCycle {
         switch state {
         case .planning(let month, _) where month == currentMonth:
             return nextMonth
-        case .planning(let month, .selectedUpcomingMonth) where month == nextMonth:
+        case .planning(let month, .selectedUpcomingMonth) where month == nextMonth,
+             .planning(let month, .nextPaymentMonth) where month == nextMonth:
             return currentMonth
         case .conflict(let month?, .protectedDraftConflict) where month == nextMonth && selection == month:
             return currentMonth

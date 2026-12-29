@@ -822,9 +822,10 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
 
     func preparePlansForExecution(_ plans: [MonthlyPlan]) throws {
         try accessGuard.assertOwnerWritable(plans: plans)
-        let plansToChange = plans.filter {
-            $0.state != .draft || (!$0.isSkipped && $0.effectiveAmount <= 0)
+        func needsDefaultSkip(_ plan: MonthlyPlan) -> Bool {
+            !plan.isSkipped && !plan.hasProtectedDraftData && plan.customAmount == nil && plan.effectiveAmount == 0
         }
+        let plansToChange = plans.filter { $0.state != .draft || needsDefaultSkip($0) }
         guard !plansToChange.isEmpty else { return }
         let snapshots = plansToChange.map(PlanningPlanMutationSnapshot.init)
         try PersistenceOperationTransaction.perform(
@@ -842,7 +843,7 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
             for plan in plansToChange where plan.state != .draft {
                 plan.state = .draft
             }
-            for plan in plansToChange where !plan.isSkipped && plan.effectiveAmount <= 0 {
+            for plan in plansToChange where needsDefaultSkip(plan) {
                 plan.isSkipped = true
             }
         }
@@ -1102,7 +1103,12 @@ final class PlanningMutationService: PlanningMutationServiceProtocol {
                 converted = plannedAmount * rate
             }
 
-            convertedAmounts[monthlyPlan.goalId] = plannedAmount > 0 ? converted : 0
+            guard converted.isFinite, converted >= 0 else {
+                throw PersistenceMutationError.validationFailed(
+                    "The budget contains an invalid contribution amount. Recalculate it before saving."
+                )
+            }
+            convertedAmounts[monthlyPlan.goalId] = converted
         }
 
         let plansToMutate = currentPlans

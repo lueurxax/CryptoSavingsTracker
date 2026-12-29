@@ -8,6 +8,8 @@ enum ProtectedDraftConflictResolution {
         let budgets: [Budget]
         let goals: [GoalEdits]
         let preservesExistingRows: Bool
+        fileprivate let reviewedOn: Date
+        fileprivate let allowsLatePayment: Bool
         fileprivate let recordIDs: [UUID]
         fileprivate let recordData: [Data]
         fileprivate let rowRevisions: [Data?]
@@ -23,8 +25,22 @@ enum ProtectedDraftConflictResolution {
             }
         }
 
-        func paymentDays(at date: Date) -> ClosedRange<Int>? {
+        /// Settings may only repair a split for a payment that has not passed.
+        func automaticPaymentDays(at date: Date) -> ClosedRange<Int>? {
             PlanningMonthContract.availablePaymentDays(in: month, now: date)
+        }
+
+        /// A manual review may use today's installment. Never move it while the review is open.
+        func paymentDate(for day: Int, at date: Date) -> Date? {
+            guard month >= PlanningMonthContract.storageLabel(for: date),
+                  allowsLatePayment || automaticPaymentDays(at: date)?.contains(day) == true,
+                  let shown = try? PlanningMonthContract.draftPaymentDate(
+                    in: month, paymentDay: day, now: reviewedOn
+                  ),
+                  let current = try? PlanningMonthContract.draftPaymentDate(
+                    in: month, paymentDay: day, now: date
+                  ), shown == current else { return nil }
+            return current
         }
     }
 
@@ -82,7 +98,7 @@ enum ProtectedDraftConflictResolution {
             case .paymentDayChanged:
                 return "The payment day changed in Settings. Review the new date before confirming."
             case .invalidPaymentDay:
-                return "The payment day from Settings has passed for this month."
+                return "The payment date is no longer available. Reopen the draft review."
             }
         }
     }
@@ -111,7 +127,7 @@ enum ProtectedDraftConflictResolution {
         }
         let review = current.review
         guard review.preservesExistingRows, review.budgetChoices.count == 1,
-              review.paymentDays(at: date)?.contains(day) == true,
+              review.automaticPaymentDays(at: date)?.contains(day) == true,
               review.goals.allSatisfy({ $0.edits.count <= 1 }),
               canKeepAllEdits(in: current) else {
             return .requiresReview
@@ -141,7 +157,7 @@ enum ProtectedDraftConflictResolution {
     ) throws {
         let writer = ModelContext(context.container)
         writer.autosaveEnabled = false
-        let current = try load(for: review.month, in: writer, at: date)
+        let current = try load(for: review.month, in: writer, at: date, reviewedOn: review.reviewedOn)
         guard current.review == review else { throw RecoveryError.changed }
         try applyResolution(current, budgetID: budgetID, confirmingPaymentDay: confirmingPaymentDay, edits: edits,
                             settings: settings, in: writer, at: date)
@@ -159,7 +175,7 @@ enum ProtectedDraftConflictResolution {
         let revision = try budget.map {
             guard let day = settings.configuredPaymentDay else { throw RecoveryError.paymentDayNotConfigured }
             guard day == confirmingPaymentDay else { throw RecoveryError.paymentDayChanged }
-            guard review.paymentDays(at: date)?.contains(day) == true else { throw RecoveryError.invalidPaymentDay }
+            guard review.paymentDate(for: day, at: date) != nil else { throw RecoveryError.invalidPaymentDay }
             return ProtectedPlanningContext(
                 month: review.month, budget: $0.amount, currency: $0.currency, paymentDay: day,
                 goalIDs: activeIDs, protectedGoalIDs: protectedIDs
@@ -212,7 +228,9 @@ enum ProtectedDraftConflictResolution {
         let rows: [MonthlyPlan]
     }
 
-    private static func load(for month: String, in context: ModelContext, at date: Date) throws -> State {
+    private static func load(
+        for month: String, in context: ModelContext, at date: Date, reviewedOn: Date? = nil
+    ) throws -> State {
         guard ProtectedMonthlyMinimumAvailability.canEnable(in: context),
               month >= PlanningMonthContract.storageLabel(for: date),
               try context.fetchCount(FetchDescriptor<CompletedExecution>(predicate: #Predicate { $0.monthLabel == month })) == 0,
@@ -242,11 +260,15 @@ enum ProtectedDraftConflictResolution {
         let decisions = try goals.map { goal in
             try goalEdits(goal, rows: rowsByGoal[goal.id, default: []])
         }
-        guard let days = PlanningMonthContract.availablePaymentDays(in: month, now: date),
-              split != nil || conflict.revisions.contains(where: { days.contains($0.paymentDay) })
-        else { throw RecoveryError.unavailable }
+        let hasProtectedGoals = decisions.contains(where: { $0.isActive && $0.protectsMinimum })
+        let allowsLatePayment = hasProtectedGoals && conflict.ordinaryHeads.isEmpty && conflict.ordinaryPlans.isEmpty
+        if !allowsLatePayment {
+            guard let days = PlanningMonthContract.availablePaymentDays(in: month, now: date),
+                  split != nil || conflict.revisions.contains(where: { days.contains($0.paymentDay) })
+            else { throw RecoveryError.unavailable }
+        }
         var budgets: [Budget] = []
-        if decisions.contains(where: { $0.isActive && $0.protectsMinimum }) {
+        if hasProtectedGoals {
             for revision in conflict.revisions.sorted(by: {
                 ($0.revisionID?.uuidString ?? "") < ($1.revisionID?.uuidString ?? "")
             }) {
@@ -260,7 +282,9 @@ enum ProtectedDraftConflictResolution {
             }
         }
         let review = Review(month: month, budgets: budgets, goals: decisions,
-                            preservesExistingRows: split != nil, recordIDs: records.map(\.id),
+                            preservesExistingRows: split != nil,
+                            reviewedOn: reviewedOn ?? PlanningMonthContract.storageCalendar.startOfDay(for: date),
+                            allowsLatePayment: allowsLatePayment, recordIDs: records.map(\.id),
                             recordData: records.flatMap { [$0.trackedGoalIds, $0.protectedDraftContextData ?? Data()] },
                             rowRevisions: rows.map(\.protectedPlanningContextData),
                             planSignature: BudgetSnapshotIdentity.protectedDraftInputSignature(plans: rows))

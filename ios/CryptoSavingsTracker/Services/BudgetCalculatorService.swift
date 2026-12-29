@@ -50,6 +50,19 @@ final class BudgetCalculatorService: ObservableObject {
     private let cacheExpiration: TimeInterval = 300 // 5 minutes
     private var rateSnapshotCache: [String: CachedRateSnapshot] = [:]
 
+    /// Use the same payment day and reference date for a draft's minimum, suggestions and schedule.
+    private struct DraftDates {
+        let month: String
+        let paymentDay: Int
+        let now: Date
+
+        func periods(through deadline: Date) -> Int? {
+            try? PlanningMonthContract.paymentPeriodsRemaining(
+                in: month, paymentDay: paymentDay, deadline: deadline, now: now, includeLatePayment: true
+            )
+        }
+    }
+
     // MARK: - Published Properties
 
     @Published var isCalculating = false
@@ -118,7 +131,7 @@ final class BudgetCalculatorService: ObservableObject {
             currency: currency,
             ratesByPair: rateState.ratesByPair,
             remainingByGoal: remainingState.remainingByGoal,
-            planningMonthLabel: planningMonthLabel
+            dates: DraftDates(month: planningMonthLabel, paymentDay: settings.paymentDay, now: now())
         )
     }
 
@@ -127,7 +140,7 @@ final class BudgetCalculatorService: ObservableObject {
         currency: String,
         ratesByPair: [String: Double],
         remainingByGoal: [UUID: Double],
-        planningMonthLabel: String
+        dates: DraftDates
     ) -> Double {
         guard !goals.isEmpty else { return 0 }
 
@@ -143,15 +156,7 @@ final class BudgetCalculatorService: ObservableObject {
                 remaining *= rate
             }
 
-            if remaining <= 0 { return nil }
-            guard let periods = try? PlanningMonthContract.paymentPeriodsRemaining(
-                in: planningMonthLabel,
-                paymentDay: settings.paymentDay,
-                deadline: goal.deadline,
-                now: now()
-            ) else {
-                return nil
-            }
+            guard remaining > 0, let periods = dates.periods(through: goal.deadline) else { return nil }
             return (remaining, periods)
         }
 
@@ -206,7 +211,7 @@ final class BudgetCalculatorService: ObservableObject {
             currency: currency,
             ratesByPair: rateState.ratesByPair,
             remainingByGoal: remainingState.remainingByGoal,
-            planningMonthLabel: planningMonthLabel
+            dates: DraftDates(month: planningMonthLabel, paymentDay: settings.paymentDay, now: now())
         )
     }
 
@@ -216,7 +221,7 @@ final class BudgetCalculatorService: ObservableObject {
         currency: String,
         ratesByPair: [String: Double],
         remainingByGoal: [UUID: Double],
-        planningMonthLabel: String
+        dates: DraftDates
     ) -> FeasibilityResult {
         guard !goals.isEmpty else {
             return .empty
@@ -227,7 +232,7 @@ final class BudgetCalculatorService: ObservableObject {
             currency: currency,
             ratesByPair: ratesByPair,
             remainingByGoal: remainingByGoal,
-            planningMonthLabel: planningMonthLabel
+            dates: dates
         )
         let isFeasible = budget >= minimumRequired && budget > 0
 
@@ -255,14 +260,7 @@ final class BudgetCalculatorService: ObservableObject {
                 if remaining <= 0 { continue }
                 cumulativeRemaining += remaining
 
-                guard let months = try? PlanningMonthContract.paymentPeriodsRemaining(
-                    in: planningMonthLabel,
-                    paymentDay: settings.paymentDay,
-                    deadline: goal.deadline,
-                    now: now()
-                ) else {
-                    continue
-                }
+                guard let months = dates.periods(through: goal.deadline) else { continue }
                 let required = cumulativeRemaining / Double(months)
 
                 if required > budget {
@@ -452,13 +450,14 @@ final class BudgetCalculatorService: ObservableObject {
         }
 
         lastError = nil
+        let dates = DraftDates(month: planningMonthLabel, paymentDay: paymentDay ?? settings.paymentDay, now: now())
         let feasibility = checkFeasibility(
             goals: activeGoals,
             budget: enteredBudget.doubleValue,
             currency: enteredBudget.currency,
             ratesByPair: rateState.ratesByPair,
             remainingByGoal: remainingState.remainingByGoal,
-            planningMonthLabel: planningMonthLabel
+            dates: dates
         )
 
         let minimumCanonical = MoneyQuantizer.normalize(
@@ -506,7 +505,7 @@ final class BudgetCalculatorService: ObservableObject {
                 rateSnapshotId: resolvedRateSnapshotId,
                 rateSnapshotTimestamp: rateState.lastUpdated,
                 sourceStateSignature: sourceStateSignature,
-                planningMonthLabel: planningMonthLabel
+                dates: dates
             )
             plan = computedPlan
             timeline = buildTimelineBlocks(from: computedPlan, goals: activeGoals)
@@ -596,7 +595,7 @@ final class BudgetCalculatorService: ObservableObject {
             rateSnapshotId: resolvedRateSnapshotId,
             rateSnapshotTimestamp: rateState.lastUpdated,
             sourceStateSignature: sourceStateSignature,
-            planningMonthLabel: planningMonthLabel
+            dates: DraftDates(month: planningMonthLabel, paymentDay: settings.paymentDay, now: now())
         )
     }
 
@@ -609,7 +608,7 @@ final class BudgetCalculatorService: ObservableObject {
         rateSnapshotId: String,
         rateSnapshotTimestamp: Date?,
         sourceStateSignature: String,
-        planningMonthLabel: String
+        dates: DraftDates
     ) -> BudgetCalculatorPlan {
         isCalculating = true
         defer { isCalculating = false }
@@ -653,10 +652,18 @@ final class BudgetCalculatorService: ObservableObject {
             goalNames[goal.id] = goal.name
         }
 
+        guard var paymentDate = try? PlanningMonthContract.draftPaymentDate(
+            in: dates.month, paymentDay: dates.paymentDay, now: dates.now
+        ), let regularDate = try? PlanningMonthContract.nextPaymentDate(
+            in: dates.month, paymentDay: dates.paymentDay, now: dates.now
+        ) else {
+            return unavailablePlan(budget: canonicalBudgetValue, currency: canonicalCurrency)
+        }
         let inputSignature = scheduleInputSignature(
             goals: activeGoals,
-            remainingByGoal: goalRemaining
-        ) + "|month:\(planningMonthLabel)"
+            remainingByGoal: goalRemaining,
+            paymentDay: dates.paymentDay
+        ) + "|month:\(dates.month)|first:\(paymentDate.timeIntervalSinceReferenceDate)"
         let applicationRatesByPair = makeApplicationRates(
             goals: activeGoals,
             budgetCurrency: canonicalCurrency,
@@ -679,7 +686,7 @@ final class BudgetCalculatorService: ObservableObject {
                 currency: currency,
                 ratesByPair: ratesByPair,
                 remainingByGoal: remainingByGoal,
-                planningMonthLabel: planningMonthLabel
+                dates: dates
             )
             return BudgetCalculatorPlan(
                 monthlyBudget: canonicalBudgetValue,
@@ -697,13 +704,6 @@ final class BudgetCalculatorService: ObservableObject {
 
         var payments: [ScheduledPayment] = []
         var paymentNumber = 1
-        guard var paymentDate = try? PlanningMonthContract.nextPaymentDate(
-            in: planningMonthLabel,
-            paymentDay: settings.paymentDay,
-            now: now()
-        ) else {
-            return unavailablePlan(budget: canonicalBudgetValue, currency: canonicalCurrency)
-        }
         var goalRunningTotals: [UUID: Double] = [:]
         var scheduleRemainingByGoal = goalRemaining
 
@@ -761,7 +761,14 @@ final class BudgetCalculatorService: ObservableObject {
             }
 
             paymentNumber += 1
-            paymentDate = PlanningMonthContract.addingOneMonth(to: paymentDate) ?? paymentDate
+            // A missed installment is due today. Resume on the configured day next month.
+            if paymentDate < regularDate {
+                paymentDate = regularDate
+            } else if let next = PlanningMonthContract.addingOneMonth(to: paymentDate) {
+                paymentDate = next
+            } else {
+                break
+            }
         }
 
         let minimumRequired = calculateMinimumBudget(
@@ -769,7 +776,7 @@ final class BudgetCalculatorService: ObservableObject {
             currency: currency,
             ratesByPair: ratesByPair,
             remainingByGoal: remainingByGoal,
-            planningMonthLabel: planningMonthLabel
+            dates: dates
         )
         let plan = BudgetCalculatorPlan(
             monthlyBudget: canonicalBudgetValue,
@@ -1324,7 +1331,8 @@ final class BudgetCalculatorService: ObservableObject {
 
     private func scheduleInputSignature(
         goals: [Goal],
-        remainingByGoal: [UUID: Double]
+        remainingByGoal: [UUID: Double],
+        paymentDay: Int
     ) -> String {
         let goalsCanonical = goals
             .sorted { $0.id.uuidString < $1.id.uuidString }
@@ -1341,7 +1349,7 @@ final class BudgetCalculatorService: ObservableObject {
                 ].joined(separator: "|")
             }
             .joined(separator: ";")
-        let canonical = "paymentDay=\(settings.paymentDay);\(goalsCanonical)"
+        let canonical = "paymentDay=\(paymentDay);\(goalsCanonical)"
         return BudgetSnapshotIdentity.sha256(canonical)
     }
 

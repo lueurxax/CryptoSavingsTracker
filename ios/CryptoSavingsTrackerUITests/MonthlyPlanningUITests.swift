@@ -509,6 +509,36 @@ final class MonthlyPlanningUITests: XCTestCase {
         XCTAssertTrue(seededGoal.waitForExistence(timeout: 8))
     }
 
+    #if os(iOS)
+    func testSaveBudgetAndStartWithGoalsFundedInLaterMonths() {
+        relaunch(seedArguments: [
+            "UITEST_SEED_MANY_GOALS", "-MonthlyPlanning.PaymentDay", "25",
+            "-MonthlyPlanning.ConfiguredPaymentDay", "25"
+        ])
+        openPlanningView()
+        openBudgetSheet()
+        let amount = app.textFields["budgetAmountField"]
+        XCTAssertTrue(amount.waitForExistence(timeout: 6))
+        // The first payment covers only a few of the 18 goals in the fixture.
+        amount.clearAndTypeText("6000")
+        let save = app.buttons["saveBudgetPlanButton"]
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        save.tap()
+        XCTAssertTrue(app.navigationBars["Budget Plan"].waitForNonExistence(timeout: 10))
+
+        let month = planningMonthTitle(offset: 0)
+        let start = app.buttons["startTrackingButton"]
+        XCTAssertTrue(start.waitForExistence(timeout: 8))
+        XCTAssertEqual(start.label, "Start Tracking \(month)")
+        start.tap()
+        let confirm = app.alerts.firstMatch.buttons["Start Tracking \(month)"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(app.buttons["finishMonthButton"].waitForExistence(timeout: 12))
+        XCTAssertEqual(app.staticTexts["planningMonthLabel"].label, "Recording contributions for \(month)")
+    }
+    #endif
+
     func testBudgetShortfallVisualState() throws {
         openPlanningView()
 

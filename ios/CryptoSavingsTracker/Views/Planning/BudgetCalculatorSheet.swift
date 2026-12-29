@@ -264,15 +264,12 @@ struct BudgetCalculatorSheet: View {
         #endif
     }
 
-    private var displayedProtectedConflict: BudgetComputationResult? {
-        let snapshot = viewModel.budgetComputationResult
-        guard snapshot?.protectedConflictDescription != nil, isCurrentBudgetInfeasible else { return nil }
+    // A timed-out calculation can still supply a draft payment for the submitted budget.
+    private var currentScheduleIssue: BudgetComputationResult? {
+        guard let snapshot = viewModel.budgetComputationResult,
+              snapshot.state == .blockedInfeasible || snapshot.state == .blockedCalculation,
+              !viewModel.isBudgetPreviewLoading, !isApplying, isSnapshotCurrent else { return nil }
         return snapshot
-    }
-
-    private var isCurrentBudgetInfeasible: Bool {
-        viewModel.budgetComputationResult?.state == .blockedInfeasible
-            && !viewModel.isBudgetPreviewLoading && !isApplying && isSnapshotCurrent
     }
 
     private var parsedBudget: MoneyAmount? {
@@ -389,6 +386,7 @@ struct BudgetCalculatorSheet: View {
     private var feasibilitySection: some View {
         let feasibility = viewModel.budgetFeasibility
         let state = viewModel.budgetComputationResult?.state
+        let issue = currentScheduleIssue
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -426,19 +424,17 @@ struct BudgetCalculatorSheet: View {
                 .designSystemSecondaryButton()
             }
 
-            if !viewModel.isBudgetPreviewLoading, isSnapshotCurrent, !feasibility.isFeasible {
-                let minimumCanonical = viewModel.budgetComputationResult?.minimumRequiredCanonical
-                    ?? MoneyQuantizer.normalize(
-                        Decimal(feasibility.minimumRequired),
-                        currency: currency,
-                        mode: .up
-                    )
-                let minimumFormatted = CurrencyFormatter.format(amount: minimumCanonical)
-                let protectedConflict = viewModel.budgetComputationResult?.protectedConflictDescription
-                let canIncreaseBudget = protectedConflict == nil
-                    || (viewModel.budgetComputationResult?.shortfallCanonical.minorUnitValue ?? 0) > 0
+            if issue?.state == .blockedCalculation {
+                Button("Retry", systemImage: "arrow.clockwise") {
+                    Task { await refreshPreview(force: true) }
+                }
+                .designSystemSecondaryButton()
+                .accessibilityIdentifier("retryBudgetCalculationButton")
+            } else if let issue {
+                if feasibility.isAvailable {
+                    let minimumCanonical = issue.minimumRequiredCanonical
+                    let minimumFormatted = CurrencyFormatter.format(amount: minimumCanonical)
 
-                if canIncreaseBudget {
                     Text("Minimum required: \(minimumFormatted)")
                         .font(.caption)
                         .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
@@ -467,7 +463,7 @@ struct BudgetCalculatorSheet: View {
                     .disabled(viewModel.isBudgetPreviewLoading || !isSnapshotCurrent)
                 }
 
-                if protectedConflict == nil, !feasibility.infeasibleGoals.isEmpty {
+                if issue.protectedConflictDescription == nil, !feasibility.infeasibleGoals.isEmpty {
                     Divider()
                     Text("Budget Shortfall")
                         .font(.caption)
@@ -509,7 +505,7 @@ struct BudgetCalculatorSheet: View {
         }
         .frame(minHeight: 132 - 2 * DesignSystemLayout.contentInset, alignment: .topLeading)
         .designSystemCard()
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: issue?.state == .blockedCalculation ? .contain : .combine)
         .accessibilityIdentifier(!canApply && saveDisabledReason != nil ? "budgetShortfallSaveWarning" : "budgetFeasibilityCard")
         .accessibilityLabel("Budget status")
         .accessibilityValue(feasibility.statusDescription)
@@ -538,7 +534,7 @@ struct BudgetCalculatorSheet: View {
     }
 
     private var previewSection: some View {
-        let conflict = displayedProtectedConflict
+        let conflict = currentScheduleIssue
         let partialPayment = conflict?.protectedConflictFirstPayment
         let payment = displayedPreviewPlan?.schedule.first ?? partialPayment
 
@@ -578,8 +574,10 @@ struct BudgetCalculatorSheet: View {
                 ForEach(conflict.protectedConflictOutstanding) { goal in
                     previewAmountRow(name: goal.name, formattedAmount: CurrencyFormatter.format(amount: goal.remaining))
                 }
-            } else if isCurrentBudgetInfeasible {
-                Text("Contributions are unavailable until the budget conflict is resolved.")
+            } else if let conflict {
+                Text(conflict.state == .blockedCalculation
+                     ? "Retry the calculation to preview contributions."
+                     : "Contributions are unavailable until the budget conflict is resolved.")
                     .font(.caption)
                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             } else if parsedBudget != nil {
@@ -619,8 +617,10 @@ struct BudgetCalculatorSheet: View {
                 )
             }
 
-            if isCurrentBudgetInfeasible {
-                Text("The full schedule is unavailable until the budget conflict is resolved.")
+            if let issue = currentScheduleIssue {
+                Text(issue.state == .blockedCalculation
+                     ? "Retry the calculation to verify payments for the remaining months."
+                     : "The full schedule is unavailable until the budget conflict is resolved.")
                     .font(.caption)
                     .foregroundStyle(DesignSystemColors.secondaryText(colorScheme))
             } else if displayedPreviewTimeline.isEmpty {

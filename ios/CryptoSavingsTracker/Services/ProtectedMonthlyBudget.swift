@@ -55,7 +55,7 @@ struct ProtectedMonthlyBudget: Sendable {
     }
 
     struct SearchLimitReached: LocalizedError {
-        var errorDescription: String? { "The calculation could not verify a plan for these amounts and dates." }
+        var errorDescription: String? { "The schedule check timed out. Try again or review the amounts and deadlines." }
     }
 
     private struct GoalState: Sendable {
@@ -320,7 +320,8 @@ struct ProtectedMonthlyBudget: Sendable {
         }
         if let feasible = feasibleSchedule(
             budget: budget, remaining: remaining, date: date, initial: initial,
-            overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs, deadline: deadline
+            overrides: overrides, firstSkippedGoalIDs: firstSkippedGoalIDs,
+            conflictMonth: greedy.payments.count, deadline: deadline
         ) { return feasible }
         if Task.isCancelled { return cancelledSchedule(at: date, remaining: remaining) }
         guard ContinuousClock.now < deadline else {
@@ -432,7 +433,8 @@ struct ProtectedMonthlyBudget: Sendable {
 
     private func feasibleSchedule(
         budget: Decimal, remaining: [GoalState], date: Date, initial: Bool,
-        overrides: [UUID: Decimal], firstSkippedGoalIDs: Set<UUID>, deadline: ContinuousClock.Instant
+        overrides: [UUID: Decimal], firstSkippedGoalIDs: Set<UUID>,
+        conflictMonth: Int, deadline: ContinuousClock.Instant
     ) -> Schedule? {
         guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
         let lastDeadline = remaining.filter { $0.remaining > 0 }.map(\.deadline).max() ?? date
@@ -458,15 +460,34 @@ struct ProtectedMonthlyBudget: Sendable {
                 rate: input.goal.rate * budgetScale / input.scale
             ))
         }
-        let search = FundingSearch(
-            monthCount: dates.count, goals: funding, budget: Self.round(budget * budgetScale, .down), deadline: deadline
-        )
+        // A tight early deadline should not require branching over every cent for years
+        // after it. Solve just through the conflict, then verify the entire suffix.
+        let capacity = Self.round(budget * budgetScale, .down)
+        let horizon = min(conflictMonth + 1, dates.count)
+        let search = FundingSearch(monthCount: horizon, goals: funding, budget: capacity, deadline: deadline)
         guard let solution = search.solve() else { return nil }
+        let prefix = payments(from: solution, remaining: remaining, funding: funding, dates: dates)
+        guard horizon < dates.count, let last = prefix.payments.last else { return prefix }
 
+        var rest = remaining
+        for (index, line) in last.lines.enumerated() { rest[index].remaining = line.remainingAfterPayment }
+        let tail = simulate(budget: budget, remaining: rest, date: dates[horizon], initial: false, overrides: [:])
+        if tail.conflict == nil {
+            return Schedule(payments: prefix.payments + tail.payments)
+        }
+        // This prefix may not extend to a solution. Only the full search can rule out alternatives.
+        let full = FundingSearch(monthCount: dates.count, goals: funding, budget: capacity, deadline: deadline)
+        guard let complete = full.solve() else { return nil }
+        return payments(from: complete, remaining: remaining, funding: funding, dates: dates)
+    }
+
+    private func payments(
+        from solution: [FundingRange], remaining: [GoalState], funding: [FundingGoal], dates: [Date]
+    ) -> Schedule {
         var schedule = Schedule()
         var balances = remaining.map(\.remaining)
-        for month in dates.indices {
-            if Task.isCancelled { return nil }
+        for month in 0..<(solution.count / funding.count) {
+            if Task.isCancelled { return cancelledSchedule(at: dates[month], remaining: remaining) }
             if month > 0 && !balances.contains(where: { $0 > 0 }) { break }
             let lines = remaining.indices.map { index in
                 let input = remaining[index]
@@ -502,28 +523,33 @@ struct ProtectedMonthlyBudget: Sendable {
         }
 
         func lowerCostsByPrefix(monthCount: Int) -> [Decimal] {
-            guard isProtected, credit == 0, !months.isEmpty else {
+            guard isProtected, !months.isEmpty else {
                 let fullCost = cost(target)
                 return (0..<monthCount).map { $0 + 1 >= months.upperBound ? fullCost : 0 }
             }
-            let firstMinimum = ProtectedMonthlyBudget.round(target / Decimal(months.count), .up)
-            let firstCost = cost(firstMinimum)
-            var minimumPaid = firstMinimum
-            var overpaymentPaid = min(target, firstMinimum + 1)
-
-            // After a minimum payment, cumulative paid is nondecreasing in the previous
-            // cumulative paid. Track the cheapest continuations with the first payment
-            // exactly at its minimum or at least one native minor unit above it.
+            var paid = months.lowerBound > 0 ? credit : 0
+            var spent = cost(paid)
+            var aboveMinimum: Decimal?
+            // Either all payments were the exact minimum (round each conversion), or a
+            // first extra minor unit was paid on one of the dates. The cumulative minimum
+            // is monotone in prior payments, so one lower bound covers all such deviations.
             return (0..<monthCount).map { month in
-                if month < months.lowerBound { return 0 }
-                if month == months.lowerBound { return firstCost }
-                if months.contains(month) {
-                    let periodsLeft = Decimal(periods(at: month))
-                    minimumPaid += ProtectedMonthlyBudget.round((target - minimumPaid) / periodsLeft, .up)
-                    overpaymentPaid += ProtectedMonthlyBudget.round((target - overpaymentPaid) / periodsLeft, .up)
+                guard months.contains(month) else { return month < months.lowerBound ? spent : cost(target) }
+                let periodsLeft = Decimal(periods(at: month))
+                func due(_ balance: Decimal) -> Decimal {
+                    ProtectedMonthlyBudget.round(balance / periodsLeft, .up)
                 }
-                let costWithMinimum = firstCost + cost(minimumPaid - firstMinimum)
-                return firstMinimum < target ? min(costWithMinimum, cost(overpaymentPaid)) : costWithMinimum
+                let minimum = max(month == 0 ? credit : 0, due(target - paid))
+                let amount = month == 0 ? fixedFirst ?? minimum : minimum
+                paid += amount
+                spent += cost(amount)
+                if let prior = aboveMinimum {
+                    aboveMinimum = prior + due(target - prior)
+                }
+                if paid < target, month != 0 || fixedFirst == nil {
+                    aboveMinimum = min(aboveMinimum ?? target, paid + 1)
+                }
+                return aboveMinimum.map { min(spent, cost($0)) } ?? spent
             }
         }
     }
@@ -559,9 +585,10 @@ struct ProtectedMonthlyBudget: Sendable {
             }
             // A window with only some goals available cannot borrow funding
             // from dates when their rows are ineligible.
-            let starts = Set(goals.map { $0.months.lowerBound }).sorted()
-            let ends = Set(goals.map { $0.months.upperBound }).sorted()
-            let windows = starts.flatMap { start in ends.filter { $0 > start }.map { start..<$0 } }
+            var starts = Set(goals.map { $0.months.lowerBound })
+            if goals.contains(where: { $0.fixedFirst != nil }) { starts.insert(1) }
+            let ends = Set(goals.map { min(monthCount, $0.months.upperBound) }).sorted()
+            let windows = starts.sorted().flatMap { start in ends.filter { $0 > start }.map { start..<$0 } }
             var alternatives = [initial]
             while var ranges = alternatives.popLast() {
                 guard canContinue else { return nil }
@@ -638,11 +665,15 @@ struct ProtectedMonthlyBudget: Sendable {
                 guard canContinue else { return false }
                 let lines = stride(from: index, to: ranges.count, by: goals.count)
                 let lowerSum = lines.reduce(Decimal.zero) { $0 + ranges[$1].lower }
-                let upperSum = lines.reduce(Decimal.zero) { $0 + ranges[$1].upper }
+                // Goals due beyond the prefix may leave any unpaid balance for the suffix.
+                let deferred = goal.months.upperBound > monthCount ? goal.target : 0
+                let upperSum = lines.reduce(deferred) { $0 + ranges[$1].upper }
                 guard lowerSum <= goal.target, upperSum >= goal.target else { return false }
 
                 var prefixUpper = Decimal.zero
                 var prefixLower = Decimal.zero
+                var fixedPaid = Decimal.zero
+                var fixedCost = Decimal.zero
                 var suffixUpper = upperSum
                 for (month, line) in lines.enumerated() {
                     let old = ranges[line]
@@ -661,9 +692,13 @@ struct ProtectedMonthlyBudget: Sendable {
                         ? ProtectedMonthlyBudget.round(max(0, goal.target - prefixLower) / Decimal(periods), .up) : 0
                     prefixLower += max(ranges[line].lower, protectedPrefix)
                     prefixLower = max(prefixLower, goal.target - suffixUpper)
-                    // Rounding cumulative spend per goal is an optimistic bound
-                    // for the sum of the individually rounded monthly lines.
-                    prefixCosts[month] += goal.cost(prefixLower)
+                    // Once a split is fixed its conversion rounding cannot be recovered
+                    // by another payment, even if both amounts are in the same currency.
+                    if ranges[line].lower == upper {
+                        fixedPaid += upper
+                        fixedCost += goal.cost(upper)
+                    }
+                    prefixCosts[month] += fixedCost + goal.cost(prefixLower - fixedPaid)
                     guard prefixCosts[month] <= budget * Decimal(month + 1) else { return false }
                 }
             }
@@ -683,15 +718,36 @@ struct ProtectedMonthlyBudget: Sendable {
                 guard canContinue else { return false }
                 let capacity = Decimal(window.count) * budget
                 var required = Decimal.zero
+                var availableBefore = Decimal(window.lowerBound) * budget
+                var availableInside = capacity
+                var protectedTarget = Decimal.zero
+                var longest = 0
                 for (index, goal) in goals.enumerated() {
                     let prefix = goalPrefixes[index]
                     let before = prefix[window.lowerBound]
                     let through = prefix[window.upperBound]
-                    let afterUpper = prefix[monthCount].upper - through.upper
+                    let afterUpper = goal.months.upperBound > monthCount
+                        ? goal.target : prefix[monthCount].upper - through.upper
                     let inside = max(through.lower - before.lower, goal.target - before.upper - afterUpper)
-                    required += goal.cost(inside)
+                    let cost = goal.cost(inside)
+                    required += cost
                     if required > capacity { return false }
+
+                    // A future start can force prepayment of several protected goals.
+                    // Their individual upper bounds cannot all use the same earlier cash.
+                    if goal.isProtected, before.lower < before.upper,
+                       goal.months.contains(window.lowerBound), goal.months.upperBound > window.upperBound {
+                        protectedTarget += ProtectedMonthlyBudget.round(goal.target * goal.rate, .down)
+                        longest = max(longest, goal.periods(at: window.lowerBound))
+                    } else {
+                        availableBefore -= goal.cost(before.lower)
+                        availableInside -= cost
+                    }
                 }
+                // Over k dates, a protected balance with n dates left must pay at
+                // least k/n of that balance. Use the longest n as a safe lower bound.
+                if longest > 0, (protectedTarget - availableBefore) * Decimal(window.count)
+                    > availableInside * Decimal(longest) { return false }
             }
             return true
         }

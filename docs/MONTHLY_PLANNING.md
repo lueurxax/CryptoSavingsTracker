@@ -23,9 +23,15 @@ Set **Payment Day** under **Settings → Monthly Planning**. Choose a day from t
 
 Planning opens the current UTC month until it ends or you finish tracking it. The calendar button in the Planning Mode banner opens next month’s draft. Use the same button to return. Switching drafts keeps each month’s budget and manual amounts separate. Starting the next month early prevents tracking the current month while the next one is active.
 
-For a plan with a protected minimum, you can still start tracking after Payment Day. The current draft uses today for the missed payment and credits contributions already recorded this month. Later payments stay on the configured day. For example, a plan started on December 31 with Payment Day 5 includes December 31 and January 5. Incomplete or conflicting revisions still follow the synchronization and draft recovery rules.
+You can start tracking after Payment Day through the end of the open month. The budget preview counts today as a payment date and keeps the usual day for later months. For example, opening December’s draft on December 29 with Payment Day 25 gives you December 29 and January 25. A goal due on January 14 must be covered in December. You can keep Payment Day at 25.
 
-Choosing the day can also recover this month's complete draft when its saved copies agree on the budget and the goal edits can all be kept. If you need to choose which values to keep, open **Review Drafts**. A recovered draft uses the day from Settings if it is still available in that month. Existing consistent protected drafts, months in progress and closed months keep their recorded dates.
+If the current draft needs review, choose **Review** to continue or open the next month separately. You can return using the month button in the banner.
+
+- If you added a minimum after saving an ordinary budget, check the currency and recurring day. You can adjust the budget for this month in the review. **Recalculate** replaces the old monthly amounts, including manual overrides and zeros, only after the new schedule passes validation. It keeps recorded contributions, skipped goals, Flex choices and next month’s draft. You can cancel without saving.
+- If two complete protected drafts disagree, **Review Drafts** lets you confirm which budget and goal edits to keep. Check the payment date before confirming. Changing Payment Day alone cannot merge the drafts after the new day has passed.
+- If some rows are still syncing, refresh after they arrive. The app preserves the existing draft.
+
+Review the result before choosing **Start Tracking**. Months already in progress or closed keep their recorded dates.
 
 ### Protected monthly minimum on iOS and macOS
 

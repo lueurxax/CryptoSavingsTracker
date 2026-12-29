@@ -921,7 +921,7 @@ final class MonthlyPlanService {
             paymentDay: paymentDay ?? MonthlyPlanningSettings.shared.paymentDay,
             deadline: deadline,
             now: now(),
-            includeLatePayment: paymentDay != nil
+            includeLatePayment: true
         )
     }
 
@@ -1031,35 +1031,13 @@ final class MonthlyPlanService {
 
     /// Validate plans before state transition to execution
     func validatePlansForExecution(_ plans: [MonthlyPlan]) throws {
-        var errors: [String] = []
         let activeGoalIDs = try fetchActiveGoalIDs()
-
-        for plan in plans {
-            if !activeGoalIDs.contains(plan.goalId) {
-                errors.append("Plan for goal \(plan.goalId) does not belong to an active goal")
-                continue
-            }
-
-            // Check state
-            if plan.state != .draft {
-                errors.append("Plan for goal \(plan.goalId) is not in draft state (current: \(plan.state.displayName))")
-            }
-
-            // Check amounts for non-skipped plans
-            if !plan.isSkipped && plan.effectiveAmount <= 0 {
-                errors.append("Plan for goal \(plan.goalId) has zero or negative effective amount: \(plan.effectiveAmount)")
-            }
-
-            // Check month label
-            if plan.monthLabel.isEmpty {
-                errors.append("Plan for goal \(plan.goalId) has empty month label")
-            }
+        guard plans.allSatisfy({ activeGoalIDs.contains($0.goalId) }) else {
+            throw PlanError.validationFailed("Active goals changed. Refresh the plan before starting.")
         }
-
-        if !errors.isEmpty {
-            throw PlanError.validationFailed(errors.joined(separator: "; "))
+        if let error = MonthlyPlan.executionValidationError(for: plans) {
+            throw PlanError.validationFailed(error)
         }
-
     }
 
     private func postSharedGoalDataDidChange(goalIDs: Set<UUID>) {

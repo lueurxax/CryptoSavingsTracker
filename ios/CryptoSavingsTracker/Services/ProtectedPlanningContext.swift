@@ -493,7 +493,10 @@ enum ProtectedPlanStartValidation {
             if startingExecution, plan.isSkipped, protectedIDs.contains(plan.goalId) || row?.protectedMinimum != nil {
                 plan.skipThisMonth(false)
             }
-            plan.isBudgetCalculatedZero = plan.budgetSuggestedAmount == 0 && plan.customAmount == nil && !plan.isSkipped
+            // A saved zero is valid only when this calculation also verified it.
+            // A missing payment must not certify a manually entered amount.
+            plan.isBudgetCalculatedZero = !plan.isSkipped && plan.budgetSuggestedAmount == 0
+                && (plan.customAmount == nil || (plan.customAmount == 0 && row?.amountInGoalCurrency == 0))
             plan.protectedPlanningContextData = data
         }
     }
