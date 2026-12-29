@@ -119,6 +119,7 @@ class NotificationManager {
     }
 
     func cancelNotifications(for goal: Goal) async {
+        guard !suppressNotifications() else { return }
         let pendingRequests = await pendingNotificationRequests()
 
         let identifiersToRemove = pendingRequests
@@ -162,6 +163,7 @@ class NotificationManager {
         now: Date,
         calendar: Calendar
     ) async {
+        guard !suppressNotifications() else { return }
         let pendingRequests = await pendingNotificationRequests()
         let previousIDs = pendingRequests
             .filter { $0.identifier.hasPrefix("monthly-payment-") }
