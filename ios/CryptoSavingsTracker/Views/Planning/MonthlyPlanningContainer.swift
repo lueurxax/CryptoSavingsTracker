@@ -15,7 +15,11 @@ struct MonthlyPlanningContainer: View {
     @Environment(\.modelContext) private var modelContext
 
     var body: some View {
+        #if DEBUG
+        MonthlyPlanningContainerContent(modelContext: modelContext, now: UITestFlags.monthlyDraftReferenceDate)
+        #else
         MonthlyPlanningContainerContent(modelContext: modelContext)
+        #endif
     }
 }
 
@@ -65,9 +69,14 @@ private struct MonthlyPlanningContainerContent: View {
     @StateObject private var executionCoordinator = ExecutionStateCoordinator()
     @StateObject private var planningViewModel: MonthlyPlanningViewModel
 
-    init(modelContext: ModelContext) {
+    private let now: () -> Date
+
+    init(modelContext: ModelContext, now: @escaping () -> Date = Date.init) {
         self.modelContext = modelContext
-        _planningViewModel = StateObject(wrappedValue: MonthlyPlanningViewModel(modelContext: modelContext))
+        self.now = now
+        _planningViewModel = StateObject(wrappedValue: MonthlyPlanningViewModel(
+            modelContext: modelContext, now: now, configureObservers: true
+        ))
     }
 
     private var planningContent: some View {
@@ -478,14 +487,15 @@ extension MonthlyPlanningContainerContent {
     }
 
     private func reviewCurrentMonth(_ month: String) {
-        if let review = try? ProtectedDraftConflictResolution.review(for: month, in: modelContext) {
+        let date = now()
+        if let review = try? ProtectedDraftConflictResolution.review(for: month, in: modelContext, at: date) {
             draftConflictReview = review
             return
         }
         legacyDraft = nil
         do {
             let draft = try LegacyMonthlyDraft.review(
-                for: month, in: modelContext, settings: planningViewModel.planningSettings
+                for: month, in: modelContext, settings: planningViewModel.planningSettings, at: date
             )
             let proposal = draft.proposed
             let units = MoneyQuantizer.minorUnits(for: proposal.currency)
@@ -494,7 +504,7 @@ extension MonthlyPlanningContainerContent {
             ) ?? ""
             let hint = proposal.budget == nil ? " Leave blank for no limit." : ""
             draftReviewMessage = """
-            This draft predates the monthly minimums for \(draft.minimumGoalNames.joined(separator: ", ")).
+            Recalculate this month’s amounts to include the minimums for \(draft.minimumGoalNames.joined(separator: ", ")).
 
             Check the monthly budget in \(proposal.currency).\(hint)
             Pay today, then on day \(proposal.paymentDay) of each month.
@@ -525,12 +535,13 @@ extension MonthlyPlanningContainerContent {
                 showActionError(failure.message)
                 return
             }
-            try await draft.recalculate(
-                in: modelContext, settings: planningViewModel.planningSettings, budget: parsed.amount
+            let revision = try await draft.recalculate(
+                in: modelContext, settings: planningViewModel.planningSettings, now: now, budget: parsed.amount
             )
             planningViewModel.selectPlanningMonth(draft.proposed.month)
             await loadExecutionRecord()
             await planningViewModel.loadMonthlyRequirements()
+            planningViewModel.markReviewedBudgetApplied(revision)
         } catch {
             showActionError(error.localizedDescription)
         }

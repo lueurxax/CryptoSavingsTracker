@@ -57,6 +57,17 @@ enum UITestFlags {
         args.contains("UITEST_SEED_GOALS")
     }
 
+    static var shouldSeedUnversionedMonthlyDraft: Bool {
+        args.contains("UITEST_UNVERSIONED_MONTHLY_DRAFT")
+    }
+
+    static func monthlyDraftReferenceDate() -> Date {
+        guard shouldSeedUnversionedMonthlyDraft else { return Date() }
+        return PlanningMonthContract.storageCalendar.date(
+            from: DateComponents(year: 2026, month: 12, day: 29, hour: 12)
+        )!
+    }
+
     static var shouldProtectSeededGoal: Bool {
         args.contains("UITEST_PROTECT_SEEDED_GOAL")
     }

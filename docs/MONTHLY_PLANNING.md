@@ -29,6 +29,7 @@ If the current draft needs review, choose **Review** to continue or open the nex
 
 - If you added a minimum after saving an ordinary budget, check the currency and recurring day. You can adjust the budget for this month in the review. **Recalculate** replaces the old monthly amounts, including manual overrides and zeros, only after the new schedule passes validation. It keeps recorded contributions, skipped goals, Flex choices and next month’s draft. You can cancel without saving.
 - If two complete protected drafts disagree, **Review Drafts** lets you confirm which budget and goal edits to keep. Check the payment date before confirming. Changing Payment Day alone cannot merge the drafts after the new day has passed.
+- If the current month has saved minimum settings but all its amounts still belong to the previous ordinary budget, **Review** opens with that month’s saved budget and payment day. Check the amount and choose **Recalculate**. The app leaves retired goals and the next month alone.
 - If some rows are still syncing, refresh after they arrive. The app preserves the existing draft.
 
 Review the result before choosing **Start Tracking**. Months already in progress or closed keep their recorded dates.
@@ -38,6 +39,8 @@ Review the result before choosing **Start Tracking**. Months already in progress
 The goal editor can reserve a monthly minimum based on the remaining balance and available payment dates. Contributions recorded before Start count toward the open month. Each recalculation applies the latest credited contributions, reserves the amount still due and distributes available budget by deadline. Budget preview checks deadlines across the remaining schedule before saving. Each applied row stores its amount in the goal currency, and a started month freezes its minimum and full plan. Closed history reads the frozen values. Legacy history has no recorded minimum.
 
 The month's draft record declares its revision, budget, payment day and complete goal set. Draft rows carry that same revision. Preview and Start wait for the complete revision, and Apply checks that the saved revision and manual inputs still match the preview. Budget and membership edits save the draft record and its rows together. A complete earlier draft can be upgraded on write.
+
+After Payment Day, a protected record can coexist with a complete set of unversioned rows. `LegacyMonthlyDraft` offers explicit recalculation only if the old rows match the tracked goals one-to-one, the saved settings match the active goals and their minimums, and the next month has a complete protected revision confirming the same membership. Any partially delivered versioned rows, execution history, or change to the reviewed inputs blocks the write. The review itself makes no changes. Confirmation recalculates and versions the active rows atomically. Starting tracking remains a separate action.
 
 The goal flag and shared draft fields are additive SwiftData changes. A Local Bridge snapshot containing these fields or frozen minimums uses schema v3. Unaffected datasets keep the v2 format. In the app’s private CloudKit store, open **Edit Goal** and turn on **Reserve a monthly minimum** for an active goal. The setting starts off for each goal. Update all iPhones and Macs that share the store before using it.
 

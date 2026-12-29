@@ -341,10 +341,10 @@ final class MonthlyPlanningViewModel: ObservableObject {
         self.modelContext = modelContext
         self.settings = resolvedSettings
         self.now = now
-        self.planService = planService ?? DIContainer.shared.makeMonthlyPlanService(modelContext: modelContext)
+        self.planService = planService ?? DIContainer.shared.makeMonthlyPlanService(modelContext: modelContext, now: now)
         self.exchangeRateService = exchangeRateService ?? DIContainer.shared.exchangeRateService
         self.budgetCalculatorService = budgetCalculatorService
-            ?? BudgetCalculatorService(exchangeRateService: self.exchangeRateService)
+            ?? BudgetCalculatorService(exchangeRateService: self.exchangeRateService, settings: resolvedSettings, now: now)
         self.planningMutationService = planningMutationService
             ?? DIContainer.shared.makePlanningMutationService(modelContext: modelContext)
         self.planningMonthLabel = self.planService.currentMonthLabel()
@@ -853,21 +853,18 @@ final class MonthlyPlanningViewModel: ObservableObject {
         showBudgetMigrationNotice = false
     }
 
-    /// Mark the recalculation prompt as acknowledged for the current inputs.
-    func acknowledgeBudgetRecalculationPrompt() {
-        let canonicalAmount = MoneyQuantizer.normalize(
-            Decimal(max(0, budgetAmount)),
-            currency: budgetCurrency,
-            mode: .halfUp
+    /// Bind the applied status to the confirmed revision only after its fresh preview has loaded.
+    func markReviewedBudgetApplied(_ revision: ProtectedPlanningContext) {
+        guard let budget = revision.budget, budget > 0 else { return }
+        let amount = MoneyQuantizer.normalize(
+            ProtectedMonthlyBudget.decimal(budget), currency: revision.currency, mode: .halfUp
         )
-        guard let result = budgetComputationResult,
-              let signature = appliedBudgetSignature(
-                amount: canonicalAmount,
-                plan: result.plan
-              ) else {
-            showBudgetRecalculationPrompt = true
-            return
-        }
+        guard revision.month == planningMonthLabel, revision.revisionID != nil,
+              let result = budgetComputationResult, result.state == .readyFeasible,
+              result.plan?.sourceProtectedPlanningContext == revision,
+              isBudgetSnapshotCurrent(for: amount), isBudgetSnapshotFresh,
+              let signature = appliedBudgetSignature(amount: amount, plan: result.plan, paymentDay: revision.paymentDay)
+        else { return }
         settings.budgetAppliedMonthLabel = planningMonthLabel
         settings.budgetAppliedSignature = signature
         showBudgetRecalculationPrompt = false
@@ -1282,7 +1279,8 @@ final class MonthlyPlanningViewModel: ObservableObject {
         } else {
             let currentAppliedSignature = appliedBudgetSignature(
                 amount: canonicalBudget,
-                plan: result.plan
+                plan: result.plan,
+                paymentDay: paymentDay
             )
             showBudgetRecalculationPrompt =
                 currentAppliedSignature == nil
