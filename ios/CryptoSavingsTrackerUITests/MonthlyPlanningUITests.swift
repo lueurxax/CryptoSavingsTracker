@@ -543,6 +543,11 @@ final class MonthlyPlanningUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: 12))
         XCTAssertEqual(start.label, "Start Tracking December 2026")
         XCTAssertTrue(start.wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        let healthy = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Budget is on track")
+        ).firstMatch
+        XCTAssertTrue(healthy.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["recalculateBudgetButton"].exists)
         let startCapture = XCTAttachment(screenshot: app.screenshot())
         startCapture.name = "December ready for tracking"
         startCapture.lifetime = .keepAlways

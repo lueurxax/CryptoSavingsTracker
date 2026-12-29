@@ -19,10 +19,11 @@ struct LegacyMonthlyDraft: Equatable {
         try checkedDraft(for: month, in: context, settings: settings, at: date).review
     }
 
+    @discardableResult
     func recalculate(
         in context: ModelContext, settings: MonthlyPlanningSettings, now: @escaping () -> Date = Date.init,
         rateService: ExchangeRateServiceProtocol? = nil, budget: MoneyAmount? = nil
-    ) async throws {
+    ) async throws -> ProtectedPlanningContext {
         let date = now()
         let source = try Self.checkedDraft(for: proposed.month, in: context, settings: settings, at: date)
         guard source.review == self else { throw RecoveryError.changed }
@@ -62,6 +63,7 @@ struct LegacyMonthlyDraft: Equatable {
             for row in current.rows { row.setCustomAmount(nil) }
             try ProtectedPlanStartValidation.apply(draft: plan, to: current.rows, context: revision)
         }
+        return revision
     }
 
     private struct Draft {

@@ -535,12 +535,13 @@ extension MonthlyPlanningContainerContent {
                 showActionError(failure.message)
                 return
             }
-            try await draft.recalculate(
+            let revision = try await draft.recalculate(
                 in: modelContext, settings: planningViewModel.planningSettings, now: now, budget: parsed.amount
             )
             planningViewModel.selectPlanningMonth(draft.proposed.month)
             await loadExecutionRecord()
             await planningViewModel.loadMonthlyRequirements()
+            planningViewModel.markReviewedBudgetApplied(revision)
         } catch {
             showActionError(error.localizedDescription)
         }

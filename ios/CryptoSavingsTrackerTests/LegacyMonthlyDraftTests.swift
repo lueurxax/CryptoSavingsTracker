@@ -160,6 +160,28 @@ struct LegacyMonthlyDraftTests {
         #expect(next.allSatisfy { $0.customAmount == 17 && $0.state == .draft })
     }
 
+    @Test func staleReviewCannotAcknowledgeANewerBudget() async throws {
+        let f = try Fixture(paymentDay: 25, goalCount: 13)
+        _ = try f.addJanuary()
+        _ = try f.addUnversionedDecember(extraRows: 4)
+        let review = try f.review()
+        let rates = MockExchangeRateService()
+        let confirmed = try await review.recalculate(
+            in: f.context, settings: f.settings, now: { f.date }, rateService: rates
+        )
+        let model = MonthlyPlanningViewModel(
+            modelContext: f.context, exchangeRateService: rates, settings: f.settings,
+            now: { f.date }, configureObservers: false
+        )
+        await model.loadMonthlyRequirements(for: confirmed.month)
+        #expect(model.budgetComputationResult?.plan?.sourceProtectedPlanningContext == confirmed)
+        let previous = f.settings.budgetAppliedSignature
+        model.showBudgetRecalculationPrompt = true
+        model.markReviewedBudgetApplied(review.proposed)
+        #expect(model.showBudgetRecalculationPrompt)
+        #expect(f.settings.budgetAppliedSignature == previous)
+    }
+
     @Test(arguments: [
         "delivered", "missing", "duplicateGoal", "minimum", "tracked", "nextPartial", "nextChanged", "revision", "started"
     ])
