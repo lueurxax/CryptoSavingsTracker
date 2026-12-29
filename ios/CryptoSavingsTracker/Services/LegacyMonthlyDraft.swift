@@ -90,6 +90,7 @@ struct LegacyMonthlyDraft: Equatable {
         let cycle = MonthlyPlanningCycle(planService: service, settings: settings, referenceDate: date, selection: nil)
         let records = try context.fetch(FetchDescriptor<MonthlyExecutionRecord>())
         guard ProtectedMonthlyMinimumAvailability.canEnable(in: context),
+              Set(goals.map(\.id)).count == goals.count,
               case .planning(_, .nextPaymentMonth) = try cycle.resolve(records: records, goals: goals),
               try context.fetchCount(FetchDescriptor<CompletedExecution>(predicate: #Predicate { $0.monthLabel == month })) == 0,
               try context.fetchCount(FetchDescriptor<CompletionEvent>(predicate: #Predicate { $0.monthLabel == month })) == 0

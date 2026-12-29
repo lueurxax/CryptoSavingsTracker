@@ -160,7 +160,9 @@ struct LegacyMonthlyDraftTests {
         #expect(next.allSatisfy { $0.customAmount == 17 && $0.state == .draft })
     }
 
-    @Test(arguments: ["delivered", "missing", "minimum", "tracked", "nextPartial", "nextChanged", "revision", "started"])
+    @Test(arguments: [
+        "delivered", "missing", "duplicateGoal", "minimum", "tracked", "nextPartial", "nextChanged", "revision", "started"
+    ])
     func unversionedRecoveryRejectsChanges(_ scenario: String) async throws {
         let f = try Fixture(paymentDay: 25, goalCount: 13)
         _ = try f.addJanuary()
@@ -169,6 +171,12 @@ struct LegacyMonthlyDraftTests {
         switch scenario {
         case "delivered": f.rows[0].protectedPlanningContextData = record.protectedDraftContextData
         case "missing": f.context.delete(f.rows[1])
+        case "duplicateGoal":
+            let original = f.goals[1]
+            let duplicate = Goal(name: "Duplicate", currency: original.currency, targetAmount: 500,
+                                 deadline: original.deadline, startDate: original.startDate)
+            duplicate.id = original.id
+            f.context.insert(duplicate)
         case "minimum": f.goals[1].protectsMonthlyMinimum = true
         case "tracked": record.trackedGoalIds = try JSONEncoder().encode(f.goals.map(\.id))
         case "nextPartial":
